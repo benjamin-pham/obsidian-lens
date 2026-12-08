@@ -1,5 +1,6 @@
 import { cache } from "react";
-import { WorkspaceShell } from "@/components/layout/workspace-shell";
+import { EmptyTabState } from "@/components/layout/empty-tab-state";
+import { ActiveNoteSync } from "@/components/obsidian/active-note-sync";
 import { CanvasViewer } from "@/components/obsidian/canvas-viewer";
 import { NoteReader } from "@/components/obsidian/note-reader";
 import { parseCanvasFile } from "@/lib/obsidian/canvas";
@@ -60,7 +61,7 @@ export function resolveHomeNote(index: VaultIndex): ObsidianNote | null {
   return allNotes[0] ?? null;
 }
 
-function toNoteSummaries(index: VaultIndex): NoteSummary[] {
+export function toNoteSummaries(index: VaultIndex): NoteSummary[] {
   const noteSummaries: NoteSummary[] = Object.values(index.notesBySlug).map(
     (note) => ({
       slug: note.slug,
@@ -102,18 +103,27 @@ function toCanvasNoteDescriptor(canvas: ObsidianCanvas): ObsidianNote {
 export interface VaultNotePageProps {
   /** Undefined for `/`, or decoded slug string (empty string for `/notes`). */
   noteSlug?: string;
+  /** True when `/` is loaded while the user has closed all workspace tabs. */
+  emptyWorkspace?: boolean;
 }
 
 /**
  * Shared Server Component for `/` and `/notes/[[...slug]]`.
  * Indexes the vault, resolves the requested or home note, parses markdown,
- * and renders it inside `WorkspaceShell`.
+ * and renders its content alongside `ActiveNoteSync`.
  */
-export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
+export async function VaultNotePage({
+  noteSlug,
+  emptyWorkspace = false,
+}: VaultNotePageProps) {
+  const isHomeRequest = noteSlug === undefined || noteSlug === "";
+  if (isHomeRequest && emptyWorkspace) {
+    return <EmptyTabState />;
+  }
+
   const index = await getCachedVaultIndex();
   const notes = toNoteSummaries(index);
 
-  const isHomeRequest = noteSlug === undefined || noteSlug === "";
   const note = isHomeRequest
     ? resolveHomeNote(index)
     : getNoteBySlug(index, noteSlug);
@@ -126,19 +136,17 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
     if (canvas) {
       const parsed = await parseCanvasFile(canvas, index);
       return (
-        <WorkspaceShell
-          tree={index.tree}
-          notes={notes}
-          currentNote={toCanvasNoteDescriptor(canvas)}
-          headings={[]}
-          backlinks={[]}
-          unlinkedMentions={[]}
-          outgoingLinks={[]}
-          tagTree={index.tagTree}
-          graph={index.graph}
-        >
+        <>
+          <ActiveNoteSync
+            isHome={isHomeRequest}
+            currentNote={toCanvasNoteDescriptor(canvas)}
+            headings={[]}
+            backlinks={[]}
+            unlinkedMentions={[]}
+            outgoingLinks={[]}
+          />
           <CanvasViewer canvas={canvas} parsed={parsed} />
-        </WorkspaceShell>
+        </>
       );
     }
 
@@ -147,17 +155,14 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
     }
 
     return (
-      <WorkspaceShell
-        tree={index.tree}
-        notes={notes}
-        currentNote={EMPTY_VAULT_NOTE}
-        headings={[]}
-        backlinks={[]}
-        unlinkedMentions={[]}
-        outgoingLinks={[]}
-        tagTree={index.tagTree}
-        graph={index.graph}
-      >
+      <>
+        <ActiveNoteSync
+          currentNote={EMPTY_VAULT_NOTE}
+          headings={[]}
+          backlinks={[]}
+          unlinkedMentions={[]}
+          outgoingLinks={[]}
+        />
         <div className="mx-auto flex max-w-2xl flex-col items-center justify-center px-6 py-24 text-center">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             Brainspace Vault is Empty
@@ -171,7 +176,7 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
             file (without <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">draft: true</code>) to get started.
           </p>
         </div>
-      </WorkspaceShell>
+      </>
     );
   }
 
@@ -185,18 +190,16 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
   const outgoingLinks = getOutgoingLinksForSlug(index, note.slug);
 
   return (
-    <WorkspaceShell
-      tree={index.tree}
-      notes={notes}
-      currentNote={note}
-      headings={headings}
-      backlinks={backlinks}
-      unlinkedMentions={unlinkedMentions}
-      outgoingLinks={outgoingLinks}
-      tagTree={index.tagTree}
-      graph={index.graph}
-    >
+    <>
+      <ActiveNoteSync
+        isHome={isHomeRequest}
+        currentNote={note}
+        headings={headings}
+        backlinks={backlinks}
+        unlinkedMentions={unlinkedMentions}
+        outgoingLinks={outgoingLinks}
+      />
       <NoteReader note={note} notes={notes} html={html} backlinks={backlinks} />
-    </WorkspaceShell>
+    </>
   );
 }

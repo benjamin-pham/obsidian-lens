@@ -69,7 +69,7 @@ export default function NotePage({ params }: NotePageProps) {
   return (
     <Suspense
       fallback={
-        <div className="flex h-dvh items-center justify-center bg-background text-sm text-muted-foreground">
+        <div className="flex h-full min-h-[240px] items-center justify-center text-sm text-muted-foreground">
           Loading note…
         </div>
       }

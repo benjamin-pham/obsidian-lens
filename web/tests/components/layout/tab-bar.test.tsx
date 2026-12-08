@@ -110,4 +110,44 @@ describe("TabBar", () => {
         .openTabs.some((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
     ).toBe(false);
   });
+
+  it("renders no tabs and disables split view when all tabs are closed", () => {
+    useWorkspaceStore.setState({ openTabs: [] });
+
+    render(
+      <TabBar
+        currentSlug="alpha"
+        currentTitle="Alpha"
+        notes={[
+          { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },
+        ]}
+      />
+    );
+
+    expect(screen.queryByRole("link", { name: "Alpha" })).toBeNull();
+    expect(
+      (screen.getByRole("button", { name: "Split right" }) as HTMLButtonElement)
+        .disabled
+    ).toBe(true);
+  });
+
+  it("closes the last tab and navigates to /", () => {
+    useWorkspaceStore.setState({
+      openTabs: [{ slug: "alpha", title: "Alpha" }],
+    });
+
+    render(
+      <TabBar
+        currentSlug="alpha"
+        currentTitle="Alpha"
+        notes={[
+          { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Close Alpha" }));
+    expect(useWorkspaceStore.getState().openTabs).toEqual([]);
+    expect(pushMock).toHaveBeenCalledWith("/");
+  });
 });

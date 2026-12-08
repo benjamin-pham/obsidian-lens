@@ -60,12 +60,11 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
       )
     : [];
 
-  const displayTabs: WorkspaceTab[] =
-    rawTabs.length > 0
-      ? rawTabs
-      : currentSlug
-        ? [{ slug: currentSlug, title: currentTitle }]
-        : [];
+  const displayTabs: WorkspaceTab[] = mounted
+    ? rawTabs
+    : currentSlug
+      ? [{ slug: currentSlug, title: currentTitle }]
+      : [];
 
   const isCanvas = currentSlug.toLowerCase().endsWith(".canvas");
   const canGoBack = mounted && historyIndex > 0;
@@ -90,6 +89,8 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
     const nextSlug = closeTab(slug, currentSlug, validSlugs);
     if (nextSlug) {
       router.push(encodeNoteHref(nextSlug));
+    } else if (useWorkspaceStore.getState().openTabs.length === 0) {
+      router.push("/");
     }
   };
 
@@ -223,7 +224,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
               variant="ghost"
               size="icon-sm"
               onClick={handleSplitToggle}
-              disabled={!isSplitOpen && isCanvas}
+              disabled={!isSplitOpen && (isCanvas || displayTabs.length === 0)}
               aria-label={isSplitOpen ? "Close split view" : "Split right"}
               aria-pressed={isSplitOpen}
               className={cn(

@@ -45,6 +45,24 @@ describe("WorkspaceShell desktop split preservation", () => {
       rightSidebarOpen: true,
       splitNoteSlug: null,
       openTabs: [{ slug: "alpha", title: "Alpha" }],
+      activeNoteContext: {
+        currentNote: {
+          slug: "alpha",
+          filePath: "alpha.md",
+          title: "Alpha",
+          tags: [],
+          aliases: [],
+          rawContent: "",
+          excerpt: "",
+          frontmatter: {},
+          wordCount: 0,
+          charCount: 0,
+        },
+        headings: [],
+        backlinks: [],
+        unlinkedMentions: [],
+        outgoingLinks: [],
+      },
     });
   });
 
@@ -61,22 +79,6 @@ describe("WorkspaceShell desktop split preservation", () => {
           { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },
           { slug: "beta", title: "Beta", tags: [], aliases: [], excerpt: "" },
         ]}
-        currentNote={{
-          slug: "alpha",
-          filePath: "alpha.md",
-          title: "Alpha",
-          tags: [],
-          aliases: [],
-          rawContent: "",
-          excerpt: "",
-          frontmatter: {},
-          wordCount: 0,
-          charCount: 0,
-        }}
-        headings={[]}
-        backlinks={[]}
-        unlinkedMentions={[]}
-        outgoingLinks={[]}
         tagTree={[]}
         graph={{ nodes: [], links: [] }}
       >

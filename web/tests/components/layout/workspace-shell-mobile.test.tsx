@@ -45,15 +45,9 @@ describe("WorkspaceShell mobile search drawer", () => {
       searchQuery: "",
       searchOpenNonce: 0,
       globalGraphActive: false,
-    });
-  });
-
-  it("opens the mobile left drawer on openSearchWithQuery", () => {
-    render(
-      <WorkspaceShell
-        tree={[]}
-        notes={[]}
-        currentNote={{
+      openTabs: [{ slug: "index", title: "Home" }],
+      activeNoteContext: {
+        currentNote: {
           slug: "index",
           filePath: "index.md",
           title: "Home",
@@ -64,11 +58,20 @@ describe("WorkspaceShell mobile search drawer", () => {
           frontmatter: {},
           wordCount: 0,
           charCount: 0,
-        }}
-        headings={[]}
-        backlinks={[]}
-        unlinkedMentions={[]}
-        outgoingLinks={[]}
+        },
+        headings: [],
+        backlinks: [],
+        unlinkedMentions: [],
+        outgoingLinks: [],
+      },
+    });
+  });
+
+  it("opens the mobile left drawer on openSearchWithQuery", () => {
+    render(
+      <WorkspaceShell
+        tree={[]}
+        notes={[{ slug: "index", title: "Home", tags: [], aliases: [], excerpt: "" }]}
         tagTree={[]}
         graph={{ nodes: [], links: [] }}
       >
@@ -90,23 +93,7 @@ describe("WorkspaceShell mobile search drawer", () => {
     render(
       <WorkspaceShell
         tree={[]}
-        notes={[]}
-        currentNote={{
-          slug: "index",
-          filePath: "index.md",
-          title: "Home",
-          tags: [],
-          aliases: [],
-          rawContent: "",
-          excerpt: "",
-          frontmatter: {},
-          wordCount: 0,
-          charCount: 0,
-        }}
-        headings={[]}
-        backlinks={[]}
-        unlinkedMentions={[]}
-        outgoingLinks={[]}
+        notes={[{ slug: "index", title: "Home", tags: [], aliases: [], excerpt: "" }]}
         tagTree={[]}
         graph={{ nodes: [], links: [] }}
       >

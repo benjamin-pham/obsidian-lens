@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { EmptyTabState } from "@/components/layout/empty-tab-state";
 import { LeftSidebar } from "@/components/layout/left-sidebar";
 import { MobileHeader } from "@/components/layout/mobile-header";
 import { Ribbon } from "@/components/layout/ribbon";
@@ -24,17 +25,15 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import type {
-  BacklinkItem,
   GraphData,
-  HeadingItem,
   NoteSummary,
-  ObsidianNote,
-  OutgoingLinkItem,
   TagTreeNode,
   TreeNode,
-  UnlinkedMentionItem,
 } from "@/lib/obsidian/types";
-import { useWorkspaceStore } from "@/stores/workspace-store";
+import {
+  GLOBAL_GRAPH_TAB_SLUG,
+  useWorkspaceStore,
+} from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 
 const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
@@ -56,11 +55,6 @@ function getDesktopServerSnapshot() {
 export interface WorkspaceShellProps {
   tree: TreeNode[];
   notes: NoteSummary[];
-  currentNote: ObsidianNote;
-  headings: HeadingItem[];
-  backlinks: BacklinkItem[];
-  unlinkedMentions: UnlinkedMentionItem[];
-  outgoingLinks: OutgoingLinkItem[];
   tagTree: TagTreeNode[];
   graph: GraphData;
   children: React.ReactNode;
@@ -70,16 +64,11 @@ export interface WorkspaceShellProps {
  * Responsive Obsidian workspace shell:
  * - < 768px: MobileHeader + left/right Sheet drawers
  * - >= 768px: Ribbon + 3-column ResizablePanelGroup
- * - Global Graph Dialog + Ctrl/Cmd+K QuickSwitcher
+ * - Global Graph tab + Ctrl/Cmd+K QuickSwitcher + EmptyTabState
  */
 export function WorkspaceShell({
   tree,
   notes,
-  currentNote,
-  headings,
-  backlinks,
-  unlinkedMentions,
-  outgoingLinks,
   tagTree,
   graph,
   children,
@@ -102,11 +91,28 @@ export function WorkspaceShell({
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
   const searchOpenNonce = useWorkspaceStore((s) => s.searchOpenNonce);
   const splitNoteSlug = useWorkspaceStore((s) => s.splitNoteSlug);
-  const syncActiveNote = useWorkspaceStore((s) => s.syncActiveNote);
+  const openTabs = useWorkspaceStore((s) => s.openTabs);
+  const activeNoteContext = useWorkspaceStore((s) => s.activeNoteContext);
 
-  useEffect(() => {
-    syncActiveNote(currentNote.slug, currentNote.title);
-  }, [currentNote.slug, currentNote.title, syncActiveNote]);
+  const validSlugs = new Set(notes.map((n) => n.slug));
+  const validOpenTabs = openTabs.filter(
+    (t) => t.slug === GLOBAL_GRAPH_TAB_SLUG || validSlugs.has(t.slug)
+  );
+  const isWorkspaceEmpty = mounted && validOpenTabs.length === 0;
+
+  const currentNote = isWorkspaceEmpty ? null : activeNoteContext.currentNote;
+  const activeSlug = currentNote?.slug ?? "";
+  const activeTitle = currentNote?.title ?? "Brainspace";
+  const headings = isWorkspaceEmpty ? [] : activeNoteContext.headings;
+  const backlinks = isWorkspaceEmpty ? [] : activeNoteContext.backlinks;
+  const unlinkedMentions = isWorkspaceEmpty
+    ? []
+    : activeNoteContext.unlinkedMentions;
+  const outgoingLinks = isWorkspaceEmpty
+    ? []
+    : activeNoteContext.outgoingLinks;
+  const wordCount = currentNote?.wordCount ?? 0;
+  const charCount = currentNote?.charCount ?? 0;
 
   const effectiveLeftSheetOpen =
     !isDesktop && (leftSheetOpen || searchOpenNonce > dismissedSearchNonce);
@@ -157,12 +163,12 @@ export function WorkspaceShell({
   }, [openGlobalGraphTab, openSearchWithQuery]);
 
   const showDesktopPanels = mounted && isDesktop;
-  const showGlobalGraph = mounted && globalGraphActive;
+  const showGlobalGraph = mounted && globalGraphActive && !isWorkspaceEmpty;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
       <MobileHeader
-        currentTitle={currentNote.title}
+        currentTitle={activeTitle}
         onOpenLeft={() => setLeftSheetOpen(true)}
         onOpenRight={() => setRightSheetOpen(true)}
       />
@@ -183,7 +189,7 @@ export function WorkspaceShell({
                   <LeftSidebar
                     tree={tree}
                     notes={notes}
-                    currentSlug={currentNote.slug}
+                    currentSlug={activeSlug}
                   />
                 </ResizablePanel>
                 <ResizableHandle />
@@ -193,8 +199,8 @@ export function WorkspaceShell({
             <ResizablePanel id="main-content" defaultSize="60%" minSize="30%">
               <div className="flex h-full flex-col">
                 <TabBar
-                  currentSlug={currentNote.slug}
-                  currentTitle={currentNote.title}
+                  currentSlug={activeSlug}
+                  currentTitle={activeTitle}
                   notes={notes}
                 />
                 <ResizablePanelGroup
@@ -211,7 +217,7 @@ export function WorkspaceShell({
                         <GraphView
                           graph={graph}
                           mode="global"
-                          currentSlug={currentNote.slug}
+                          currentSlug={activeSlug}
                         />
                       </div>
                     ) : (
@@ -219,7 +225,10 @@ export function WorkspaceShell({
                         id="workspace-main-scroll"
                         className="h-full overflow-y-auto"
                       >
-                        {children}
+                        {isWorkspaceEmpty && <EmptyTabState />}
+                        <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
+                          {children}
+                        </div>
                       </main>
                     )}
                   </ResizablePanel>
@@ -255,7 +264,7 @@ export function WorkspaceShell({
                     outgoingLinks={outgoingLinks}
                     tagTree={tagTree}
                     graph={graph}
-                    currentSlug={currentNote.slug}
+                    currentSlug={activeSlug}
                   />
                 </ResizablePanel>
               </>
@@ -279,21 +288,24 @@ export function WorkspaceShell({
               <GraphView
                 graph={graph}
                 mode="global"
-                currentSlug={currentNote.slug}
+                currentSlug={activeSlug}
               />
             </div>
           </div>
         ) : (
           <main id="workspace-main-scroll" className="min-w-0 flex-1 overflow-y-auto">
-            {children}
+            {isWorkspaceEmpty && <EmptyTabState />}
+            <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
+              {children}
+            </div>
           </main>
         )}
       </div>
 
       <StatusBar
         backlinksCount={backlinks.length}
-        wordCount={currentNote.wordCount}
-        charCount={currentNote.charCount}
+        wordCount={wordCount}
+        charCount={charCount}
       />
 
       {/* Mobile Left Drawer: File Explorer */}
@@ -306,7 +318,7 @@ export function WorkspaceShell({
           <LeftSidebar
             tree={tree}
             notes={notes}
-            currentSlug={currentNote.slug}
+            currentSlug={activeSlug}
             onNavigate={() => handleLeftSheetOpenChange(false)}
           />
         </SheetContent>
@@ -328,7 +340,7 @@ export function WorkspaceShell({
             outgoingLinks={outgoingLinks}
             tagTree={tagTree}
             graph={graph}
-            currentSlug={currentNote.slug}
+            currentSlug={activeSlug}
             onNavigate={() => setRightSheetOpen(false)}
           />
         </SheetContent>

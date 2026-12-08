@@ -1,13 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
+const pushMock = vi.fn();
+
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
+  useRouter: () => ({ push: pushMock }),
 }));
 
 // jsdom lacks ResizeObserver & scrollIntoView used by cmdk
@@ -22,10 +24,15 @@ Element.prototype.scrollIntoView = vi.fn();
 
 describe("QuickSwitcher", () => {
   beforeEach(() => {
+    pushMock.mockReset();
     useWorkspaceStore.setState({
       commandOpen: false,
       commandInitialQuery: "",
     });
+  });
+
+  afterEach(() => {
+    cleanup();
   });
 
   it("clears stale search input when closed and reopened with the same initial query", () => {
@@ -60,5 +67,27 @@ describe("QuickSwitcher", () => {
       "Jump to note..."
     ) as HTMLInputElement;
     expect(reopenedInput.value).toBe("");
+  });
+
+  it("navigates to selected note without prematurely mutating openTabs before route mount", () => {
+    useWorkspaceStore.setState({ openTabs: [], commandOpen: true });
+
+    render(
+      <QuickSwitcher
+        notes={[
+          {
+            slug: "alpha",
+            title: "Alpha",
+            tags: ["dev"],
+            aliases: [],
+            excerpt: "",
+          },
+        ]}
+      />
+    );
+
+    fireEvent.click(screen.getByText("Alpha"));
+    expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
+    expect(useWorkspaceStore.getState().openTabs).toEqual([]);
   });
 });

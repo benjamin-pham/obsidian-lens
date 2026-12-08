@@ -21,6 +21,7 @@ describe("useWorkspaceStore", () => {
       expandedFolders: [],
       bookmarkedSlugs: [],
       openTabs: [],
+      isEmptyWorkspace: false,
       splitNoteSlug: null,
       historyStack: [],
       historyIndex: -1,
@@ -122,6 +123,7 @@ describe("useWorkspaceStore", () => {
       expandedFolders: ["Architecture"],
       bookmarkedSlugs: [],
       openTabs: [],
+      isEmptyWorkspace: false,
       splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
@@ -149,6 +151,7 @@ describe("useWorkspaceStore", () => {
       expandedFolders: ["Architecture"],
       bookmarkedSlugs: [],
       openTabs: [],
+      isEmptyWorkspace: false,
       splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
@@ -361,5 +364,68 @@ describe("useWorkspaceStore", () => {
 
     useWorkspaceStore.getState().resetGraphSettings("global");
     expect(useWorkspaceStore.getState().globalGraphSettings.display.showArrows).toBe(false);
+  });
+
+  it("clears openTabs, splitNoteSlug, and globalGraphActive when closing the last unpinned tab", () => {
+    useWorkspaceStore.setState({
+      openTabs: [{ slug: "alpha", title: "Alpha" }],
+      splitNoteSlug: "beta",
+      globalGraphActive: true,
+    });
+
+    const next = useWorkspaceStore.getState().closeTab("alpha", "alpha");
+    expect(next).toBeNull();
+    expect(useWorkspaceStore.getState().openTabs).toEqual([]);
+    expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
+    expect(useWorkspaceStore.getState().isEmptyWorkspace).toBe(true);
+    expect(document.cookie).toContain("brainspace-empty=1");
+  });
+
+  it("does not close a pinned tab even when it is the last tab", () => {
+    useWorkspaceStore.setState({
+      openTabs: [{ slug: "alpha", title: "Alpha", pinned: true }],
+    });
+
+    const next = useWorkspaceStore.getState().closeTab("alpha", "alpha");
+    expect(next).toBeNull();
+    expect(useWorkspaceStore.getState().openTabs).toHaveLength(1);
+  });
+
+  it("re-opens a tab via syncActiveNote after all tabs were closed", () => {
+    useWorkspaceStore.setState({ openTabs: [], isEmptyWorkspace: true });
+    useWorkspaceStore.getState().syncActiveNote("alpha", "Alpha");
+    expect(useWorkspaceStore.getState().openTabs).toEqual([
+      { slug: "alpha", title: "Alpha" },
+    ]);
+    expect(useWorkspaceStore.getState().isEmptyWorkspace).toBe(false);
+    expect(document.cookie).not.toContain("brainspace-empty=1");
+  });
+
+  it("updates activeNoteContext without persisting it to localStorage", () => {
+    useWorkspaceStore.getState().setActiveNoteContext({
+      currentNote: {
+        slug: "alpha",
+        filePath: "alpha.md",
+        title: "Alpha",
+        tags: [],
+        aliases: [],
+        rawContent: "",
+        excerpt: "",
+        frontmatter: {},
+        wordCount: 42,
+        charCount: 200,
+      },
+      headings: [],
+      backlinks: [],
+      unlinkedMentions: [],
+      outgoingLinks: [],
+    });
+
+    expect(useWorkspaceStore.getState().activeNoteContext.currentNote?.slug).toBe("alpha");
+    const persisted = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      state?: Record<string, unknown>;
+    };
+    expect(persisted.state?.activeNoteContext).toBeUndefined();
   });
 });

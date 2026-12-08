@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import path from "node:path";
 import rehypeKatex from "rehype-katex";
 import rehypePrettyCode from "rehype-pretty-code";
@@ -603,7 +602,10 @@ async function preprocessEmbeds(
   markdown: string;
   placeholders: Map<string, { blockHtml: string; inlineHtml: string }>;
 }> {
-  const tokenPrefix = `OBSIDIANEMBED${crypto.randomUUID().replace(/-/g, "").toUpperCase()}`;
+  let tokenPrefix = "OBSIDIANEMBEDTOKEN";
+  while (rawContent.includes(tokenPrefix)) {
+    tokenPrefix += "X";
+  }
   const placeholders = new Map<
     string,
     { blockHtml: string; inlineHtml: string }
