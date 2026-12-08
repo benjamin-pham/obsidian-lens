@@ -15,7 +15,10 @@ describe("useWorkspaceStore", () => {
       rightPanelTab: "outline",
       expandedFolders: [],
       commandOpen: false,
+      commandInitialQuery: "",
       globalGraphOpen: false,
+      readableLineLength: true,
+      propertiesCollapsed: false,
     });
   });
 
@@ -103,8 +106,11 @@ describe("useWorkspaceStore", () => {
       rightSidebarOpen: false,
       rightPanelTab: "backlinks",
       expandedFolders: ["Architecture"],
+      readableLineLength: true,
+      propertiesCollapsed: false,
     });
     expect(partialized).not.toHaveProperty("commandOpen");
+    expect(partialized).not.toHaveProperty("commandInitialQuery");
     expect(partialized).not.toHaveProperty("globalGraphOpen");
 
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -118,8 +124,11 @@ describe("useWorkspaceStore", () => {
       rightSidebarOpen: false,
       rightPanelTab: "backlinks",
       expandedFolders: ["Architecture"],
+      readableLineLength: true,
+      propertiesCollapsed: false,
     });
     expect(parsed.state).not.toHaveProperty("commandOpen");
+    expect(parsed.state).not.toHaveProperty("commandInitialQuery");
     expect(parsed.state).not.toHaveProperty("globalGraphOpen");
   });
 
@@ -159,5 +168,39 @@ describe("useWorkspaceStore", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("opens QuickSwitcher with initial query and clears it when closed", () => {
+    useWorkspaceStore.getState().openQuickSwitcherWithQuery("#dev");
+    expect(useWorkspaceStore.getState().commandOpen).toBe(true);
+    expect(useWorkspaceStore.getState().commandInitialQuery).toBe("#dev");
+
+    useWorkspaceStore.getState().setCommandOpen(false);
+    expect(useWorkspaceStore.getState().commandOpen).toBe(false);
+    expect(useWorkspaceStore.getState().commandInitialQuery).toBe("");
+  });
+
+  it("expands a nested folder along with all ancestor folders without duplicates", () => {
+    useWorkspaceStore.getState().expandFolder("projects");
+    useWorkspaceStore.getState().expandFolder("projects/web/notes");
+
+    expect(useWorkspaceStore.getState().expandedFolders).toEqual([
+      "projects",
+      "projects/web",
+      "projects/web/notes",
+    ]);
+  });
+
+  it("toggles readableLineLength, propertiesCollapsed, and sets leftSidebarOpen", () => {
+    expect(useWorkspaceStore.getState().readableLineLength).toBe(true);
+    expect(useWorkspaceStore.getState().propertiesCollapsed).toBe(false);
+
+    useWorkspaceStore.getState().toggleReadableLineLength();
+    useWorkspaceStore.getState().togglePropertiesCollapsed();
+    useWorkspaceStore.getState().setLeftSidebarOpen(false);
+
+    expect(useWorkspaceStore.getState().readableLineLength).toBe(false);
+    expect(useWorkspaceStore.getState().propertiesCollapsed).toBe(true);
+    expect(useWorkspaceStore.getState().leftSidebarOpen).toBe(false);
   });
 });

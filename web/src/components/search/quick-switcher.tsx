@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText } from "lucide-react";
 import {
@@ -26,7 +26,17 @@ export interface QuickSwitcherProps {
 export function QuickSwitcher({ notes }: QuickSwitcherProps) {
   const router = useRouter();
   const commandOpen = useWorkspaceStore((s) => s.commandOpen);
+  const commandInitialQuery = useWorkspaceStore((s) => s.commandInitialQuery);
   const setCommandOpen = useWorkspaceStore((s) => s.setCommandOpen);
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    if (commandOpen) {
+      setSearch(commandInitialQuery);
+    } else {
+      setSearch("");
+    }
+  }, [commandOpen, commandInitialQuery]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -53,7 +63,11 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
       description="Search notes by title, alias, or tag"
     >
       <Command>
-        <CommandInput placeholder="Jump to note..." />
+        <CommandInput
+          placeholder="Jump to note..."
+          value={search}
+          onValueChange={setSearch}
+        />
         <CommandList>
           <CommandEmpty>No matching notes found.</CommandEmpty>
           <CommandGroup heading="Notes">
@@ -64,6 +78,7 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
                 note.excerpt,
                 ...note.aliases,
                 ...note.tags,
+                ...note.tags.map((tag) => `#${tag}`),
               ]
                 .filter(Boolean)
                 .join(" ");
