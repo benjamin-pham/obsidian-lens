@@ -12,6 +12,7 @@ import {
 import type {
   ObsidianCanvas,
   ParsedCanvas,
+  ResolvedCanvasEdge,
   ResolvedCanvasNode,
 } from "@/lib/obsidian/types";
 import { encodeNoteHref } from "@/lib/obsidian/url";
@@ -102,7 +103,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
           (
             item
           ): item is {
-            edge: (typeof parsed.edges)[number];
+            edge: ResolvedCanvasEdge;
             geom: NonNullable<ReturnType<typeof computeEdgeGeometry>>;
             colorStyle: ReturnType<typeof resolveCanvasColor>;
           } => item.geom !== null
@@ -147,6 +148,8 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
   };
 
   const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+    if (event.deltaY === 0) return;
+
     const target = event.target as HTMLElement | null;
     const scrollable = target?.closest<HTMLElement>('[data-canvas-scrollable="true"]');
     if (
@@ -156,6 +159,10 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
       scrollable.scrollHeight > scrollable.clientHeight
     ) {
       return;
+    }
+
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
     }
 
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -192,7 +199,17 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
   };
 
   const resetZoom100 = () => {
-    setTransform((prev) => ({ ...prev, scale: 1 }));
+    const el = viewportRef.current;
+    const cx = (el?.clientWidth ?? 1000) / 2;
+    const cy = (el?.clientHeight ?? 700) / 2;
+    setTransform((prev) => {
+      const ratio = 1 / prev.scale;
+      return {
+        scale: 1,
+        tx: cx - (cx - prev.tx) * ratio,
+        ty: cy - (cy - prev.ty) * ratio,
+      };
+    });
   };
 
   if (parsed.invalidJson) {
@@ -229,6 +246,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onWheel={handleWheel}
       style={{
         backgroundImage:
@@ -236,7 +254,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
         backgroundSize: `${gridSize}px ${gridSize}px`,
         backgroundPosition: `${transform.tx}px ${transform.ty}px`,
       }}
-      className="relative h-full w-full cursor-grab overflow-hidden bg-background active:cursor-grabbing"
+      className="relative h-full w-full touch-none cursor-grab overflow-hidden bg-background active:cursor-grabbing"
     >
       <div
         style={{
@@ -295,12 +313,12 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
           className="pointer-events-none absolute top-0 left-0 z-10 overflow-visible"
         >
           <defs>
-            {resolvedEdges.map(({ edge, colorStyle }) => {
+            {resolvedEdges.map(({ colorStyle }, idx) => {
               const stroke = colorStyle?.stroke ?? "currentColor";
               return (
                 <marker
-                  key={`marker-${edge.id}`}
-                  id={`canvas-arrow-${edge.id}`}
+                  key={`marker-${idx}`}
+                  id={`canvas-arrow-${idx}`}
                   viewBox="0 0 10 10"
                   refX="8"
                   refY="5"
@@ -314,7 +332,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
             })}
           </defs>
 
-          {resolvedEdges.map(({ edge, geom, colorStyle }) => {
+          {resolvedEdges.map(({ edge, geom, colorStyle }, idx) => {
             const stroke = colorStyle?.stroke ?? "currentColor";
             return (
               <path
@@ -326,12 +344,12 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                 className={!colorStyle ? "text-muted-foreground/70" : undefined}
                 markerEnd={
                   edge.toEnd === "arrow"
-                    ? `url(#canvas-arrow-${edge.id})`
+                    ? `url(#canvas-arrow-${idx})`
                     : undefined
                 }
                 markerStart={
                   edge.fromEnd === "arrow"
-                    ? `url(#canvas-arrow-${edge.id})`
+                    ? `url(#canvas-arrow-${idx})`
                     : undefined
                 }
               />
@@ -415,11 +433,16 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                       data-canvas-scrollable="true"
                       className="min-h-0 flex-1 overflow-y-auto p-3"
                     >
-                      {node.fileKind === "note" && node.html && (
+                      {node.fileKind === "note" && node.noteSlug && node.html && (
                         <div
                           className="obsidian-prose text-sm"
                           dangerouslySetInnerHTML={{ __html: node.html }}
                         />
+                      )}
+                      {node.fileKind === "note" && node.noteSlug && !node.html && (
+                        <p className="text-xs italic text-muted-foreground">
+                          Empty note
+                        </p>
                       )}
                       {node.fileKind === "image" && node.assetUrl && (
                         /* eslint-disable-next-line @next/next/no-img-element */
@@ -452,7 +475,18 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                           className="w-full"
                         />
                       )}
-                      {((node.fileKind === "note" && !node.html) ||
+                      {node.fileKind === "other" && node.assetUrl && (
+                        <a
+                          href={node.assetUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-xs text-primary underline underline-offset-2"
+                        >
+                          <ExternalLink className="size-3.5 shrink-0" />
+                          <span>{node.filePath ?? "Open file"}</span>
+                        </a>
+                      )}
+                      {((node.fileKind === "note" && !node.noteSlug) ||
                         (node.fileKind !== "note" && !node.assetUrl)) && (
                         <p className="text-xs italic text-muted-foreground">
                           File not found

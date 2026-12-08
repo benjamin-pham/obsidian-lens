@@ -130,4 +130,66 @@ describe("CanvasViewer", () => {
     );
     expect(screen.getByText(/this canvas is empty/i)).toBeTruthy();
   });
+
+  it("ignores deltaY === 0 wheel events, escapes marker IDs, and renders empty notes and other file types cleanly", () => {
+    const parsed: ParsedCanvas = {
+      bounds: { minX: 0, minY: 0, maxX: 600, maxY: 300, width: 600, height: 300 },
+      nodes: [
+        {
+          id: "empty-note",
+          type: "file",
+          x: 0,
+          y: 0,
+          width: 200,
+          height: 120,
+          filePath: "empty.md",
+          fileKind: "note",
+          noteSlug: "empty",
+          noteTitle: "Empty Note",
+          html: "",
+        },
+        {
+          id: "other-file",
+          type: "file",
+          x: 300,
+          y: 0,
+          width: 200,
+          height: 120,
+          filePath: "data.csv",
+          fileKind: "other",
+          assetUrl: "/api/assets/data.csv",
+        },
+      ],
+      edges: [
+        {
+          id: "edge (1)",
+          fromNode: "empty-note",
+          fromEnd: "none",
+          toNode: "other-file",
+          toEnd: "arrow",
+        },
+      ],
+    };
+
+    const { container } = render(
+      <CanvasViewer canvas={sampleCanvas} parsed={parsed} />
+    );
+
+    expect(screen.queryByText("File not found")).toBeNull();
+    expect(screen.getByRole("link", { name: "data.csv" })).toBeTruthy();
+
+    const pathEl = container.querySelector("svg path[marker-end]");
+    expect(pathEl?.getAttribute("marker-end")).toBe("url(#canvas-arrow-0)");
+
+    const resetBtn = screen.getByRole("button", { name: "Reset zoom" });
+    fireEvent.click(resetBtn);
+    expect(resetBtn.textContent).toBe("100%");
+
+    // Horizontal swipe (deltaY === 0) must not zoom out
+    fireEvent.wheel(resetBtn.closest("div")!.parentElement!, {
+      deltaX: 50,
+      deltaY: 0,
+    });
+    expect(resetBtn.textContent).toBe("100%");
+  });
 });

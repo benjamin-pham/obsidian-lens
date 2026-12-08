@@ -158,7 +158,13 @@ export function SplitPane({ slug, notes }: SplitPaneProps) {
             notes={notes}
             html={data.html}
             backlinks={data.backlinks}
-            onInternalLinkClick={(targetSlug) => openSplitNote(targetSlug)}
+            onInternalLinkClick={(targetSlug) => {
+              if (targetSlug.toLowerCase().endsWith(".canvas")) {
+                router.push(encodeNoteHref(targetSlug));
+                return;
+              }
+              openSplitNote(targetSlug);
+            }}
           />
         )}
       </div>

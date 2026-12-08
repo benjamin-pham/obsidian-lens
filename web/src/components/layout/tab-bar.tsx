@@ -61,6 +61,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
         ? [{ slug: currentSlug, title: currentTitle }]
         : [];
 
+  const isCanvas = currentSlug.toLowerCase().endsWith(".canvas");
   const canGoBack = mounted && historyIndex > 0;
   const canGoForward = mounted && historyIndex < historyStack.length - 1;
   const isSplitOpen = mounted && splitNoteSlug !== null;
@@ -89,7 +90,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
   const handleSplitToggle = () => {
     if (isSplitOpen) {
       closeSplitNote();
-    } else if (currentSlug) {
+    } else if (currentSlug && !isCanvas) {
       openSplitNote(currentSlug);
     }
   };
@@ -201,6 +202,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
               variant="ghost"
               size="icon-sm"
               onClick={handleSplitToggle}
+              disabled={!isSplitOpen && isCanvas}
               aria-label={isSplitOpen ? "Close split view" : "Split right"}
               aria-pressed={isSplitOpen}
               className={cn(

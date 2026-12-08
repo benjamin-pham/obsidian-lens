@@ -228,4 +228,30 @@ describe("parseCanvasFile", () => {
     expect(draftParsed.nodes[0].noteSlug).toBeUndefined();
     expect(draftParsed.nodes[0].html).toBeUndefined();
   });
+
+  it("deduplicates duplicate node/edge IDs and leaves missing assetUrl undefined", async () => {
+    const index = makeIndex([]);
+    const canvas: ObsidianCanvas = {
+      slug: "Dup.canvas",
+      filePath: "Dup.canvas",
+      title: "Dup",
+      rawJson: JSON.stringify({
+        nodes: [
+          { id: "n1", type: "text", x: 0, y: 0, width: 100, height: 100, text: "First" },
+          { id: "n1", type: "text", x: 10, y: 10, width: 100, height: 100, text: "Dup" },
+          { id: "n2", type: "file", x: 200, y: 0, width: 100, height: 100, file: "missing.png" },
+        ],
+        edges: [
+          { id: "e1", fromNode: "n1", toNode: "n2" },
+          { id: "e1", fromNode: "n1", toNode: "n2" },
+        ],
+      }),
+    };
+
+    const parsed = await parseCanvasFile(canvas, index);
+    expect(parsed.nodes).toHaveLength(2);
+    expect(parsed.nodes[0].html).toContain("First");
+    expect(parsed.nodes[1].assetUrl).toBeUndefined();
+    expect(parsed.edges).toHaveLength(1);
+  });
 });

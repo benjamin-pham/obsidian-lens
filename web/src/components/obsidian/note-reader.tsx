@@ -220,7 +220,7 @@ export function NoteReader({
       );
       if (!parsedSlug) return;
 
-      if (event.altKey) {
+      if (event.altKey && !parsedSlug.toLowerCase().endsWith(".canvas")) {
         event.preventDefault();
         openSplitNote(parsedSlug);
         return;

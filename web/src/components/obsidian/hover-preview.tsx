@@ -138,7 +138,7 @@ export function HoverPreview({
 
       const rawHref = anchor.getAttribute("href") ?? "";
       const parsed = parseInternalNoteHref(rawHref);
-      if (!parsed) return;
+      if (!parsed || parsed.slug.toLowerCase().endsWith(".canvas")) return;
 
       clearTimers();
       openTimerRef.current = window.setTimeout(() => {

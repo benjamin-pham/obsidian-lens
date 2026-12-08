@@ -131,7 +131,7 @@ export function NoteProperties({
         <Link
           href={encodeNoteHref(wiki.slug)}
           onClick={(e) => {
-            if (e.altKey) {
+            if (e.altKey && !wiki.slug.toLowerCase().endsWith(".canvas")) {
               e.preventDefault();
               openSplitNote(wiki.slug);
               return;

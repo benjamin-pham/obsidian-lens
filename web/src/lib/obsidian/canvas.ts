@@ -99,6 +99,7 @@ export async function parseCanvasFile(
   const groupNodes: ResolvedCanvasNode[] = [];
   const foregroundNodes: ResolvedCanvasNode[] = [];
   const validNodeIds = new Set<string>();
+  const knownAssets = new Set(Object.values(index.assetsByName));
 
   for (const rawNode of rawNodes) {
     if (!rawNode || typeof rawNode !== "object") continue;
@@ -107,6 +108,7 @@ export async function parseCanvasFile(
     const type = n.type;
     if (
       !id ||
+      validNodeIds.has(id) ||
       (type !== "text" && type !== "file" && type !== "link" && type !== "group") ||
       !isFiniteNumber(n.x) ||
       !isFiniteNumber(n.y) ||
@@ -163,9 +165,11 @@ export async function parseCanvasFile(
       } else {
         base.fileKind = classifyAssetKind(ext);
         const resolved = resolveAssetPath(filePath, canvas.slug, index);
-        const fragment =
-          base.fileKind === "pdf" && subpath.startsWith("#") ? subpath : "";
-        base.assetUrl = `/api/assets/${encodePathSegments(resolved)}${fragment}`;
+        if (knownAssets.has(resolved)) {
+          const fragment =
+            base.fileKind === "pdf" && subpath.startsWith("#") ? subpath : "";
+          base.assetUrl = `/api/assets/${encodePathSegments(resolved)}${fragment}`;
+        }
       }
       foregroundNodes.push(base);
     } else if (type === "link") {
@@ -193,15 +197,22 @@ export async function parseCanvasFile(
   const nodes = [...groupNodes, ...foregroundNodes];
 
   const edges: ResolvedCanvasEdge[] = [];
+  const seenEdgeIds = new Set<string>();
   for (const rawEdge of rawEdges) {
     if (!rawEdge || typeof rawEdge !== "object") continue;
     const e = rawEdge as Record<string, unknown>;
     const id = typeof e.id === "string" ? e.id : "";
     const fromNode = typeof e.fromNode === "string" ? e.fromNode : "";
     const toNode = typeof e.toNode === "string" ? e.toNode : "";
-    if (!id || !validNodeIds.has(fromNode) || !validNodeIds.has(toNode)) {
+    if (
+      !id ||
+      seenEdgeIds.has(id) ||
+      !validNodeIds.has(fromNode) ||
+      !validNodeIds.has(toNode)
+    ) {
       continue;
     }
+    seenEdgeIds.add(id);
 
     edges.push({
       id,

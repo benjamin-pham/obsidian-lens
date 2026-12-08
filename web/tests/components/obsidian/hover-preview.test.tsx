@@ -1,9 +1,10 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen, act } from "@testing-library/react";
+import { fireEvent, render, screen, act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoteReader } from "@/components/obsidian/note-reader";
+import { fetchNotePreview } from "@/lib/obsidian/note-preview-cache";
 import type { NoteSummary, ObsidianNote } from "@/lib/obsidian/types";
 
 vi.mock("next/navigation", () => ({
@@ -42,8 +43,9 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
-    vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
   it("rebinds HoverPreview listeners after navigating to a new note", async () => {
@@ -81,5 +83,26 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
     });
 
     expect(screen.getByText("Preview body for three")).toBeTruthy();
+  });
+
+  it("does not trigger HoverPreview fetch on .canvas links", async () => {
+    render(
+      <NoteReader
+        note={makeTestNote("one", "One")}
+        notes={[]}
+        html='<p><a href="/notes/Board.canvas">Board</a></p>'
+        backlinks={[]}
+      />
+    );
+
+    const canvasLink = screen.getByRole("link", { name: "Board" });
+    fireEvent.pointerOver(canvasLink, { pointerType: "mouse" });
+
+    await act(async () => {
+      vi.advanceTimersByTime(350);
+      await Promise.resolve();
+    });
+
+    expect(fetchNotePreview).not.toHaveBeenCalled();
   });
 });
