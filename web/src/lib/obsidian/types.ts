@@ -14,9 +14,13 @@ export interface ObsidianNote {
 
 export interface NoteApiResponse {
   slug: string;
+  filePath: string;
   title: string;
   tags: string[];
   description?: string;
+  frontmatter: Record<string, unknown>;
+  wordCount: number;
+  charCount: number;
   html: string;
   headings: HeadingItem[];
   backlinks: BacklinkItem[];

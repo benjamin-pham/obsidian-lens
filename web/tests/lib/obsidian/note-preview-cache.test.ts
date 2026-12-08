@@ -8,8 +8,12 @@ import {
 function makeResponsePayload(slug: string): NoteApiResponse {
   return {
     slug,
+    filePath: `${slug}.md`,
     title: `Title ${slug}`,
     tags: [],
+    frontmatter: {},
+    wordCount: 1,
+    charCount: 10,
     html: `<p>${slug}</p>`,
     headings: [],
     backlinks: [],

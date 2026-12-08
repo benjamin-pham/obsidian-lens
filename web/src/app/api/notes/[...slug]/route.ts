@@ -54,9 +54,13 @@ export function createNoteGetHandler(vaultDir?: string) {
 
     const payload: NoteApiResponse = {
       slug: note.slug,
+      filePath: note.filePath,
       title: note.title,
       tags: note.tags,
       ...(note.description !== undefined ? { description: note.description } : {}),
+      frontmatter: note.frontmatter,
+      wordCount: note.wordCount,
+      charCount: note.charCount,
       html,
       headings,
       backlinks,

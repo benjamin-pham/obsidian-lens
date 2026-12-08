@@ -61,8 +61,12 @@ describe("on-demand note API route", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.slug).toBe("Projects/Ghi chú");
+    expect(json.filePath).toBe("Projects/Ghi chú.md");
     expect(json.title).toBe("Ghi chú dự án");
     expect(json.description).toBe("Tổng quan");
+    expect(json.frontmatter.title).toBe("Ghi chú dự án");
+    expect(json.wordCount).toBeGreaterThan(0);
+    expect(json.charCount).toBeGreaterThan(0);
     expect(json.tags).toEqual(["project", "inline-tag"]);
     expect(json.html).toContain('<mark class="obsidian-highlight">quan trọng</mark>');
     expect(json.headings).toEqual([{ id: "mục-tiêu", text: "Mục tiêu", level: 2 }]);
