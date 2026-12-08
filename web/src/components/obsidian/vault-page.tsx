@@ -1,11 +1,19 @@
 import { cache } from "react";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
+import { CanvasViewer } from "@/components/obsidian/canvas-viewer";
 import { NoteReader } from "@/components/obsidian/note-reader";
+import { parseCanvasFile } from "@/lib/obsidian/canvas";
 import { parseNoteMarkdown } from "@/lib/obsidian/parser";
-import type { NoteSummary, ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
+import type {
+  NoteSummary,
+  ObsidianCanvas,
+  ObsidianNote,
+  VaultIndex,
+} from "@/lib/obsidian/types";
 import {
   buildVaultIndex,
   getBacklinksForSlug,
+  getCanvasBySlug,
   getNoteBySlug,
   getOutgoingLinksForSlug,
   getUnlinkedMentionsForSlug,
@@ -53,13 +61,42 @@ export function resolveHomeNote(index: VaultIndex): ObsidianNote | null {
 }
 
 function toNoteSummaries(index: VaultIndex): NoteSummary[] {
-  return Object.values(index.notesBySlug).map((note) => ({
-    slug: note.slug,
-    title: note.title,
-    tags: note.tags,
-    aliases: note.aliases,
-    excerpt: note.excerpt,
+  const noteSummaries: NoteSummary[] = Object.values(index.notesBySlug).map(
+    (note) => ({
+      slug: note.slug,
+      title: note.title,
+      tags: note.tags,
+      aliases: note.aliases,
+      excerpt: note.excerpt,
+      kind: "note",
+    })
+  );
+  const canvasSummaries: NoteSummary[] = Object.values(
+    index.canvasesBySlug ?? {}
+  ).map((canvas) => ({
+    slug: canvas.slug,
+    title: canvas.title,
+    tags: [],
+    aliases: [],
+    excerpt: "Obsidian Canvas",
+    kind: "canvas",
   }));
+  return [...noteSummaries, ...canvasSummaries];
+}
+
+function toCanvasNoteDescriptor(canvas: ObsidianCanvas): ObsidianNote {
+  return {
+    slug: canvas.slug,
+    filePath: canvas.filePath,
+    title: canvas.title,
+    tags: [],
+    aliases: [],
+    rawContent: "",
+    excerpt: "Obsidian Canvas",
+    frontmatter: {},
+    wordCount: 0,
+    charCount: 0,
+  };
 }
 
 export interface VaultNotePageProps {
@@ -82,6 +119,29 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
     : getNoteBySlug(index, noteSlug);
 
   if (!note) {
+    const canvas = isHomeRequest
+      ? Object.values(index.canvasesBySlug ?? {})[0] ?? null
+      : getCanvasBySlug(index, noteSlug);
+
+    if (canvas) {
+      const parsed = await parseCanvasFile(canvas, index);
+      return (
+        <WorkspaceShell
+          tree={index.tree}
+          notes={notes}
+          currentNote={toCanvasNoteDescriptor(canvas)}
+          headings={[]}
+          backlinks={[]}
+          unlinkedMentions={[]}
+          outgoingLinks={[]}
+          tagTree={index.tagTree}
+          graph={index.graph}
+        >
+          <CanvasViewer canvas={canvas} parsed={parsed} />
+        </WorkspaceShell>
+      );
+    }
+
     if (noteSlug !== undefined && noteSlug !== "") {
       notFound();
     }

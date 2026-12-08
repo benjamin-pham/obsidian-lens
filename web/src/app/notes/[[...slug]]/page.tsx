@@ -6,7 +6,11 @@ import {
   getCachedVaultIndex,
   resolveHomeNote,
 } from "@/components/obsidian/vault-page";
-import { buildVaultIndex, getNoteBySlug } from "@/lib/obsidian/vault";
+import {
+  buildVaultIndex,
+  getCanvasBySlug,
+  getNoteBySlug,
+} from "@/lib/obsidian/vault";
 
 interface NotePageProps {
   params: Promise<{ slug?: string[] }>;
@@ -14,7 +18,10 @@ interface NotePageProps {
 
 export async function generateStaticParams() {
   const index = await buildVaultIndex();
-  const slugs = Object.keys(index.notesBySlug);
+  const slugs = [
+    ...Object.keys(index.notesBySlug),
+    ...Object.keys(index.canvasesBySlug ?? {}),
+  ];
 
   return [
     { slug: [] },
@@ -34,11 +41,21 @@ export async function generateMetadata({
     decodedSlug === ""
       ? resolveHomeNote(index)
       : getNoteBySlug(index, decodedSlug);
+  const canvas =
+    !note && decodedSlug !== "" ? getCanvasBySlug(index, decodedSlug) : null;
+
+  const title = note
+    ? `${note.title} — Brainspace`
+    : canvas
+      ? `${canvas.title} — Brainspace`
+      : "Note Not Found — Brainspace";
 
   return {
-    title: note ? `${note.title} — Brainspace` : "Note Not Found — Brainspace",
+    title,
     description:
-      note?.description || note?.excerpt || "Obsidian Brainspace Vault",
+      note?.description ||
+      note?.excerpt ||
+      (canvas ? "Obsidian Canvas — Brainspace" : "Obsidian Brainspace Vault"),
   };
 }
 

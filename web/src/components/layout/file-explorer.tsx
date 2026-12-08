@@ -2,7 +2,14 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ChevronRight, FileText, Folder, Search, X } from "lucide-react";
+import {
+  ChevronRight,
+  FileText,
+  Folder,
+  LayoutDashboard,
+  Search,
+  X,
+} from "lucide-react";
 import {
   Collapsible,
   CollapsibleContent,
@@ -75,7 +82,7 @@ function TreeItem({
       <Link
         href={encodeNoteHref(node.slug)}
         onClick={(e) => {
-          if (e.altKey) {
+          if (e.altKey && node.kind !== "canvas") {
             e.preventDefault();
             onOpenSplit(node.slug);
             return;
@@ -90,7 +97,11 @@ function TreeItem({
             : "text-sidebar-foreground/85",
         )}
       >
-        <FileText className="size-3.5 shrink-0 opacity-70" />
+        {node.kind === "canvas" ? (
+          <LayoutDashboard className="size-3.5 shrink-0 opacity-70" />
+        ) : (
+          <FileText className="size-3.5 shrink-0 opacity-70" />
+        )}
         <span className="truncate">{node.name}</span>
       </Link>
     );

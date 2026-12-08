@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileText } from "lucide-react";
+import { FileText, LayoutDashboard } from "lucide-react";
 import {
   Command,
   CommandDialog,
@@ -106,9 +106,20 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
                   value={searchValue}
                   onSelect={() => handleSelect(note.slug)}
                 >
-                  <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  {note.kind === "canvas" ? (
+                    <LayoutDashboard className="size-4 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <FileText className="size-4 shrink-0 text-muted-foreground" />
+                  )}
                   <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium">{note.title}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate font-medium">{note.title}</span>
+                      {note.kind === "canvas" && (
+                        <span className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                          Canvas
+                        </span>
+                      )}
+                    </div>
                     {note.excerpt && (
                       <div className="truncate text-xs text-muted-foreground">
                         {note.excerpt}
