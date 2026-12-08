@@ -271,4 +271,72 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).toContain('class="language-mermaid"');
     expect(result.html).toContain("graph TD;");
   });
+
+  it("strips inline and multiline %%comments%% outside code without swallowing fences on unclosed %%", async () => {
+    const index = makeIndex([]);
+    const result = await parseNoteMarkdown(
+      [
+        "Visible %%hidden inline%% text.",
+        "",
+        "%%",
+        "multiline secret",
+        "%%",
+        "",
+        "Keep `%%literal-inline%%` and code:",
+        "",
+        "%% unclosed comment",
+        "",
+        "```ts",
+        "const keep = '%%literal-fence%%';",
+        "```",
+      ].join("\n"),
+      "comments-note",
+      index
+    );
+
+    expect(result.html).toContain("Visible  text.");
+    expect(result.html).not.toContain("hidden inline");
+    expect(result.html).not.toContain("multiline secret");
+    expect(result.html).not.toContain("unclosed comment");
+    expect(result.html).toContain("%%literal-inline%%");
+    expect(result.html).toContain("%%literal-fence%%");
+  });
+
+  it("renders ==highlights== outside code blocks and inline code", async () => {
+    const index = makeIndex([]);
+    const result = await parseNoteMarkdown(
+      [
+        "This is ==important text== here.",
+        "",
+        "Inline `==not highlighted==` stays literal.",
+      ].join("\n"),
+      "highlight-note",
+      index
+    );
+
+    expect(result.html).toContain('<mark class="obsidian-highlight">important text</mark>');
+    expect(result.html).toContain("<code>==not highlighted==</code>");
+  });
+
+  it("renders inline #tags as clickable buttons while ignoring numbers, URLs, and code", async () => {
+    const index = makeIndex([]);
+    const result = await parseNoteMarkdown(
+      [
+        "Tag #dev/nextjs and #tiếng-việt here.",
+        "Ignore #123 and https://example.com/a#sec and `#code-tag`.",
+      ].join("\n"),
+      "tags-note",
+      index
+    );
+
+    expect(result.html).toContain(
+      '<button type="button" class="obsidian-inline-tag" data-tag="dev/nextjs">#dev/nextjs</button>'
+    );
+    expect(result.html).toContain(
+      '<button type="button" class="obsidian-inline-tag" data-tag="tiếng-việt">#tiếng-việt</button>'
+    );
+    expect(result.html).not.toContain('data-tag="123"');
+    expect(result.html).not.toContain('data-tag="sec"');
+    expect(result.html).not.toContain('data-tag="code-tag"');
+  });
 });

@@ -11,7 +11,7 @@ import remarkRehype from "remark-rehype";
 import remarkWikiLink from "remark-wiki-link";
 import { unified } from "unified";
 import type { HeadingItem, ParsedNote, VaultIndex } from "./types";
-import { resolveWikiLink } from "./vault";
+import { resolveWikiLink, stripObsidianComments } from "./vault";
 
 export type { HeadingItem, ParsedNote } from "./types";
 
@@ -657,6 +657,116 @@ function rehypeExtractHeadings(headings: HeadingItem[]) {
   };
 }
 
+function transformHastTextNodes(
+  node: GenericAstNode,
+  skipTags: Set<string>,
+  splitText: (text: string) => GenericAstNode[] | null
+): void {
+  if (
+    node.type === "element" &&
+    typeof node.tagName === "string" &&
+    skipTags.has(node.tagName)
+  ) {
+    return;
+  }
+  if (!Array.isArray(node.children)) {
+    return;
+  }
+
+  const nextChildren: GenericAstNode[] = [];
+  for (const child of node.children) {
+    if (child.type === "text" && typeof child.value === "string") {
+      const replaced = splitText(child.value);
+      if (replaced) {
+        nextChildren.push(...replaced);
+        continue;
+      }
+    }
+    transformHastTextNodes(child, skipTags, splitText);
+    nextChildren.push(child);
+  }
+  node.children = nextChildren;
+}
+
+function rehypeObsidianHighlights() {
+  const skipTags = new Set(["pre", "code", "script", "style"]);
+  const highlightRe = /==([^\n=](?:[^\n]*?[^\n=])?)==/g;
+
+  return (tree: GenericAstNode) => {
+    transformHastTextNodes(tree, skipTags, (text) => {
+      if (!text.includes("==")) return null;
+      highlightRe.lastIndex = 0;
+      const nodes: GenericAstNode[] = [];
+      let lastIndex = 0;
+      let match: RegExpExecArray | null;
+
+      while ((match = highlightRe.exec(text)) !== null) {
+        if (match.index > lastIndex) {
+          nodes.push({ type: "text", value: text.slice(lastIndex, match.index) });
+        }
+        nodes.push({
+          type: "element",
+          tagName: "mark",
+          properties: { className: ["obsidian-highlight"] },
+          children: [{ type: "text", value: match[1] }],
+        });
+        lastIndex = match.index + match[0].length;
+      }
+
+      if (nodes.length === 0) return null;
+      if (lastIndex < text.length) {
+        nodes.push({ type: "text", value: text.slice(lastIndex) });
+      }
+      return nodes;
+    });
+  };
+}
+
+function rehypeObsidianInlineTags() {
+  const skipTags = new Set(["pre", "code", "a", "button", "script", "style"]);
+  const tagRe = /(^|[\s([{-])#([\p{L}\p{N}_/-]+)/gu;
+
+  return (tree: GenericAstNode) => {
+    transformHastTextNodes(tree, skipTags, (text) => {
+      if (!text.includes("#")) return null;
+      tagRe.lastIndex = 0;
+      const nodes: GenericAstNode[] = [];
+      let lastIndex = 0;
+      let match: RegExpExecArray | null;
+
+      while ((match = tagRe.exec(text)) !== null) {
+        const prefix = match[1];
+        const rawTag = match[2].replace(/\/+$/, "");
+        if (!rawTag || /^\d+$/.test(rawTag) || !/[\p{L}_]/u.test(rawTag)) {
+          continue;
+        }
+        const hashStart = match.index + prefix.length;
+        if (hashStart > lastIndex) {
+          nodes.push({ type: "text", value: text.slice(lastIndex, hashStart) });
+        }
+        const normalizedTag = rawTag.normalize("NFC");
+        nodes.push({
+          type: "element",
+          tagName: "button",
+          properties: {
+            type: "button",
+            className: ["obsidian-inline-tag"],
+            "data-tag": normalizedTag,
+          },
+          children: [{ type: "text", value: `#${normalizedTag}` }],
+        });
+        lastIndex = hashStart + 1 + rawTag.length;
+      }
+
+      if (nodes.length === 0) return null;
+      if (lastIndex < text.length) {
+        nodes.push({ type: "text", value: text.slice(lastIndex) });
+      }
+      return nodes;
+    });
+  };
+}
+
 export async function parseNoteMarkdown(
   rawContent: string,
   currentSlug: string,
@@ -669,8 +779,10 @@ export async function parseNoteMarkdown(
     visited.add(currentSlug);
   }
 
+  const contentWithoutComments = stripObsidianComments(rawContent);
+
   const { markdown, placeholders } = await preprocessEmbeds(
-    rawContent,
+    contentWithoutComments,
     currentSlug,
     index,
     depth,
@@ -708,6 +820,8 @@ export async function parseNoteMarkdown(
       keepBackground: false,
     })
     .use(rehypeRestoreMermaidAfterPrettyCode)
+    .use(rehypeObsidianHighlights)
+    .use(rehypeObsidianInlineTags)
     .use(() => rehypeExtractHeadings(headings))
     .use(rehypeStringify, { allowDangerousHtml: true })
     .process(markdown);
