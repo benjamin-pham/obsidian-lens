@@ -29,13 +29,13 @@ const IMAGE_EXTENSIONS = new Set([
   ".ico",
 ]);
 
+const VIDEO_EXTENSIONS = new Set([".mp4", ".webm"]);
+const AUDIO_EXTENSIONS = new Set([".mp3", ".wav", ".ogg"]);
+
 const ASSET_EXTENSIONS = new Set([
   ...IMAGE_EXTENSIONS,
-  ".mp4",
-  ".webm",
-  ".ogg",
-  ".mp3",
-  ".wav",
+  ...VIDEO_EXTENSIONS,
+  ...AUDIO_EXTENSIONS,
   ".pdf",
 ]);
 
@@ -195,20 +195,41 @@ async function resolveEmbedReplacement(
   const ext = getAssetExtension(rawTarget);
 
   if (ASSET_EXTENSIONS.has(ext)) {
+    const hashIndex = rawTarget.indexOf("#");
+    const fragment = hashIndex !== -1 ? rawTarget.slice(hashIndex) : "";
     const resolvedAsset = resolveAssetPath(rawTarget, currentSlug, index);
-    const assetUrl = `/api/assets/${encodePathSegments(resolvedAsset)}`;
+    const assetUrl = `/api/assets/${encodePathSegments(resolvedAsset)}${fragment}`;
     const isDimensionAlias =
       typeof rawAlias === "string" && /^\d+(x\d+)?$/i.test(rawAlias);
-    const altText =
+    const altBase =
       rawAlias && !isDimensionAlias
         ? rawAlias
         : path.posix.basename(resolvedAsset);
-    const safeAlt = altText.replace(/[\[\]]/g, "");
+    const safeAlt = altBase.replace(/[\[\]]/g, "");
 
     if (IMAGE_EXTENSIONS.has(ext)) {
-      return `![${safeAlt}](${assetUrl})`;
+      const altWithDim = isDimensionAlias ? `${safeAlt}|${rawAlias}` : safeAlt;
+      return `![${altWithDim}](${assetUrl})`;
     }
-    return `[${safeAlt}](${assetUrl})`;
+
+    const token = `${tokenPrefix}ITEM${placeholders.size}END`;
+    const escapedUrl = escapeHtml(assetUrl);
+    const escapedTitle = escapeHtml(safeAlt);
+    let mediaHtml = `<a href="${escapedUrl}">${escapedTitle}</a>`;
+
+    if (ext === ".pdf") {
+      mediaHtml = `<div class="obsidian-media-embed obsidian-pdf-embed"><iframe src="${escapedUrl}" title="${escapedTitle}" loading="lazy"></iframe><div class="obsidian-media-caption"><a href="${escapedUrl}" target="_blank" rel="noopener noreferrer">${escapedTitle}</a></div></div>`;
+    } else if (VIDEO_EXTENSIONS.has(ext)) {
+      mediaHtml = `<div class="obsidian-media-embed"><video controls preload="metadata" src="${escapedUrl}"></video></div>`;
+    } else if (AUDIO_EXTENSIONS.has(ext)) {
+      mediaHtml = `<div class="obsidian-media-embed"><audio controls preload="metadata" src="${escapedUrl}"></audio></div>`;
+    }
+
+    placeholders.set(token, {
+      blockHtml: mediaHtml,
+      inlineHtml: mediaHtml,
+    });
+    return token;
   }
 
   const token = `${tokenPrefix}ITEM${placeholders.size}END`;
@@ -564,6 +585,22 @@ function rehypeRewriteRelativeImages(currentSlug: string, index: VaultIndex) {
       ) {
         return;
       }
+
+      node.properties["data-zoomable"] = "true";
+
+      if (typeof node.properties.alt === "string") {
+        const dimMatch = node.properties.alt.match(/^(.*?)\|(\d+)(?:x(\d+))?$/i);
+        if (dimMatch) {
+          node.properties.alt = dimMatch[1].trim();
+          node.properties.width = dimMatch[2];
+          if (dimMatch[3]) {
+            node.properties.height = dimMatch[3];
+          } else {
+            node.properties.style = "max-width: 100%; height: auto;";
+          }
+        }
+      }
+
       const rawSrc = node.properties.src;
       if (typeof rawSrc !== "string") {
         return;
@@ -577,6 +614,53 @@ function rehypeRewriteRelativeImages(currentSlug: string, index: VaultIndex) {
       }
       const resolvedAsset = resolveAssetPath(trimmed, currentSlug, index);
       node.properties.src = `/api/assets/${encodePathSegments(resolvedAsset)}`;
+    });
+  };
+}
+
+function rehypeCollapsibleCallouts() {
+  return (tree: GenericAstNode) => {
+    walkAst(tree, (node) => {
+      if (
+        node.type !== "element" ||
+        !node.properties ||
+        node.properties["data-callout"] === undefined
+      ) {
+        return;
+      }
+      const expandable = node.properties["data-expandable"];
+      if (expandable !== "true" && expandable !== true) {
+        return;
+      }
+      node.tagName = "details";
+      const expanded = node.properties["data-expanded"];
+      if (expanded === "true" || expanded === true) {
+        node.properties.open = true;
+      }
+
+      if (Array.isArray(node.children)) {
+        for (const child of node.children) {
+          if (child.type === "raw" && typeof child.value === "string") {
+            const updated = child.value.replace(
+              /<div class="callout-title">([\s\S]*?<div class="callout-title-text">[\s\S]*?<\/div>\s*)<\/div>/,
+              '<summary class="callout-title">$1</summary>'
+            );
+            if (updated !== child.value) {
+              child.value = updated;
+              break;
+            }
+          }
+          const classes = child.properties?.className;
+          if (
+            child.type === "element" &&
+            Array.isArray(classes) &&
+            classes.includes("callout-title")
+          ) {
+            child.tagName = "summary";
+            break;
+          }
+        }
+      }
     });
   };
 }
@@ -809,6 +893,7 @@ export async function parseNoteMarkdown(
     .use(() => remarkEnhanceWikiLinks(index))
     .use(remarkObsidianCallout)
     .use(remarkRehype, { allowDangerousHtml: true })
+    .use(rehypeCollapsibleCallouts)
     .use(() => rehypeRewriteRelativeImages(currentSlug, index))
     .use(rehypeKatex)
     .use(rehypePreserveMermaidBeforePrettyCode)

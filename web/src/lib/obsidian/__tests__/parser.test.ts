@@ -339,4 +339,79 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).not.toContain('data-tag="sec"');
     expect(result.html).not.toContain('data-tag="code-tag"');
   });
+
+  it("renders collapsible callouts (+ open, - closed) as details/summary and leaves plain callouts as div", async () => {
+    const index = makeIndex([]);
+    const result = await parseNoteMarkdown(
+      [
+        "> [!tip]+ Open Title",
+        "> Expanded body",
+        "",
+        "> [!warning]- Closed Title",
+        "> Collapsed body",
+        "",
+        "> [!note] Plain Title",
+        "> Standard body",
+      ].join("\n"),
+      "callout-fold-note",
+      index
+    );
+
+    expect(result.html).toMatch(/<details[^>]*data-callout="tip"[^>]*open/);
+    expect(result.html).toContain('<summary class="callout-title"');
+    expect(result.html).toMatch(/<details[^>]*data-callout="warning"/);
+    expect(result.html).not.toMatch(/<details[^>]*data-callout="warning"[^>]*open/);
+    expect(result.html).toContain('<blockquote class="callout-note" data-callout="note"');
+    expect(result.html).not.toMatch(/<details[^>]*data-callout="note"/);
+  });
+
+  it("supports image resize aliases (|300, |300x200) and marks images zoomable", async () => {
+    const index = makeIndex([], {
+      "photo.png": "assets/photo.png",
+    });
+
+    const result = await parseNoteMarkdown(
+      [
+        "![[photo.png|300]]",
+        "",
+        "![[photo.png|300x200]]",
+        "",
+        "![My Diagram|400](./photo.png)",
+      ].join("\n"),
+      "img-size-note",
+      index
+    );
+
+    expect(result.html).toContain('alt="photo.png"');
+    expect(result.html).toContain('width="300"');
+    expect(result.html).toContain('height="200"');
+    expect(result.html).toContain('alt="My Diagram"');
+    expect(result.html).toContain('width="400"');
+    expect(result.html).toContain('data-zoomable="true"');
+  });
+
+  it("renders PDF (with #page fragment), video, and audio embeds", async () => {
+    const index = makeIndex([], {
+      "guide.pdf": "docs/guide.pdf",
+      "demo.mp4": "media/demo.mp4",
+      "voice.mp3": "media/voice.mp3",
+    });
+
+    const result = await parseNoteMarkdown(
+      [
+        "![[guide.pdf#page=3]]",
+        "",
+        "![[demo.mp4]]",
+        "",
+        "![[voice.mp3]]",
+      ].join("\n"),
+      "media-note",
+      index
+    );
+
+    expect(result.html).toContain("obsidian-pdf-embed");
+    expect(result.html).toContain('src="/api/assets/docs/guide.pdf#page=3"');
+    expect(result.html).toContain('<video controls preload="metadata" src="/api/assets/media/demo.mp4"');
+    expect(result.html).toContain('<audio controls preload="metadata" src="/api/assets/media/voice.mp3"');
+  });
 });
