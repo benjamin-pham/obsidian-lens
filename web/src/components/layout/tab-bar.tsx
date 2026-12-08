@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Columns2,
-  GitFork,
   Pin,
   X,
 } from "lucide-react";
@@ -20,7 +19,6 @@ import type { NoteSummary } from "@/lib/obsidian/types";
 import { encodeNoteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
 import {
-  GLOBAL_GRAPH_TAB_SLUG,
   useWorkspaceStore,
   type WorkspaceTab,
 } from "@/stores/workspace-store";
@@ -44,8 +42,6 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
   const historyStack = useWorkspaceStore((s) => s.historyStack);
   const historyIndex = useWorkspaceStore((s) => s.historyIndex);
   const splitNoteSlug = useWorkspaceStore((s) => s.splitNoteSlug);
-  const globalGraphActive = useWorkspaceStore((s) => s.globalGraphActive);
-  const setGlobalGraphActive = useWorkspaceStore((s) => s.setGlobalGraphActive);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
   const togglePinTab = useWorkspaceStore((s) => s.togglePinTab);
   const goBack = useWorkspaceStore((s) => s.goBack);
@@ -55,9 +51,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
 
   const validSlugs = new Set(notes.map((n) => n.slug));
   const rawTabs: WorkspaceTab[] = mounted
-    ? openTabs.filter(
-        (t) => t.slug === GLOBAL_GRAPH_TAB_SLUG || validSlugs.has(t.slug)
-      )
+    ? openTabs.filter((t) => validSlugs.has(t.slug))
     : [];
 
   const displayTabs: WorkspaceTab[] = mounted
@@ -89,8 +83,13 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
     const nextSlug = closeTab(slug, currentSlug, validSlugs);
     if (nextSlug) {
       router.push(encodeNoteHref(nextSlug));
-    } else if (useWorkspaceStore.getState().openTabs.length === 0) {
-      router.push("/");
+    } else {
+      const hasRemainingNoteTabs = useWorkspaceStore
+        .getState()
+        .openTabs.some((t) => validSlugs.has(t.slug));
+      if (!hasRemainingNoteTabs) {
+        router.push("/");
+      }
     }
   };
 
@@ -148,10 +147,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
 
       <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1">
         {displayTabs.map((tab) => {
-          const isGraphTab = tab.slug === GLOBAL_GRAPH_TAB_SLUG;
-          const isActive = isGraphTab
-            ? mounted && globalGraphActive
-            : (!mounted || !globalGraphActive) && tab.slug === currentSlug;
+          const isActive = tab.slug === currentSlug;
           return (
             <div
               key={tab.slug}
@@ -168,24 +164,12 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
                   : "border-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               )}
             >
-              {isGraphTab ? (
-                <button
-                  type="button"
-                  onClick={() => setGlobalGraphActive(true)}
-                  className="inline-flex max-w-[160px] items-center gap-1 truncate"
-                >
-                  <GitFork className="size-3 shrink-0" />
-                  <span className="truncate">{tab.title}</span>
-                </button>
-              ) : (
-                <Link
-                  href={encodeNoteHref(tab.slug)}
-                  onClick={() => setGlobalGraphActive(false)}
-                  className="max-w-[160px] truncate"
-                >
-                  {tab.title}
-                </Link>
-              )}
+              <Link
+                href={encodeNoteHref(tab.slug)}
+                className="max-w-[160px] truncate"
+              >
+                {tab.title}
+              </Link>
 
               <button
                 type="button"

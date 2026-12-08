@@ -68,6 +68,7 @@ export function GraphView({
   const [animating, setAnimating] = useState(false);
   const [contextLost, setContextLost] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [portalContainer, setPortalContainer] = useState<Element | null>(null);
 
   // Ctrl/Cmd + Hover preview state
   const [ctrlPressed, setCtrlPressed] = useState(false);
@@ -204,6 +205,7 @@ export function GraphView({
     if (!mounted) return;
     const host = canvasHostRef.current;
     if (!host) return;
+    setPortalContainer(host.closest('[data-slot="dialog-content"]'));
 
     const engine = new GraphEngine(
       host,
@@ -371,6 +373,7 @@ export function GraphView({
         <GraphNodePreview
           slug={previewTarget.slug}
           anchor={previewTarget.anchor}
+          portalContainer={portalContainer}
           onPointerEnterPopover={() => {
             insidePopoverRef.current = true;
           }}

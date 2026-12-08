@@ -4,10 +4,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TabBar } from "@/components/layout/tab-bar";
-import {
-  GLOBAL_GRAPH_TAB_SLUG,
-  useWorkspaceStore,
-} from "@/stores/workspace-store";
+import { useWorkspaceStore } from "@/stores/workspace-store";
 
 const pushMock = vi.fn();
 
@@ -76,39 +73,6 @@ describe("TabBar", () => {
     expect(useWorkspaceStore.getState().splitNoteSlug).toBe("beta");
     fireEvent.click(screen.getByRole("button", { name: "Close split view" }));
     expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
-  });
-
-  it("renders, activates, and closes the Global Graph tab without navigating to /notes/__graph__", () => {
-    useWorkspaceStore.setState({
-      openTabs: [
-        { slug: "alpha", title: "Alpha" },
-        { slug: GLOBAL_GRAPH_TAB_SLUG, title: "Graph view", kind: "graph" },
-      ],
-      globalGraphActive: false,
-    });
-
-    render(
-      <TabBar
-        currentSlug="alpha"
-        currentTitle="Alpha"
-        notes={[{ slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" }]}
-      />
-    );
-
-    const graphTabBtn = screen.getByRole("button", { name: "Graph view" });
-    fireEvent.click(graphTabBtn);
-    expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
-    expect(pushMock).not.toHaveBeenCalledWith("/notes/__graph__");
-
-    fireEvent.click(screen.getByText("Alpha"));
-    expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
-
-    fireEvent.click(screen.getByRole("button", { name: "Close Graph view" }));
-    expect(
-      useWorkspaceStore
-        .getState()
-        .openTabs.some((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
-    ).toBe(false);
   });
 
   it("renders no tabs and disables split view when all tabs are closed", () => {

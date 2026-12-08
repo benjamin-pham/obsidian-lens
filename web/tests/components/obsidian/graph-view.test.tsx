@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GraphEngineCallbacks } from "@/components/obsidian/graph-engine";
 import { GraphView } from "@/components/obsidian/graph-view";
@@ -152,5 +152,34 @@ describe("GraphView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Zoom to fit" }));
     expect(zoomToFitMock).toHaveBeenCalled();
+  });
+
+  it("portals GraphNodePreview inside [data-slot='dialog-content'] when inside a modal", () => {
+    vi.useFakeTimers();
+    fetchNotePreviewMock.mockResolvedValue({
+      slug: "a",
+      title: "Alpha",
+      html: "<p>Hello</p>",
+    });
+
+    render(
+      <div data-slot="dialog-content">
+        <GraphView graph={sampleGraph} mode="global" currentSlug="a" />
+      </div>
+    );
+
+    act(() => {
+      fireEvent.keyDown(window, { key: "Control" });
+      capturedCallbacks.onHoverNode?.(
+        { ...sampleGraph.nodes[0], kind: "note", degree: 1 },
+        { x: 100, y: 100 }
+      );
+      vi.advanceTimersByTime(300);
+    });
+
+    const preview = screen.getByRole("dialog", { name: "Preview of a" });
+    expect(preview.closest('[data-slot="dialog-content"]')).not.toBeNull();
+
+    vi.useRealTimers();
   });
 });

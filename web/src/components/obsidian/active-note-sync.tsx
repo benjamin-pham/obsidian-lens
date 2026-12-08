@@ -33,10 +33,9 @@ export function ActiveNoteSync({
       unlinkedMentions,
       outgoingLinks,
     });
-    if (
-      currentNote?.slug &&
-      !(isHome && useWorkspaceStore.getState().isEmptyWorkspace)
-    ) {
+    const shouldSkipHomeAutoOpen =
+      isHome && useWorkspaceStore.getState().isEmptyWorkspace;
+    if (currentNote?.slug && !shouldSkipHomeAutoOpen) {
       syncActiveNote(currentNote.slug, currentNote.title);
     }
   }, [

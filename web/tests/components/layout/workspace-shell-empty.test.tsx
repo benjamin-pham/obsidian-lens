@@ -4,17 +4,16 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
-import {
-  GLOBAL_GRAPH_TAB_SLUG,
-  useWorkspaceStore,
-} from "@/stores/workspace-store";
+import { useWorkspaceStore } from "@/stores/workspace-store";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
 vi.mock("@/components/obsidian/graph-view", () => ({
-  GraphView: () => <div data-testid="mock-graph" />,
+  GraphView: ({ currentSlug }: { currentSlug?: string }) => (
+    <div data-testid="mock-graph" data-current-slug={currentSlug ?? ""} />
+  ),
 }));
 
 if (typeof globalThis.ResizeObserver === "undefined") {
@@ -105,11 +104,9 @@ describe("WorkspaceShell empty tab state", () => {
 
     fireEvent.click(screen.getByText("Open Graph View"));
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
-    expect(
-      useWorkspaceStore
-        .getState()
-        .openTabs.some((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
-    ).toBe(true);
+    expect(useWorkspaceStore.getState().openTabs).toEqual([]);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByTestId("mock-graph")).toBeTruthy();
   });
 
   it("opens Quick Switcher from EmptyTabState", () => {
@@ -128,5 +125,37 @@ describe("WorkspaceShell empty tab state", () => {
 
     fireEvent.click(screen.getByText("Open Quick Switcher"));
     expect(useWorkspaceStore.getState().commandOpen).toBe(true);
+  });
+
+  it("toggles Global Graph modal with Ctrl+G without changing openTabs", () => {
+    useWorkspaceStore.setState({
+      openTabs: [{ slug: "alpha", title: "Alpha" }],
+      globalGraphActive: false,
+    });
+
+    render(
+      <WorkspaceShell
+        tree={[]}
+        notes={[
+          { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },
+        ]}
+        tagTree={[]}
+        graph={{ nodes: [], links: [] }}
+      >
+        <div data-testid="note-child">Note Body</div>
+      </WorkspaceShell>
+    );
+
+    fireEvent.keyDown(window, { key: "g", ctrlKey: true });
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
+    expect(
+      screen.getByTestId("mock-graph").getAttribute("data-current-slug")
+    ).toBe("alpha");
+
+    fireEvent.keyDown(window, { key: "g", ctrlKey: true });
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
+    expect(useWorkspaceStore.getState().openTabs).toEqual([
+      { slug: "alpha", title: "Alpha" },
+    ]);
   });
 });

@@ -322,37 +322,28 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
   });
 
-  it("manages Global Graph tab lifecycle and separate global/local settings", () => {
+  it("manages Global Graph modal state without adding a tab and keeps separate global/local settings", () => {
     const store = useWorkspaceStore.getState();
     store.syncActiveNote("a", "Alpha");
     store.openGlobalGraphTab();
-    store.openGlobalGraphTab();
 
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
-    expect(
-      useWorkspaceStore
-        .getState()
-        .openTabs.filter((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
-    ).toEqual([{ slug: GLOBAL_GRAPH_TAB_SLUG, title: "Graph view", kind: "graph" }]);
+    expect(useWorkspaceStore.getState().openTabs).toEqual([
+      { slug: "a", title: "Alpha" },
+    ]);
 
-    // Opening a note deactivates graph view but preserves the tab
+    // Opening a note closes the Global Graph modal
     useWorkspaceStore.getState().syncActiveNote("b", "Beta");
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
-    expect(
-      useWorkspaceStore
-        .getState()
-        .openTabs.some((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
-    ).toBe(true);
+    expect(useWorkspaceStore.getState().openTabs).toEqual([
+      { slug: "a", title: "Alpha" },
+      { slug: "b", title: "Beta" },
+    ]);
 
-    // Closing __graph__ clears globalGraphActive and returns null
     useWorkspaceStore.getState().setGlobalGraphActive(true);
-    expect(useWorkspaceStore.getState().closeTab(GLOBAL_GRAPH_TAB_SLUG, "b")).toBeNull();
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
+    useWorkspaceStore.getState().setGlobalGraphActive(false);
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
-    expect(
-      useWorkspaceStore
-        .getState()
-        .openTabs.some((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
-    ).toBe(false);
 
     // Independent global/local settings updates & resets
     useWorkspaceStore.getState().updateGraphSettings("global", (prev) => ({
@@ -379,7 +370,6 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
     expect(useWorkspaceStore.getState().isEmptyWorkspace).toBe(true);
-    expect(document.cookie).toContain("brainspace-empty=1");
   });
 
   it("does not close a pinned tab even when it is the last tab", () => {
@@ -399,7 +389,6 @@ describe("useWorkspaceStore", () => {
       { slug: "alpha", title: "Alpha" },
     ]);
     expect(useWorkspaceStore.getState().isEmptyWorkspace).toBe(false);
-    expect(document.cookie).not.toContain("brainspace-empty=1");
   });
 
   it("updates activeNoteContext without persisting it to localStorage", () => {

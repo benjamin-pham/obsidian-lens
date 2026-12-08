@@ -48,14 +48,6 @@ export interface WorkspaceTab {
 
 const MAX_OPEN_TABS = 20;
 const MAX_HISTORY_LENGTH = 50;
-export const EMPTY_WORKSPACE_COOKIE = "brainspace-empty";
-
-function setEmptyWorkspaceCookie(empty: boolean) {
-  if (typeof document === "undefined") return;
-  document.cookie = empty
-    ? `${EMPTY_WORKSPACE_COOKIE}=1; path=/; max-age=31536000; SameSite=Lax`
-    : `${EMPTY_WORKSPACE_COOKIE}=; path=/; max-age=0; SameSite=Lax`;
-}
 
 export type LeftPanelTab = "files" | "search" | "bookmarks";
 export type RightPanelTab =
@@ -205,7 +197,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         })),
       syncActiveNote: (slug, title) => {
         if (!slug) return;
-        setEmptyWorkspaceCookie(false);
         set((state) => {
           const existingIdx = state.openTabs.findIndex((t) => t.slug === slug);
           let nextTabs: WorkspaceTab[];
@@ -255,7 +246,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }
         const nextTabs = state.openTabs.filter((t) => t.slug !== slug);
         if (nextTabs.length === 0) {
-          setEmptyWorkspaceCookie(true);
           set({
             openTabs: nextTabs,
             globalGraphActive: false,
@@ -264,18 +254,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           });
           return null;
         }
-        if (slug === GLOBAL_GRAPH_TAB_SLUG) {
-          set({ openTabs: nextTabs, globalGraphActive: false });
-          return null;
-        }
         set({ openTabs: nextTabs });
 
         if (slug !== currentSlug) {
           return null;
         }
         const isValid = (t: WorkspaceTab) =>
-          t.slug !== GLOBAL_GRAPH_TAB_SLUG &&
-          (!validSlugs || validSlugs.has(t.slug));
+          !validSlugs || validSlugs.has(t.slug);
         for (let i = idx; i < nextTabs.length; i++) {
           if (isValid(nextTabs[i])) return nextTabs[i].slug;
         }
@@ -313,32 +298,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       },
       openSplitNote: (slug) => set({ splitNoteSlug: slug }),
       closeSplitNote: () => set({ splitNoteSlug: null }),
-      openGlobalGraphTab: () => {
-        setEmptyWorkspaceCookie(false);
-        set((state) => {
-          const exists = state.openTabs.some(
-            (t) => t.slug === GLOBAL_GRAPH_TAB_SLUG
-          );
-          if (exists) {
-            return { globalGraphActive: true, isEmptyWorkspace: false };
-          }
-          const nextTabs: WorkspaceTab[] = [
-            ...state.openTabs,
-            { slug: GLOBAL_GRAPH_TAB_SLUG, title: "Graph view", kind: "graph" },
-          ];
-          while (nextTabs.length > MAX_OPEN_TABS) {
-            const firstUnpinned = nextTabs.findIndex(
-              (t) => !t.pinned && t.slug !== GLOBAL_GRAPH_TAB_SLUG
-            );
-            if (firstUnpinned === -1) {
-              nextTabs.shift();
-            } else {
-              nextTabs.splice(firstUnpinned, 1);
-            }
-          }
-          return { openTabs: nextTabs, globalGraphActive: true, isEmptyWorkspace: false };
-        });
-      },
+      openGlobalGraphTab: () => set({ globalGraphActive: true }),
       setGlobalGraphActive: (active) => set({ globalGraphActive: active }),
       updateGraphSettings: (mode, updater) =>
         set((state) => {
@@ -383,6 +343,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         return {
           ...currentState,
           ...persisted,
+          openTabs: Array.isArray(persisted.openTabs)
+            ? persisted.openTabs.filter((t) => t.slug !== GLOBAL_GRAPH_TAB_SLUG)
+            : currentState.openTabs,
           globalGraphSettings: normalizeGraphSettings(
             persisted.globalGraphSettings,
             "global"

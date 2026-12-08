@@ -103,9 +103,10 @@ describe("WorkspaceShell mobile search drawer", () => {
 
     fireEvent.click(screen.getAllByRole("button", { name: "Open graph view" })[0]);
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
+    expect(screen.getByRole("dialog")).toBeTruthy();
     expect(screen.getByTestId("mock-graph")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Back to note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
   });
 });

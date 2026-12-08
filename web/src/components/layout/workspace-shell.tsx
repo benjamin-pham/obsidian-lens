@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { EmptyTabState } from "@/components/layout/empty-tab-state";
 import { LeftSidebar } from "@/components/layout/left-sidebar";
 import { MobileHeader } from "@/components/layout/mobile-header";
@@ -11,7 +14,14 @@ import { TabBar } from "@/components/layout/tab-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { SplitPane } from "@/components/obsidian/split-pane";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
-import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -30,10 +40,7 @@ import type {
   TagTreeNode,
   TreeNode,
 } from "@/lib/obsidian/types";
-import {
-  GLOBAL_GRAPH_TAB_SLUG,
-  useWorkspaceStore,
-} from "@/stores/workspace-store";
+import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 
 const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
@@ -86,7 +93,6 @@ export function WorkspaceShell({
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const globalGraphActive = useWorkspaceStore((s) => s.globalGraphActive);
-  const openGlobalGraphTab = useWorkspaceStore((s) => s.openGlobalGraphTab);
   const setGlobalGraphActive = useWorkspaceStore((s) => s.setGlobalGraphActive);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
   const searchOpenNonce = useWorkspaceStore((s) => s.searchOpenNonce);
@@ -95,22 +101,21 @@ export function WorkspaceShell({
   const activeNoteContext = useWorkspaceStore((s) => s.activeNoteContext);
 
   const validSlugs = new Set(notes.map((n) => n.slug));
-  const validOpenTabs = openTabs.filter(
-    (t) => t.slug === GLOBAL_GRAPH_TAB_SLUG || validSlugs.has(t.slug)
-  );
+  const validOpenTabs = openTabs.filter((t) => validSlugs.has(t.slug));
   const isWorkspaceEmpty = mounted && validOpenTabs.length === 0;
+  const hasActiveNote = mounted
+    ? !isWorkspaceEmpty
+    : Boolean(activeNoteContext.currentNote?.slug);
 
-  const currentNote = isWorkspaceEmpty ? null : activeNoteContext.currentNote;
+  const currentNote = hasActiveNote ? activeNoteContext.currentNote : null;
   const activeSlug = currentNote?.slug ?? "";
   const activeTitle = currentNote?.title ?? "Brainspace";
-  const headings = isWorkspaceEmpty ? [] : activeNoteContext.headings;
-  const backlinks = isWorkspaceEmpty ? [] : activeNoteContext.backlinks;
-  const unlinkedMentions = isWorkspaceEmpty
-    ? []
-    : activeNoteContext.unlinkedMentions;
-  const outgoingLinks = isWorkspaceEmpty
-    ? []
-    : activeNoteContext.outgoingLinks;
+  const headings = hasActiveNote ? activeNoteContext.headings : [];
+  const backlinks = hasActiveNote ? activeNoteContext.backlinks : [];
+  const unlinkedMentions = hasActiveNote
+    ? activeNoteContext.unlinkedMentions
+    : [];
+  const outgoingLinks = hasActiveNote ? activeNoteContext.outgoingLinks : [];
   const wordCount = currentNote?.wordCount ?? 0;
   const charCount = currentNote?.charCount ?? 0;
 
@@ -155,15 +160,14 @@ export function WorkspaceShell({
           return;
         }
         event.preventDefault();
-        openGlobalGraphTab();
+        setGlobalGraphActive(!useWorkspaceStore.getState().globalGraphActive);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openGlobalGraphTab, openSearchWithQuery]);
+  }, [openSearchWithQuery, setGlobalGraphActive]);
 
   const showDesktopPanels = mounted && isDesktop;
-  const showGlobalGraph = mounted && globalGraphActive && !isWorkspaceEmpty;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
@@ -212,25 +216,15 @@ export function WorkspaceShell({
                     defaultSize="50%"
                     minSize="30%"
                   >
-                    {showGlobalGraph ? (
-                      <div className="h-full w-full">
-                        <GraphView
-                          graph={graph}
-                          mode="global"
-                          currentSlug={activeSlug}
-                        />
+                    <main
+                      id="workspace-main-scroll"
+                      className="h-full overflow-y-auto"
+                    >
+                      {isWorkspaceEmpty && <EmptyTabState />}
+                      <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
+                        {children}
                       </div>
-                    ) : (
-                      <main
-                        id="workspace-main-scroll"
-                        className="h-full overflow-y-auto"
-                      >
-                        {isWorkspaceEmpty && <EmptyTabState />}
-                        <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
-                          {children}
-                        </div>
-                      </main>
-                    )}
+                    </main>
                   </ResizablePanel>
                   {mounted && splitNoteSlug && (
                     <>
@@ -270,30 +264,11 @@ export function WorkspaceShell({
               </>
             )}
           </ResizablePanelGroup>
-        ) : showGlobalGraph ? (
-          <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-muted/30 px-3 text-xs">
-              <span className="font-medium">Graph view</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setGlobalGraphActive(false)}
-                className="h-6 px-2 text-xs"
-              >
-                Back to note
-              </Button>
-            </div>
-            <div className="min-h-0 flex-1">
-              <GraphView
-                graph={graph}
-                mode="global"
-                currentSlug={activeSlug}
-              />
-            </div>
-          </div>
         ) : (
-          <main id="workspace-main-scroll" className="min-w-0 flex-1 overflow-y-auto">
+          <main
+            id="workspace-main-scroll"
+            className="min-w-0 flex-1 overflow-y-auto"
+          >
             {isWorkspaceEmpty && <EmptyTabState />}
             <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
               {children}
@@ -345,6 +320,43 @@ export function WorkspaceShell({
           />
         </SheetContent>
       </Sheet>
+
+      <Dialog
+        open={mounted && globalGraphActive}
+        onOpenChange={setGlobalGraphActive}
+      >
+        <DialogPortal>
+          <DialogOverlay />
+          <DialogPrimitive.Popup
+            data-slot="dialog-content"
+            className="fixed inset-[4vh_2.5vw] z-50 flex flex-col overflow-hidden rounded-xl border border-border bg-background text-foreground shadow-2xl outline-none"
+          >
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-border px-4">
+              <DialogTitle className="text-sm font-medium">
+                Graph view
+              </DialogTitle>
+              <DialogDescription className="sr-only">
+                Interactive global graph of all vault notes and tags
+              </DialogDescription>
+              <DialogClose
+                render={
+                  <Button variant="ghost" size="icon-sm" aria-label="Close" />
+                }
+              >
+                <X className="size-4" />
+              </DialogClose>
+            </div>
+            <div className="relative min-h-0 flex-1">
+              <GraphView
+                graph={graph}
+                mode="global"
+                currentSlug={activeSlug}
+                onNodeClick={() => setGlobalGraphActive(false)}
+              />
+            </div>
+          </DialogPrimitive.Popup>
+        </DialogPortal>
+      </Dialog>
 
       <QuickSwitcher notes={notes} />
     </div>

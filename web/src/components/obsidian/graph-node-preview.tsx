@@ -9,6 +9,7 @@ import type { NoteApiResponse } from "@/lib/obsidian/types";
 export interface GraphNodePreviewProps {
   slug: string;
   anchor: { x: number; y: number };
+  portalContainer?: Element | null;
   onPointerEnterPopover?: () => void;
   onPointerLeavePopover?: () => void;
   onNavigate: (slug: string) => void;
@@ -44,6 +45,7 @@ function clampPosition(anchor: { x: number; y: number }): {
 export function GraphNodePreview({
   slug,
   anchor,
+  portalContainer,
   onPointerEnterPopover,
   onPointerLeavePopover,
   onNavigate,
@@ -126,6 +128,6 @@ export function GraphNodePreview({
         )}
       </div>
     </div>,
-    document.body
+    portalContainer ?? document.body
   );
 }
