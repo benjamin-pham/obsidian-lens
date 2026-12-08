@@ -20,6 +20,9 @@ const EMPTY_VAULT_NOTE: ObsidianNote = {
   aliases: [],
   rawContent: "",
   excerpt: "",
+  frontmatter: {},
+  wordCount: 0,
+  charCount: 0,
 };
 
 export function decodeSlugSegments(segments?: string[]): string {

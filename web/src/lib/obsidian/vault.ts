@@ -82,6 +82,218 @@ function buildNoteExcerpt(rawContent: string): string {
   return `${plain.slice(0, MAX_EXCERPT_LENGTH - 1).trimEnd()}…`;
 }
 
+function normalizeFrontmatterValue(value: unknown): unknown {
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      return "";
+    }
+    const iso = value.toISOString();
+    return iso.endsWith("T00:00:00.000Z") ? iso.slice(0, 10) : iso;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => normalizeFrontmatterValue(item))
+      .filter((item) => item !== undefined);
+  }
+  if (value !== null && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val !== undefined) {
+        const normalized = normalizeFrontmatterValue(val);
+        if (normalized !== undefined) {
+          out[key] = normalized;
+        }
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+function normalizeFrontmatterRecord(
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  const result = normalizeFrontmatterValue(data);
+  if (result && typeof result === "object" && !Array.isArray(result)) {
+    return result as Record<string, unknown>;
+  }
+  return {};
+}
+
+/**
+ * Strips Obsidian `%%...%%` comments (inline and multiline) while preserving
+ * fenced code blocks and inline code spans. Unclosed `%%` stops at the next
+ * fenced code block or end of input so code fences are never swallowed.
+ */
+export function stripObsidianComments(rawContent: string): string {
+  const lines = rawContent.split(/\r?\n/);
+  const output: string[] = [];
+  let activeFenceChar: "`" | "~" | null = null;
+  let activeFenceLen = 0;
+  let inMultilineComment = false;
+
+  for (const line of lines) {
+    const trimmedStart = line.replace(/^ {0,3}/, "");
+
+    if (activeFenceChar !== null) {
+      const fenceMatch = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === activeFenceChar &&
+        fenceMatch[1].length >= activeFenceLen
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      output.push(line);
+      continue;
+    }
+
+    const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
+      // Unclosed %% does not swallow a fenced code block
+      inMultilineComment = false;
+      activeFenceChar = openFence[1][0] as "`" | "~";
+      activeFenceLen = openFence[1].length;
+      output.push(line);
+      continue;
+    }
+
+    let cursor = 0;
+    let lineResult = "";
+
+    while (cursor < line.length) {
+      if (inMultilineComment) {
+        const closeIdx = line.indexOf("%%", cursor);
+        if (closeIdx === -1) {
+          cursor = line.length;
+          break;
+        }
+        inMultilineComment = false;
+        cursor = closeIdx + 2;
+        continue;
+      }
+
+      if (line[cursor] === "`") {
+        let tickCount = 0;
+        while (cursor + tickCount < line.length && line[cursor + tickCount] === "`") {
+          tickCount++;
+        }
+        const closing = "`".repeat(tickCount);
+        const closeIdx = line.indexOf(closing, cursor + tickCount);
+        if (closeIdx !== -1) {
+          const afterClose = closeIdx + tickCount;
+          if (afterClose >= line.length || line[afterClose] !== "`") {
+            lineResult += line.slice(cursor, afterClose);
+            cursor = afterClose;
+            continue;
+          }
+        }
+        lineResult += closing;
+        cursor += tickCount;
+        continue;
+      }
+
+      if (line[cursor] === "%" && line[cursor + 1] === "%") {
+        const closeIdx = line.indexOf("%%", cursor + 2);
+        if (closeIdx !== -1) {
+          cursor = closeIdx + 2;
+          continue;
+        }
+        inMultilineComment = true;
+        cursor = line.length;
+        break;
+      }
+
+      lineResult += line[cursor];
+      cursor++;
+    }
+
+    if (!inMultilineComment || lineResult.length > 0) {
+      output.push(lineResult);
+    }
+  }
+
+  return output.join("\n");
+}
+
+/**
+ * Extracts valid Obsidian inline `#tags` (including `#nested/tags` and Unicode)
+ * while ignoring code blocks, inline code, comments, URLs, and purely numeric `#123`.
+ */
+export function extractInlineTags(rawContent: string): string[] {
+  const withoutComments = stripObsidianComments(rawContent);
+  const lines = withoutComments.split(/\r?\n/);
+  const tags: string[] = [];
+  const seen = new Set<string>();
+
+  let activeFenceChar: "`" | "~" | null = null;
+  let activeFenceLen = 0;
+
+  for (const line of lines) {
+    const trimmedStart = line.replace(/^ {0,3}/, "");
+    if (activeFenceChar !== null) {
+      const fenceMatch = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === activeFenceChar &&
+        fenceMatch[1].length >= activeFenceLen
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+
+    const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
+      activeFenceChar = openFence[1][0] as "`" | "~";
+      activeFenceLen = openFence[1].length;
+      continue;
+    }
+
+    const masked = maskInlineCode(line)
+      .replace(/https?:\/\/[^\s)]+/gi, " ")
+      .replace(/\[[^\]]*\]\([^)]*\)/g, " ");
+
+    const tagPattern = /(^|[\s([{-])#([\p{L}\p{N}_/-]+)/gu;
+    let match: RegExpExecArray | null;
+    while ((match = tagPattern.exec(masked)) !== null) {
+      const rawTag = normalizeUnicode(match[2].replace(/\/+$/, ""));
+      if (!rawTag || /^\d+$/.test(rawTag)) {
+        continue;
+      }
+      if (!/[\p{L}_]/u.test(rawTag)) {
+        continue;
+      }
+      if (!seen.has(rawTag)) {
+        seen.add(rawTag);
+        tags.push(rawTag);
+      }
+    }
+  }
+
+  return tags;
+}
+
+/**
+ * Computes word and character counts for a note after stripping Obsidian comments.
+ */
+export function countNoteStats(rawContent: string): {
+  wordCount: number;
+  charCount: number;
+} {
+  const clean = stripObsidianComments(rawContent).trim();
+  if (!clean) {
+    return { wordCount: 0, charCount: 0 };
+  }
+  const words = clean.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu);
+  return {
+    wordCount: words ? words.length : 0,
+    charCount: clean.replace(/\r?\n/g, "").length,
+  };
+}
+
 function parseFrontmatter(rawFile: string): {
   data: Record<string, unknown>;
   content: string;
@@ -458,12 +670,22 @@ export async function buildVaultIndex(
         ? normalizeUnicode(data.title.trim())
         : defaultTitle;
 
-    const tags = parseStringList(data.tags ?? data.tag, true);
+    const frontmatterTags = parseStringList(data.tags ?? data.tag, true);
+    const inlineTags = extractInlineTags(content);
+    const tags = [...frontmatterTags];
+    for (const tag of inlineTags) {
+      if (!tags.includes(tag)) {
+        tags.push(tag);
+      }
+    }
+
     const aliases = parseStringList(data.aliases ?? data.alias, false);
     const description =
       typeof data.description === "string" && data.description.trim().length > 0
         ? normalizeUnicode(data.description.trim())
         : undefined;
+    const frontmatter = normalizeFrontmatterRecord(data);
+    const { wordCount, charCount } = countNoteStats(content);
 
     const note: ObsidianNote = {
       slug,
@@ -474,6 +696,9 @@ export async function buildVaultIndex(
       rawContent: content,
       excerpt: buildNoteExcerpt(content),
       ...(description !== undefined ? { description } : {}),
+      frontmatter,
+      wordCount,
+      charCount,
     };
 
     notesBySlug[slug] = note;

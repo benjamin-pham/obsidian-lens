@@ -7,6 +7,19 @@ export interface ObsidianNote {
   rawContent: string;
   excerpt: string;
   description?: string;
+  frontmatter: Record<string, unknown>;
+  wordCount: number;
+  charCount: number;
+}
+
+export interface NoteApiResponse {
+  slug: string;
+  title: string;
+  tags: string[];
+  description?: string;
+  html: string;
+  headings: HeadingItem[];
+  backlinks: BacklinkItem[];
 }
 
 export interface NoteSummary {

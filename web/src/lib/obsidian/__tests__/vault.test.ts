@@ -277,4 +277,41 @@ describe("vault indexer & wikilink engine", () => {
     expect(getBacklinksForSlug(index, "constructor")).toEqual([]);
     expect(getNoteBySlug(index, "alpha")?.slug).toBe("alpha");
   });
+
+  it("normalizes frontmatter, extracts inline tags, and computes word/char stats", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "meta-note.md",
+      [
+        "---",
+        "title: Meta Note",
+        "date: 2026-12-08",
+        "published: true",
+        "rating: 5",
+        "tags:",
+        "  - meta-tag",
+        "---",
+        "",
+        "Hello #dev/web and #tiếng-việt world!",
+        "Ignore #123 and https://example.com/#frag and `#in-code`.",
+        "",
+        "```ts",
+        "const x = '#in-fence';",
+        "```",
+        "",
+        "%% #in-comment secret words %%",
+      ].join("\n")
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+    const note = getNoteBySlug(index, "meta-note");
+
+    expect(note).not.toBeNull();
+    expect(note?.frontmatter.date).toBe("2026-12-08");
+    expect(note?.frontmatter.published).toBe(true);
+    expect(note?.frontmatter.rating).toBe(5);
+    expect(note?.tags).toEqual(["meta-tag", "dev/web", "tiếng-việt"]);
+    expect(note?.wordCount).toBeGreaterThan(0);
+    expect(note?.charCount).toBeGreaterThan(note!.wordCount);
+  });
 });
