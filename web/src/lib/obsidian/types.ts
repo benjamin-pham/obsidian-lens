@@ -9,6 +9,14 @@ export interface ObsidianNote {
   description?: string;
 }
 
+export interface NoteSummary {
+  slug: string;
+  title: string;
+  tags: string[];
+  aliases: string[];
+  excerpt: string;
+}
+
 export interface TreeNode {
   name: string;
   slug: string;
