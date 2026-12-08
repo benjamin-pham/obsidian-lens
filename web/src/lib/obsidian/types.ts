@@ -1,0 +1,49 @@
+export interface ObsidianNote {
+  slug: string;
+  filePath: string;
+  title: string;
+  tags: string[];
+  aliases: string[];
+  rawContent: string;
+  excerpt: string;
+  description?: string;
+}
+
+export interface TreeNode {
+  name: string;
+  slug: string;
+  type: "file" | "folder";
+  children?: TreeNode[];
+}
+
+export interface BacklinkItem {
+  sourceSlug: string;
+  sourceTitle: string;
+  excerpt: string;
+}
+
+export interface GraphNode {
+  id: string;
+  name: string;
+  title: string;
+  slug: string;
+  val?: number;
+}
+
+export interface GraphLink {
+  source: string;
+  target: string;
+}
+
+export interface GraphData {
+  nodes: GraphNode[];
+  links: GraphLink[];
+}
+
+export interface VaultIndex {
+  notesBySlug: Record<string, ObsidianNote>;
+  tree: TreeNode[];
+  backlinksBySlug: Record<string, BacklinkItem[]>;
+  graph: GraphData;
+  assetsByName: Record<string, string>;
+}

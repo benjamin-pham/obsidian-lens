@@ -1,0 +1,264 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildVaultIndex, resolveWikiLink } from "../vault";
+
+function writeFixtureFile(root: string, relPath: string, content: string) {
+  const fullPath = path.join(root, relPath);
+  fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+  fs.writeFileSync(fullPath, content, "utf8");
+}
+
+describe("vault indexer & wikilink engine", () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "brainspace-vault-test-"));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("ignores .obsidian/, .trash/, hidden dot-files, and draft: true notes", async () => {
+    writeFixtureFile(tmpDir, ".obsidian/app.json", '{"theme":"obsidian"}');
+    writeFixtureFile(tmpDir, ".obsidian/hidden-note.md", "# Should not index");
+    writeFixtureFile(tmpDir, ".trash/deleted.md", "# Deleted");
+    writeFixtureFile(tmpDir, ".secret/secret.md", "# Secret");
+    writeFixtureFile(tmpDir, ".hidden.md", "# Hidden");
+    writeFixtureFile(
+      tmpDir,
+      "draft-only/secret-draft.md",
+      "---\ndraft: true\n---\nLinks to [[public-note]]"
+    );
+    writeFixtureFile(
+      tmpDir,
+      "public-note.md",
+      "---\ntitle: Public Note\ntags: [demo, test]\n---\nHello world."
+    );
+    writeFixtureFile(tmpDir, "assets/diagram.png", "fake-png");
+    writeFixtureFile(tmpDir, ".obsidian/icon.png", "ignored-png");
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(Object.keys(index.notesBySlug)).toEqual(["public-note"]);
+    expect(index.notesBySlug["public-note"].title).toBe("Public Note");
+    expect(index.notesBySlug["public-note"].tags).toEqual(["demo", "test"]);
+    expect(index.tree).toEqual([
+      { name: "Public Note", slug: "public-note", type: "file" },
+    ]);
+    expect(index.backlinksBySlug["public-note"]).toBeUndefined();
+    expect(index.graph.nodes).toHaveLength(1);
+    expect(index.graph.links).toEqual([]);
+    expect(index.assetsByName["diagram.png"]).toBe("assets/diagram.png");
+    expect(index.assetsByName["assets/diagram.png"]).toBe("assets/diagram.png");
+    expect(index.assetsByName["icon.png"]).toBeUndefined();
+  });
+
+  it("maps index.md inside a subfolder to the folder slug and builds TreeNode[]", async () => {
+    writeFixtureFile(tmpDir, "index.md", "---\ntitle: Home\n---\nWelcome");
+    writeFixtureFile(
+      tmpDir,
+      "guides/index.md",
+      "---\ntitle: Guides\n---\nGuides overview"
+    );
+    writeFixtureFile(tmpDir, "guides/getting-started.md", "# Getting Started");
+    writeFixtureFile(tmpDir, "alpha.md", "# Alpha");
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(index.notesBySlug["index"]?.title).toBe("Home");
+    expect(index.notesBySlug["guides"]?.title).toBe("Guides");
+    expect(index.notesBySlug["guides/index"]).toBeUndefined();
+    expect(index.notesBySlug["guides/getting-started"]).toBeDefined();
+
+    // Folders come first, then files sorted alphabetically
+    expect(index.tree).toEqual([
+      {
+        name: "guides",
+        slug: "guides",
+        type: "folder",
+        children: [
+          {
+            name: "getting-started",
+            slug: "guides/getting-started",
+            type: "file",
+          },
+        ],
+      },
+      { name: "alpha", slug: "alpha", type: "file" },
+      { name: "Home", slug: "index", type: "file" },
+    ]);
+
+    expect(resolveWikiLink("guides", index).note?.slug).toBe("guides");
+    expect(resolveWikiLink("guides/index", index).note?.slug).toBe("guides");
+  });
+
+  it("resolves short-name, folder/note, pipe alias, heading, and frontmatter aliases", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "concepts/knowledge-graph.md",
+      "---\ntitle: Knowledge Graph\naliases:\n  - KG\n  - Link Graph\n---\nGraph content."
+    );
+    writeFixtureFile(
+      tmpDir,
+      "notes/short-name.md",
+      "---\naliases: Shorty\n---\nShort note body."
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(resolveWikiLink("short-name", index)).toMatchObject({
+      note: expect.objectContaining({ slug: "notes/short-name" }),
+      heading: undefined,
+    });
+
+    expect(resolveWikiLink("concepts/knowledge-graph", index)).toMatchObject({
+      note: expect.objectContaining({ slug: "concepts/knowledge-graph" }),
+    });
+
+    expect(resolveWikiLink("knowledge-graph|Graph Alias", index)).toMatchObject({
+      note: expect.objectContaining({ slug: "concepts/knowledge-graph" }),
+      heading: undefined,
+    });
+
+    expect(
+      resolveWikiLink("concepts/knowledge-graph#Architecture|See Arch", index)
+    ).toEqual({
+      note: index.notesBySlug["concepts/knowledge-graph"],
+      heading: "Architecture",
+    });
+
+    expect(resolveWikiLink("KG", index).note?.slug).toBe(
+      "concepts/knowledge-graph"
+    );
+    expect(resolveWikiLink("Link Graph#Nodes", index)).toEqual({
+      note: index.notesBySlug["concepts/knowledge-graph"],
+      heading: "Nodes",
+    });
+    expect(resolveWikiLink("Shorty", index).note?.slug).toBe("notes/short-name");
+    expect(resolveWikiLink("missing-note", index)).toEqual({
+      note: null,
+      heading: undefined,
+    });
+  });
+
+  it("handles duplicate filenames across folders deterministically", async () => {
+    writeFixtureFile(tmpDir, "a/dup.md", "In folder A");
+    writeFixtureFile(tmpDir, "b/dup.md", "In folder B");
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(resolveWikiLink("b/dup", index).note?.slug).toBe("b/dup");
+    expect(resolveWikiLink("a/dup", index).note?.slug).toBe("a/dup");
+    expect(resolveWikiLink("dup", index).note?.slug).toBe("a/dup");
+  });
+
+  it("handles Vietnamese/Unicode filenames with spaces", async () => {
+    writeFixtureFile(tmpDir, "Ghi chú.md", "Nội dung ghi chú tiếng Việt.");
+    writeFixtureFile(
+      tmpDir,
+      "lập trình/Ghi chú lập trình.md",
+      "Tham khảo [[Ghi chú]] và [[Ghi%20ch%C3%BA]]."
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(index.notesBySlug["Ghi chú"]?.title).toBe("Ghi chú");
+    expect(index.notesBySlug["lập trình/Ghi chú lập trình"]?.title).toBe(
+      "Ghi chú lập trình"
+    );
+    expect(resolveWikiLink("Ghi chú", index).note?.slug).toBe("Ghi chú");
+    expect(resolveWikiLink("Ghi%20ch%C3%BA", index).note?.slug).toBe("Ghi chú");
+    expect(
+      resolveWikiLink("lập trình/Ghi chú lập trình", index).note?.slug
+    ).toBe("lập trình/Ghi chú lập trình");
+  });
+
+  it("computes backlinks with excerpts and graph nodes/links while excluding code blocks", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "alpha.md",
+      [
+        "---",
+        "title: Alpha Note",
+        "---",
+        "Alpha connects to [[beta|Beta Link]] and again to [[beta#Section]].",
+        "",
+        "Also ignore inline code `[[gamma]]` and [[missing-note]].",
+        "",
+        "```markdown",
+        "Inside fenced block [[gamma]] should be ignored.",
+        "```",
+        "",
+        "Self link [[alpha]] should not create a self-edge.",
+      ].join("\n")
+    );
+    writeFixtureFile(tmpDir, "beta.md", "Beta links to [[gamma]].");
+    writeFixtureFile(tmpDir, "gamma.md", "Gamma leaf note.");
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(index.backlinksBySlug["beta"]).toEqual([
+      {
+        sourceSlug: "alpha",
+        sourceTitle: "Alpha Note",
+        excerpt:
+          "Alpha connects to [[beta|Beta Link]] and again to [[beta#Section]].",
+      },
+    ]);
+    expect(index.backlinksBySlug["gamma"]).toEqual([
+      {
+        sourceSlug: "beta",
+        sourceTitle: "beta",
+        excerpt: "Beta links to [[gamma]].",
+      },
+    ]);
+    expect(index.backlinksBySlug["alpha"]).toBeUndefined();
+
+    expect(index.graph.nodes.map((n) => n.id)).toEqual([
+      "alpha",
+      "beta",
+      "gamma",
+    ]);
+    expect(index.graph.links).toEqual([
+      { source: "alpha", target: "beta" },
+      { source: "beta", target: "gamma" },
+    ]);
+  });
+
+  it("handles heading-only links, .md suffix, NFD Unicode, tilde fences, and default brainspace vault", async () => {
+    writeFixtureFile(tmpDir, "Ghi chú.md", "Nội dung.");
+    writeFixtureFile(
+      tmpDir,
+      "source.md",
+      [
+        "Link with extension [[Ghi chú.md]] and heading [[#Local Heading]].",
+        "Multi-backtick inline ``[[Ghi chú]]`` is ignored.",
+        "~~~",
+        "[[Ghi chú]] inside tilde fence is ignored.",
+        "~~~",
+      ].join("\n")
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(resolveWikiLink("#Local Heading", index)).toEqual({
+      note: null,
+      heading: "Local Heading",
+    });
+    expect(resolveWikiLink("Ghi chu\u0301.md", index).note?.slug).toBe(
+      "Ghi chú"
+    );
+    expect(index.backlinksBySlug["Ghi chú"]).toHaveLength(1);
+
+    const realVaultIndex = await buildVaultIndex();
+    expect(realVaultIndex.notesBySlug["Untitled"]).toBeDefined();
+    expect(
+      Object.keys(realVaultIndex.notesBySlug).some((slug) =>
+        slug.startsWith(".obsidian")
+      )
+    ).toBe(false);
+  });
+});

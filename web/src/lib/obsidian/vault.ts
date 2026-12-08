@@ -1,0 +1,574 @@
+import fs from "node:fs";
+import path from "node:path";
+import matter from "gray-matter";
+import type {
+  BacklinkItem,
+  GraphData,
+  GraphLink,
+  GraphNode,
+  ObsidianNote,
+  TreeNode,
+  VaultIndex,
+} from "./types";
+
+const DEFAULT_VAULT_DIR = path.resolve(process.cwd(), "../brainspace");
+const MAX_EXCERPT_LENGTH = 180;
+
+function toPosixPath(filePath: string): string {
+  return filePath.split(path.sep).join("/");
+}
+
+function normalizeUnicode(value: string): string {
+  return value.normalize("NFC");
+}
+
+function stripMdExtension(value: string): string {
+  return value.replace(/\.md$/i, "");
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function parseStringList(value: unknown, stripHashPrefix = false): string[] {
+  const items: string[] = [];
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (typeof item === "string" || typeof item === "number") {
+        items.push(String(item));
+      }
+    }
+  } else if (typeof value === "string") {
+    for (const part of value.split(",")) {
+      items.push(part);
+    }
+  }
+
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  for (const raw of items) {
+    let cleaned = normalizeUnicode(raw.trim());
+    if (stripHashPrefix && cleaned.startsWith("#")) {
+      cleaned = cleaned.slice(1).trim();
+    }
+    if (cleaned.length > 0 && !seen.has(cleaned)) {
+      seen.add(cleaned);
+      result.push(cleaned);
+    }
+  }
+
+  return result;
+}
+
+function buildNoteExcerpt(rawContent: string): string {
+  const withoutCodeBlocks = rawContent.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ");
+  const plain = withoutCodeBlocks
+    .replace(/!\[\[[^\]]+\]\]/g, " ")
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/[#>*_`~]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (plain.length <= MAX_EXCERPT_LENGTH) {
+    return plain;
+  }
+  return `${plain.slice(0, MAX_EXCERPT_LENGTH - 1).trimEnd()}…`;
+}
+
+function parseFrontmatter(rawFile: string): {
+  data: Record<string, unknown>;
+  content: string;
+} {
+  try {
+    const parsed = matter(rawFile);
+    return {
+      data: (parsed.data ?? {}) as Record<string, unknown>,
+      content: parsed.content,
+    };
+  } catch {
+    return { data: {}, content: rawFile };
+  }
+}
+
+async function scanVaultDirectory(
+  rootDir: string,
+  currentDir: string,
+  markdownFiles: string[],
+  assetFiles: string[]
+): Promise<void> {
+  const entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+
+  for (const entry of entries) {
+    if (entry.name.startsWith(".")) {
+      continue;
+    }
+
+    const fullPath = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      await scanVaultDirectory(rootDir, fullPath, markdownFiles, assetFiles);
+    } else if (entry.isFile()) {
+      const relPosix = normalizeUnicode(toPosixPath(path.relative(rootDir, fullPath)));
+      if (entry.name.toLowerCase().endsWith(".md")) {
+        markdownFiles.push(relPosix);
+      } else {
+        assetFiles.push(relPosix);
+      }
+    }
+  }
+}
+
+function sortTreeNodes(nodes: TreeNode[]): TreeNode[] {
+  nodes.sort((a, b) => {
+    if (a.type !== b.type) {
+      return a.type === "folder" ? -1 : 1;
+    }
+    return a.name.localeCompare(b.name, undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+
+  for (const node of nodes) {
+    if (node.children) {
+      sortTreeNodes(node.children);
+    }
+  }
+
+  return nodes;
+}
+
+function buildFileTree(notes: ObsidianNote[]): TreeNode[] {
+  const rootNodes: TreeNode[] = [];
+  const folderNodesByPath = new Map<string, TreeNode>();
+
+  const ensureFolder = (folderSegments: string[]): TreeNode | null => {
+    if (folderSegments.length === 0) {
+      return null;
+    }
+
+    let parentChildren = rootNodes;
+    let currentPath = "";
+    let currentFolder: TreeNode | null = null;
+
+    for (const segment of folderSegments) {
+      currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+      let folder = folderNodesByPath.get(currentPath);
+      if (!folder) {
+        folder = {
+          name: segment,
+          slug: currentPath,
+          type: "folder",
+          children: [],
+        };
+        folderNodesByPath.set(currentPath, folder);
+        parentChildren.push(folder);
+      }
+      currentFolder = folder;
+      parentChildren = folder.children!;
+    }
+
+    return currentFolder;
+  };
+
+  for (const note of notes) {
+    const stem = normalizeUnicode(stripMdExtension(note.filePath));
+    const parts = stem.split("/");
+    const fileName = parts[parts.length - 1];
+    const folderSegments = parts.slice(0, -1);
+
+    const parentFolder = ensureFolder(folderSegments);
+
+    // A subfolder's index.md represents the folder itself rather than a child file node.
+    if (folderSegments.length > 0 && fileName.toLowerCase() === "index") {
+      continue;
+    }
+
+    const fileNode: TreeNode = {
+      name: note.title,
+      slug: note.slug,
+      type: "file",
+    };
+
+    if (parentFolder && parentFolder.children) {
+      parentFolder.children.push(fileNode);
+    } else {
+      rootNodes.push(fileNode);
+    }
+  }
+
+  return sortTreeNodes(rootNodes);
+}
+
+function maskInlineCode(line: string): string {
+  let result = "";
+  let i = 0;
+
+  while (i < line.length) {
+    if (line[i] === "`") {
+      let tickCount = 0;
+      while (i + tickCount < line.length && line[i + tickCount] === "`") {
+        tickCount++;
+      }
+
+      const closingDelimiter = "`".repeat(tickCount);
+      const closeIndex = line.indexOf(closingDelimiter, i + tickCount);
+      if (closeIndex !== -1) {
+        // Ensure closing delimiter is exact tickCount (not part of a longer run)
+        const afterClose = closeIndex + tickCount;
+        if (afterClose >= line.length || line[afterClose] !== "`") {
+          result += " ".repeat(afterClose - i);
+          i = afterClose;
+          continue;
+        }
+      }
+
+      result += closingDelimiter;
+      i += tickCount;
+    } else {
+      result += line[i];
+      i++;
+    }
+  }
+
+  return result;
+}
+
+function extractWikiLinksFromMarkdown(rawContent: string): Array<{
+  target: string;
+  lineText: string;
+}> {
+  const results: Array<{ target: string; lineText: string }> = [];
+  const lines = rawContent.split(/\r?\n/);
+
+  let activeFenceChar: "`" | "~" | null = null;
+  let activeFenceLen = 0;
+
+  for (const line of lines) {
+    const trimmedStart = line.replace(/^ {0,3}/, "");
+
+    if (activeFenceChar !== null) {
+      const fenceMatch = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === activeFenceChar &&
+        fenceMatch[1].length >= activeFenceLen
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+
+    const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFence) {
+      const fence = openFence[1];
+      const infoString = openFence[2];
+      // Backtick info strings cannot contain backticks in CommonMark
+      if (!(fence[0] === "`" && infoString.includes("`"))) {
+        activeFenceChar = fence[0] as "`" | "~";
+        activeFenceLen = fence.length;
+        continue;
+      }
+    }
+
+    const maskedLine = maskInlineCode(line);
+    const linkPattern = /\[\[([^\]\r\n]+)\]\]/g;
+    let match: RegExpExecArray | null;
+
+    while ((match = linkPattern.exec(maskedLine)) !== null) {
+      const target = match[1].trim();
+      if (target.length > 0) {
+        const lineText = line.trim();
+        results.push({
+          target,
+          lineText:
+            lineText.length <= MAX_EXCERPT_LENGTH
+              ? lineText
+              : `${lineText.slice(0, MAX_EXCERPT_LENGTH - 1).trimEnd()}…`,
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
+function normalizeLinkTarget(rawTarget: string): {
+  notePart: string;
+  heading?: string;
+} {
+  let cleaned = rawTarget.trim();
+  if (cleaned.startsWith("[[") && cleaned.endsWith("]]")) {
+    cleaned = cleaned.slice(2, -2).trim();
+  }
+
+  const pipeIndex = cleaned.indexOf("|");
+  const withoutAlias =
+    pipeIndex >= 0 ? cleaned.slice(0, pipeIndex).trim() : cleaned;
+
+  const hashIndex = withoutAlias.indexOf("#");
+  const rawNotePart =
+    hashIndex >= 0 ? withoutAlias.slice(0, hashIndex).trim() : withoutAlias;
+  const rawHeading =
+    hashIndex >= 0 ? withoutAlias.slice(hashIndex + 1).trim() : "";
+
+  const heading = rawHeading.length > 0 ? normalizeUnicode(rawHeading) : undefined;
+
+  let notePart = safeDecodeURIComponent(rawNotePart)
+    .replace(/\\/g, "/")
+    .replace(/^\.?\//, "")
+    .trim();
+  notePart = stripMdExtension(normalizeUnicode(notePart));
+
+  return { notePart, heading };
+}
+
+export function resolveWikiLink(
+  target: string,
+  index: VaultIndex
+): { note: ObsidianNote | null; heading?: string } {
+  const { notePart, heading } = normalizeLinkTarget(target);
+  if (!notePart) {
+    return { note: null, heading };
+  }
+
+  const notePartLower = notePart.toLowerCase();
+  const sortedNotes = Object.values(index.notesBySlug).sort((a, b) =>
+    a.slug.localeCompare(b.slug)
+  );
+
+  // 1. Exact slug or exact file stem (e.g. "guides/index")
+  if (Object.hasOwn(index.notesBySlug, notePart)) {
+    return { note: index.notesBySlug[notePart], heading };
+  }
+  for (const note of sortedNotes) {
+    const fileStem = normalizeUnicode(stripMdExtension(note.filePath));
+    if (fileStem === notePart) {
+      return { note, heading };
+    }
+  }
+
+  // 2. Case-insensitive slug or file stem
+  for (const note of sortedNotes) {
+    const fileStem = normalizeUnicode(stripMdExtension(note.filePath));
+    if (
+      note.slug.toLowerCase() === notePartLower ||
+      fileStem.toLowerCase() === notePartLower
+    ) {
+      return { note, heading };
+    }
+  }
+
+  // 3. Exact basename match (deterministic by sorted slug)
+  for (const note of sortedNotes) {
+    const fileStem = normalizeUnicode(stripMdExtension(note.filePath));
+    const fileBase = path.posix.basename(fileStem);
+    const slugBase = path.posix.basename(note.slug);
+    if (fileBase === notePart || slugBase === notePart) {
+      return { note, heading };
+    }
+  }
+
+  // 4. Case-insensitive basename match
+  for (const note of sortedNotes) {
+    const fileStem = normalizeUnicode(stripMdExtension(note.filePath));
+    const fileBase = path.posix.basename(fileStem).toLowerCase();
+    const slugBase = path.posix.basename(note.slug).toLowerCase();
+    if (fileBase === notePartLower || slugBase === notePartLower) {
+      return { note, heading };
+    }
+  }
+
+  // 5. Partial suffix path match (exact then case-insensitive)
+  for (const note of sortedNotes) {
+    const fileStem = normalizeUnicode(stripMdExtension(note.filePath));
+    if (
+      note.slug.endsWith(`/${notePart}`) ||
+      fileStem.endsWith(`/${notePart}`)
+    ) {
+      return { note, heading };
+    }
+  }
+  for (const note of sortedNotes) {
+    const fileStem = normalizeUnicode(stripMdExtension(note.filePath));
+    if (
+      note.slug.toLowerCase().endsWith(`/${notePartLower}`) ||
+      fileStem.toLowerCase().endsWith(`/${notePartLower}`)
+    ) {
+      return { note, heading };
+    }
+  }
+
+  // 6. Frontmatter aliases match (exact then case-insensitive)
+  for (const note of sortedNotes) {
+    if (note.aliases.some((alias) => normalizeUnicode(alias) === notePart)) {
+      return { note, heading };
+    }
+  }
+  for (const note of sortedNotes) {
+    if (
+      note.aliases.some(
+        (alias) => normalizeUnicode(alias).toLowerCase() === notePartLower
+      )
+    ) {
+      return { note, heading };
+    }
+  }
+
+  return { note: null, heading };
+}
+
+export async function buildVaultIndex(
+  vaultDir: string = DEFAULT_VAULT_DIR
+): Promise<VaultIndex> {
+  const resolvedRoot = path.resolve(vaultDir);
+  const markdownFiles: string[] = [];
+  const assetFiles: string[] = [];
+
+  await scanVaultDirectory(resolvedRoot, resolvedRoot, markdownFiles, assetFiles);
+
+  const notesBySlug: Record<string, ObsidianNote> = {};
+
+  for (const relPosixPath of markdownFiles) {
+    const fullPath = path.join(resolvedRoot, ...relPosixPath.split("/"));
+    const rawFile = await fs.promises.readFile(fullPath, "utf8");
+    const { data, content } = parseFrontmatter(rawFile);
+
+    if (data.draft === true) {
+      continue;
+    }
+
+    const stem = normalizeUnicode(stripMdExtension(relPosixPath));
+    const parts = stem.split("/");
+    const fileName = parts[parts.length - 1];
+    const isSubfolderIndex = parts.length > 1 && fileName.toLowerCase() === "index";
+
+    const slug = isSubfolderIndex ? parts.slice(0, -1).join("/") : stem;
+    const defaultTitle = isSubfolderIndex ? parts[parts.length - 2] : fileName;
+    const title =
+      typeof data.title === "string" && data.title.trim().length > 0
+        ? normalizeUnicode(data.title.trim())
+        : defaultTitle;
+
+    const tags = parseStringList(data.tags ?? data.tag, true);
+    const aliases = parseStringList(data.aliases ?? data.alias, false);
+    const description =
+      typeof data.description === "string" && data.description.trim().length > 0
+        ? normalizeUnicode(data.description.trim())
+        : undefined;
+
+    const note: ObsidianNote = {
+      slug,
+      filePath: relPosixPath,
+      title,
+      tags,
+      aliases,
+      rawContent: content,
+      excerpt: buildNoteExcerpt(content),
+      ...(description !== undefined ? { description } : {}),
+    };
+
+    notesBySlug[slug] = note;
+  }
+
+  const indexedNotes = Object.values(notesBySlug);
+
+  const assetsByName: Record<string, string> = {};
+  for (const relPosixPath of assetFiles) {
+    assetsByName[relPosixPath] = relPosixPath;
+  }
+  for (const relPosixPath of assetFiles) {
+    const baseName = path.posix.basename(relPosixPath);
+    if (!Object.hasOwn(assetsByName, baseName)) {
+      assetsByName[baseName] = relPosixPath;
+    }
+  }
+
+  const tree = buildFileTree(indexedNotes);
+  const backlinksBySlug: Record<string, BacklinkItem[]> = {};
+  const graphLinks: GraphLink[] = [];
+
+  const preliminaryIndex: VaultIndex = {
+    notesBySlug,
+    tree,
+    backlinksBySlug,
+    graph: { nodes: [], links: [] },
+    assetsByName,
+  };
+
+  const degreeMap = new Map<string, number>();
+  for (const note of indexedNotes) {
+    degreeMap.set(note.slug, 0);
+  }
+
+  const sortedNotes = [...indexedNotes].sort((a, b) =>
+    a.slug.localeCompare(b.slug)
+  );
+
+  for (const sourceNote of sortedNotes) {
+    const outgoingTargets = new Set<string>();
+    const extractedLinks = extractWikiLinksFromMarkdown(sourceNote.rawContent);
+
+    for (const { target, lineText } of extractedLinks) {
+      const { note: targetNote } = resolveWikiLink(target, preliminaryIndex);
+      if (!targetNote || targetNote.slug === sourceNote.slug) {
+        continue;
+      }
+
+      if (!outgoingTargets.has(targetNote.slug)) {
+        outgoingTargets.add(targetNote.slug);
+        graphLinks.push({
+          source: sourceNote.slug,
+          target: targetNote.slug,
+        });
+
+        degreeMap.set(
+          sourceNote.slug,
+          (degreeMap.get(sourceNote.slug) ?? 0) + 1
+        );
+        degreeMap.set(
+          targetNote.slug,
+          (degreeMap.get(targetNote.slug) ?? 0) + 1
+        );
+
+        if (!Object.hasOwn(backlinksBySlug, targetNote.slug)) {
+          backlinksBySlug[targetNote.slug] = [];
+        }
+        backlinksBySlug[targetNote.slug].push({
+          sourceSlug: sourceNote.slug,
+          sourceTitle: sourceNote.title,
+          excerpt: lineText,
+        });
+      }
+    }
+  }
+
+  const graphNodes: GraphNode[] = sortedNotes.map((note) => ({
+    id: note.slug,
+    name: note.title,
+    title: note.title,
+    slug: note.slug,
+    val: (degreeMap.get(note.slug) ?? 0) + 1,
+  }));
+
+  const graph: GraphData = {
+    nodes: graphNodes,
+    links: graphLinks,
+  };
+
+  return {
+    notesBySlug,
+    tree,
+    backlinksBySlug,
+    graph,
+    assetsByName,
+  };
+}
