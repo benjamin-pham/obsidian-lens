@@ -1,0 +1,4 @@
+.superpowers/
+node_modules/
+web/node_modules/
+web/.next/
