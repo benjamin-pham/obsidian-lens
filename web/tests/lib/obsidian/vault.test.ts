@@ -317,6 +317,18 @@ describe("vault indexer & wikilink engine", () => {
     expect(note?.charCount).toBeGreaterThan(note!.wordCount);
   });
 
+  it("strips %%comments%% from note.excerpt", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "excerpt-comment.md",
+      "%% private draft %%\nPublic summary line."
+    );
+    const index = await buildVaultIndex(tmpDir);
+    const note = getNoteBySlug(index, "excerpt-comment");
+    expect(note?.excerpt).toBe("Public summary line.");
+    expect(note?.excerpt).not.toContain("private draft");
+  });
+
   it("ignores [[#Heading]] wikilinks in extractInlineTags while extracting formatted **#tag** and ==#tag==", async () => {
     writeFixtureFile(
       tmpDir,

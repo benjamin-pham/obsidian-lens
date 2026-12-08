@@ -70,7 +70,8 @@ function parseStringList(value: unknown, stripHashPrefix = false): string[] {
 }
 
 function buildNoteExcerpt(rawContent: string): string {
-  const withoutCodeBlocks = rawContent.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ");
+  const withoutComments = stripObsidianComments(rawContent);
+  const withoutCodeBlocks = withoutComments.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, " ");
   const plain = withoutCodeBlocks
     .replace(/!\[\[[^\]]+\]\]/g, " ")
     .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, "$2")

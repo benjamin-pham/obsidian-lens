@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchPanel } from "@/components/search/search-panel";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -17,6 +17,7 @@ describe("SearchPanel", () => {
   });
 
   afterEach(() => {
+    cleanup();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -74,5 +75,42 @@ describe("SearchPanel", () => {
     expect(screen.getByText("Guide")).toBeTruthy();
     const mark = screen.getByText("next");
     expect(mark.tagName.toLowerCase()).toBe("mark");
+  });
+
+  it("renders a clickable note link even when matches array is empty", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          query: "tag:#empty",
+          totalNotes: 1,
+          totalMatches: 1,
+          results: [
+            {
+              slug: "empty-body",
+              title: "Empty Body Note",
+              filePath: "empty-body.md",
+              tags: ["empty"],
+              matchCount: 1,
+              matches: [],
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<SearchPanel />);
+    const input = screen.getByPlaceholderText("Search vault...");
+    fireEvent.change(input, { target: { value: "tag:#empty" } });
+
+    await act(async () => {
+      vi.advanceTimersByTime(220);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const link = screen.getByRole("link", { name: "Empty Body Note" });
+    expect(link.getAttribute("href")).toBe("/notes/empty-body");
   });
 });

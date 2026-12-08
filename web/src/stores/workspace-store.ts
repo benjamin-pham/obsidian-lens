@@ -27,6 +27,7 @@ export interface WorkspaceState {
   commandOpen: boolean;
   commandInitialQuery: string;
   searchQuery: string;
+  searchOpenNonce: number;
   globalGraphOpen: boolean;
   toggleLeftSidebar: () => void;
   setLeftSidebarOpen: (open: boolean) => void;
@@ -68,6 +69,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       commandOpen: false,
       commandInitialQuery: "",
       searchQuery: "",
+      searchOpenNonce: 0,
       globalGraphOpen: false,
       toggleLeftSidebar: () =>
         set((state) => ({ leftSidebarOpen: !state.leftSidebarOpen })),
@@ -113,11 +115,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set({ commandOpen: true, commandInitialQuery: query }),
       setSearchQuery: (query) => set({ searchQuery: query }),
       openSearchWithQuery: (query) =>
-        set({
+        set((state) => ({
           leftSidebarOpen: true,
           leftPanelTab: "search",
           searchQuery: query,
-        }),
+          searchOpenNonce: state.searchOpenNonce + 1,
+        })),
       setGlobalGraphOpen: (open) => set({ globalGraphOpen: open }),
     }),
     {

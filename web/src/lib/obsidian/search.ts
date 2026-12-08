@@ -157,7 +157,9 @@ export function searchVault(
       terms.length > 0 &&
       terms.every((term) => titleAndAliases.includes(term.toLowerCase()));
 
-    const searchableText = `${note.title}\n${cleanBody}`;
+    const searchableText = [note.title, ...note.aliases, cleanBody]
+      .filter(Boolean)
+      .join("\n");
     const { allTermsFound, matches, totalOccurrences } = collectTermMatches(
       searchableText,
       terms

@@ -97,4 +97,17 @@ describe("search engine", () => {
     expect(tagOnly.totalNotes).toBe(1);
     expect(tagOnly.results[0].slug).toBe("projects/one");
   });
+
+  it("matches notes when the search term appears only in aliases", () => {
+    const index = makeIndex([
+      makeNote("kg", "Graph concepts and nodes.", {
+        title: "Knowledge Graph",
+        aliases: ["KG-Alias"],
+      }),
+    ]);
+
+    const res = searchVault(index, "KG-Alias");
+    expect(res.totalNotes).toBe(1);
+    expect(res.results[0].slug).toBe("kg");
+  });
 });

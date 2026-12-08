@@ -164,35 +164,46 @@ export function SearchPanel({ onNavigate }: SearchPanelProps) {
                       className="rounded-md border border-sidebar-border/70 bg-background/40"
                     >
                       <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-                        <CollapsibleTrigger
-                          render={
-                            <button
-                              type="button"
-                              className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs font-medium text-foreground hover:text-primary"
-                            />
-                          }
-                        >
-                          <ChevronDown className="size-3 shrink-0 opacity-70" />
-                          <FileText className="size-3 shrink-0 opacity-70" />
-                          <span className="truncate">{item.title}</span>
-                        </CollapsibleTrigger>
+                        <div className="flex min-w-0 flex-1 items-center gap-1">
+                          <CollapsibleTrigger
+                            render={
+                              <button
+                                type="button"
+                                aria-label={`Toggle ${item.title} matches`}
+                                className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                              />
+                            }
+                          >
+                            <ChevronDown className="size-3 shrink-0 opacity-70" />
+                          </CollapsibleTrigger>
+                          <Link
+                            href={encodeNoteHref(item.slug)}
+                            onClick={onNavigate}
+                            className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-foreground hover:text-primary"
+                          >
+                            <FileText className="size-3 shrink-0 opacity-70" />
+                            <span className="truncate">{item.title}</span>
+                          </Link>
+                        </div>
                         <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                           {item.matchCount}
                         </span>
                       </div>
 
-                      <CollapsibleContent className="space-y-1 border-t border-sidebar-border/50 px-2 py-1.5">
-                        {item.matches.map((m, idx) => (
-                          <Link
-                            key={`${item.slug}-${idx}`}
-                            href={encodeNoteHref(item.slug)}
-                            onClick={onNavigate}
-                            className="block rounded px-1.5 py-1 text-[11px] leading-relaxed text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                          >
-                            {renderHighlightedExcerpt(m)}
-                          </Link>
-                        ))}
-                      </CollapsibleContent>
+                      {item.matches.length > 0 && (
+                        <CollapsibleContent className="space-y-1 border-t border-sidebar-border/50 px-2 py-1.5">
+                          {item.matches.map((m, idx) => (
+                            <Link
+                              key={`${item.slug}-${idx}`}
+                              href={encodeNoteHref(item.slug)}
+                              onClick={onNavigate}
+                              className="block rounded px-1.5 py-1 text-[11px] leading-relaxed text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                            >
+                              {renderHighlightedExcerpt(m)}
+                            </Link>
+                          ))}
+                        </CollapsibleContent>
+                      )}
                     </Collapsible>
                   ))}
                 </div>

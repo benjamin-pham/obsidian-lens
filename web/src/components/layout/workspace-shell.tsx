@@ -96,12 +96,24 @@ export function WorkspaceShell({
   );
   const [leftSheetOpen, setLeftSheetOpen] = useState(false);
   const [rightSheetOpen, setRightSheetOpen] = useState(false);
+  const [dismissedSearchNonce, setDismissedSearchNonce] = useState(0);
 
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const globalGraphOpen = useWorkspaceStore((s) => s.globalGraphOpen);
   const setGlobalGraphOpen = useWorkspaceStore((s) => s.setGlobalGraphOpen);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
+  const searchOpenNonce = useWorkspaceStore((s) => s.searchOpenNonce);
+
+  const effectiveLeftSheetOpen =
+    !isDesktop && (leftSheetOpen || searchOpenNonce > dismissedSearchNonce);
+
+  const handleLeftSheetOpenChange = (open: boolean) => {
+    setLeftSheetOpen(open);
+    if (!open) {
+      setDismissedSearchNonce(searchOpenNonce);
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -196,7 +208,7 @@ export function WorkspaceShell({
       />
 
       {/* Mobile Left Drawer: File Explorer */}
-      <Sheet open={leftSheetOpen} onOpenChange={setLeftSheetOpen}>
+      <Sheet open={effectiveLeftSheetOpen} onOpenChange={handleLeftSheetOpenChange}>
         <SheetContent side="left" className="w-72 p-0" showCloseButton={false}>
           <SheetHeader className="sr-only">
             <SheetTitle>File Explorer</SheetTitle>
@@ -206,7 +218,7 @@ export function WorkspaceShell({
             tree={tree}
             notes={notes}
             currentSlug={currentNote.slug}
-            onNavigate={() => setLeftSheetOpen(false)}
+            onNavigate={() => handleLeftSheetOpenChange(false)}
           />
         </SheetContent>
       </Sheet>
