@@ -76,8 +76,8 @@ export function NoteProperties({ frontmatter, notes }: NotePropertiesProps) {
   const togglePropertiesCollapsed = useWorkspaceStore(
     (s) => s.togglePropertiesCollapsed
   );
-  const openQuickSwitcherWithQuery = useWorkspaceStore(
-    (s) => s.openQuickSwitcherWithQuery
+  const openSearchWithQuery = useWorkspaceStore(
+    (s) => s.openSearchWithQuery
   );
 
   const visibleEntries = Object.entries(frontmatter).filter(
@@ -184,7 +184,7 @@ export function NoteProperties({ frontmatter, notes }: NotePropertiesProps) {
                           <button
                             key={tag}
                             type="button"
-                            onClick={() => openQuickSwitcherWithQuery(`#${tag}`)}
+                            onClick={() => openSearchWithQuery(`tag:#${tag}`)}
                             className="cursor-pointer"
                           >
                             <Badge variant="secondary" className="hover:bg-accent">

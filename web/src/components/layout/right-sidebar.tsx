@@ -1,16 +1,40 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { GitFork, Link2, ListTree } from "lucide-react";
+import Link from "next/link";
+import {
+  ArrowUpRight,
+  ChevronRight,
+  GitFork,
+  Link2,
+  ListTree,
+  Tags,
+} from "lucide-react";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { BacklinksList } from "@/components/obsidian/backlinks-list";
 import { GraphView } from "@/components/obsidian/graph-view";
+import { OutgoingLinksList } from "@/components/obsidian/outgoing-links-list";
+import { TagPane } from "@/components/obsidian/tag-pane";
 import type {
   BacklinkItem,
   GraphData,
   HeadingItem,
+  OutgoingLinkItem,
+  TagTreeNode,
+  UnlinkedMentionItem,
 } from "@/lib/obsidian/types";
+import { encodeNoteHref } from "@/lib/obsidian/url";
 import {
   useWorkspaceStore,
   type RightPanelTab,
@@ -21,43 +45,38 @@ import { cn } from "cn";
 export interface RightSidebarProps {
   headings: HeadingItem[];
   backlinks: BacklinkItem[];
+  unlinkedMentions: UnlinkedMentionItem[];
+  outgoingLinks: OutgoingLinkItem[];
+  tagTree: TagTreeNode[];
   graph: GraphData;
   currentSlug?: string;
   onNavigate?: () => void;
 }
 
-function getLocalGraph(graph: GraphData, currentSlug?: string): GraphData {
-  if (!currentSlug) return graph;
-
-  const connectedIds = new Set<string>([currentSlug]);
-  const localLinks = graph.links.filter((link) => {
-    const sourceId =
-      typeof link.source === "string"
-        ? link.source
-        : (link.source as { id: string }).id;
-    const targetId =
-      typeof link.target === "string"
-        ? link.target
-        : (link.target as { id: string }).id;
-
-    if (sourceId === currentSlug || targetId === currentSlug) {
-      connectedIds.add(sourceId);
-      connectedIds.add(targetId);
-      return true;
-    }
-    return false;
-  });
-
-  const localNodes = graph.nodes.filter((node) => connectedIds.has(node.id));
-  return { nodes: localNodes, links: localLinks };
+function highlightTerm(excerpt: string, term: string) {
+  if (!term) return excerpt;
+  const idx = excerpt.toLowerCase().indexOf(term.toLowerCase());
+  if (idx === -1) return excerpt;
+  return (
+    <>
+      <span>{excerpt.slice(0, idx)}</span>
+      <mark className="obsidian-highlight rounded-sm bg-yellow-300/45 px-0.5 text-foreground dark:bg-yellow-500/30">
+        {excerpt.slice(idx, idx + term.length)}
+      </mark>
+      <span>{excerpt.slice(idx + term.length)}</span>
+    </>
+  );
 }
 
 /**
- * Right sidebar with Outline, Local Graph, and Backlinks tabs synced to Zustand store.
+ * Right sidebar with 5 Obsidian tabs: Outline, Local Graph, Backlinks (Linked + Unlinked), Outgoing, and Tags.
  */
 export function RightSidebar({
   headings,
   backlinks,
+  unlinkedMentions,
+  outgoingLinks,
+  tagTree,
   graph,
   currentSlug,
   onNavigate,
@@ -65,15 +84,9 @@ export function RightSidebar({
   const mounted = useMounted();
   const rightPanelTab = useWorkspaceStore((s) => s.rightPanelTab);
   const setRightPanelTab = useWorkspaceStore((s) => s.setRightPanelTab);
-
   const [activeHeadingId, setActiveHeadingId] = useState<string>("");
 
   const activeTab: RightPanelTab = mounted ? rightPanelTab : "outline";
-  const localGraph = useMemo(
-    () => getLocalGraph(graph, currentSlug),
-    [graph, currentSlug],
-  );
-
   const effectiveActiveId = headings.some((h) => h.id === activeHeadingId)
     ? activeHeadingId
     : (headings[0]?.id ?? "");
@@ -96,10 +109,7 @@ export function RightSidebar({
       (entries) => {
         const visible = entries
           .filter((entry) => entry.isIntersecting)
-          .sort(
-            (a, b) =>
-              a.boundingClientRect.top - b.boundingClientRect.top
-          );
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
         if (visible.length > 0) {
           setActiveHeadingId(visible[0].target.id);
         }
@@ -118,6 +128,25 @@ export function RightSidebar({
     return () => observer.disconnect();
   }, [headings, currentSlug]);
 
+  const tabItems = useMemo(
+    () => [
+      { value: "outline" as const, label: "Outline", icon: ListTree },
+      { value: "graph" as const, label: "Local Graph", icon: GitFork },
+      {
+        value: "backlinks" as const,
+        label: `Backlinks (${backlinks.length})`,
+        icon: Link2,
+      },
+      {
+        value: "outgoing" as const,
+        label: `Outgoing (${outgoingLinks.length})`,
+        icon: ArrowUpRight,
+      },
+      { value: "tags" as const, label: "Tags", icon: Tags },
+    ],
+    [backlinks.length, outgoingLinks.length]
+  );
+
   return (
     <Tabs
       value={activeTab}
@@ -126,18 +155,25 @@ export function RightSidebar({
     >
       <div className="border-b border-sidebar-border px-2 py-1.5">
         <TabsList className="w-full">
-          <TabsTrigger value="outline" className="text-xs">
-            <ListTree className="size-3.5" />
-            <span>Outline</span>
-          </TabsTrigger>
-          <TabsTrigger value="graph" className="text-xs">
-            <GitFork className="size-3.5" />
-            <span>Graph</span>
-          </TabsTrigger>
-          <TabsTrigger value="backlinks" className="text-xs">
-            <Link2 className="size-3.5" />
-            <span>Links ({backlinks.length})</span>
-          </TabsTrigger>
+          {tabItems.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <Tooltip key={tab.value}>
+                <TooltipTrigger
+                  render={
+                    <TabsTrigger
+                      value={tab.value}
+                      aria-label={tab.label}
+                      className="px-1.5 text-xs"
+                    >
+                      <Icon className="size-3.5" />
+                    </TabsTrigger>
+                  }
+                />
+                <TooltipContent side="bottom">{tab.label}</TooltipContent>
+              </Tooltip>
+            );
+          })}
         </TabsList>
       </div>
 
@@ -165,7 +201,7 @@ export function RightSidebar({
                     effectiveActiveId === heading.id
                       ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                       : "text-sidebar-foreground/80",
-                    heading.level === 1 && "font-semibold text-sidebar-foreground",
+                    heading.level === 1 && "font-semibold text-sidebar-foreground"
                   )}
                 >
                   {heading.text}
@@ -179,7 +215,8 @@ export function RightSidebar({
       <TabsContent value="graph" className="min-h-0 flex-1 p-2">
         <div className="h-full min-h-[260px] w-full overflow-hidden rounded-lg border border-sidebar-border bg-background">
           <GraphView
-            graph={localGraph}
+            graph={graph}
+            mode="local"
             currentSlug={currentSlug}
             onNodeClick={onNavigate}
           />
@@ -188,8 +225,82 @@ export function RightSidebar({
 
       <TabsContent value="backlinks" className="min-h-0 flex-1">
         <ScrollArea className="h-full">
+          <div className="space-y-4 p-2">
+            <Collapsible defaultOpen>
+              <CollapsibleTrigger
+                render={
+                  <button
+                    type="button"
+                    className="mb-1.5 flex w-full items-center gap-1 px-1 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                  />
+                }
+              >
+                <ChevronRight className="size-3 transition-transform duration-150 [[data-open]>&]:rotate-90" />
+                <span>Linked Mentions ({backlinks.length})</span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <BacklinksList backlinks={backlinks} onNavigate={onNavigate} />
+              </CollapsibleContent>
+            </Collapsible>
+
+            <Collapsible defaultOpen={unlinkedMentions.length > 0}>
+              <CollapsibleTrigger
+                render={
+                  <button
+                    type="button"
+                    className="mb-1.5 flex w-full items-center gap-1 px-1 text-left text-[11px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground"
+                  />
+                }
+              >
+                <ChevronRight className="size-3 transition-transform duration-150 [[data-open]>&]:rotate-90" />
+                <span>Unlinked Mentions ({unlinkedMentions.length})</span>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                {unlinkedMentions.length === 0 ? (
+                  <p className="px-2 py-2 text-xs text-muted-foreground">
+                    No unlinked mentions
+                  </p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {unlinkedMentions.map((item, idx) => (
+                      <li key={`${item.sourceSlug}-${idx}`}>
+                        <Link
+                          href={encodeNoteHref(item.sourceSlug)}
+                          onClick={onNavigate}
+                          className="block rounded-md border border-sidebar-border/60 bg-background/40 p-2 text-xs transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                        >
+                          <div className="font-medium text-foreground">
+                            {item.sourceTitle}
+                          </div>
+                          <div className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                            {highlightTerm(item.excerpt, item.matchedTerm)}
+                          </div>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
+        </ScrollArea>
+      </TabsContent>
+
+      <TabsContent value="outgoing" className="min-h-0 flex-1">
+        <ScrollArea className="h-full">
           <div className="p-2">
-            <BacklinksList backlinks={backlinks} onNavigate={onNavigate} />
+            <OutgoingLinksList
+              outgoingLinks={outgoingLinks}
+              onNavigate={onNavigate}
+            />
+          </div>
+        </ScrollArea>
+      </TabsContent>
+
+      <TabsContent value="tags" className="min-h-0 flex-1">
+        <ScrollArea className="h-full">
+          <div className="p-2">
+            <TagPane tagTree={tagTree} onNavigate={onNavigate} />
           </div>
         </ScrollArea>
       </TabsContent>

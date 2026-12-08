@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Star } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { BacklinksList } from "@/components/obsidian/backlinks-list";
 import { HoverPreview } from "@/components/obsidian/hover-preview";
 import { ImageLightbox } from "@/components/obsidian/image-lightbox";
@@ -46,11 +48,14 @@ export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
   } | null>(null);
 
   const readableLineLength = useWorkspaceStore((s) => s.readableLineLength);
-  const openQuickSwitcherWithQuery = useWorkspaceStore(
-    (s) => s.openQuickSwitcherWithQuery
+  const bookmarkedSlugs = useWorkspaceStore((s) => s.bookmarkedSlugs);
+  const toggleBookmark = useWorkspaceStore((s) => s.toggleBookmark);
+  const openSearchWithQuery = useWorkspaceStore(
+    (s) => s.openSearchWithQuery
   );
 
   const isReadable = mounted ? readableLineLength : true;
+  const isBookmarked = mounted && bookmarkedSlugs.includes(note.slug);
 
   // Hydrate Mermaid code blocks
   useEffect(() => {
@@ -149,7 +154,7 @@ export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
     if (tagBtn) {
       const tag = tagBtn.getAttribute("data-tag");
       if (tag) {
-        openQuickSwitcherWithQuery(`#${tag}`);
+        openSearchWithQuery(`tag:#${tag}`);
       }
       return;
     }
@@ -177,9 +182,29 @@ export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
           notes={notes}
         />
 
-        <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
-          {note.title}
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
+            {note.title}
+          </h1>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => toggleBookmark(note.slug)}
+            aria-label={isBookmarked ? "Remove bookmark" : "Bookmark note"}
+            aria-pressed={isBookmarked}
+            className="mt-1 shrink-0"
+          >
+            <Star
+              className={cn(
+                "size-4",
+                isBookmarked
+                  ? "fill-yellow-400 text-yellow-500"
+                  : "text-muted-foreground"
+              )}
+            />
+          </Button>
+        </div>
         {note.description && (
           <p className="mt-2 text-base text-muted-foreground">
             {note.description}
@@ -191,7 +216,7 @@ export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
               <button
                 key={tag}
                 type="button"
-                onClick={() => openQuickSwitcherWithQuery(`#${tag}`)}
+                onClick={() => openSearchWithQuery(`tag:#${tag}`)}
                 className="cursor-pointer"
               >
                 <Badge variant="secondary" className="hover:bg-accent">
