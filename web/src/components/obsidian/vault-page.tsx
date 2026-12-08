@@ -126,7 +126,7 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
       backlinks={backlinks}
       graph={index.graph}
     >
-      <NoteReader note={note} html={html} backlinks={backlinks} />
+      <NoteReader note={note} notes={notes} html={html} backlinks={backlinks} />
     </WorkspaceShell>
   );
 }

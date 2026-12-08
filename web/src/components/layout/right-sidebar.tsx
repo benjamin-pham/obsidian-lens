@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { GitFork, Link2, ListTree } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -66,11 +66,57 @@ export function RightSidebar({
   const rightPanelTab = useWorkspaceStore((s) => s.rightPanelTab);
   const setRightPanelTab = useWorkspaceStore((s) => s.setRightPanelTab);
 
+  const [activeHeadingId, setActiveHeadingId] = useState<string>("");
+
   const activeTab: RightPanelTab = mounted ? rightPanelTab : "outline";
   const localGraph = useMemo(
     () => getLocalGraph(graph, currentSlug),
     [graph, currentSlug],
   );
+
+  const effectiveActiveId = headings.some((h) => h.id === activeHeadingId)
+    ? activeHeadingId
+    : (headings[0]?.id ?? "");
+
+  useEffect(() => {
+    if (headings.length === 0 || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+
+    const scrollRoot = document.getElementById("workspace-main-scroll");
+    const headingElements = headings
+      .map((h) => document.getElementById(h.id))
+      .filter((el): el is HTMLElement => el !== null);
+
+    if (headingElements.length === 0) {
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort(
+            (a, b) =>
+              a.boundingClientRect.top - b.boundingClientRect.top
+          );
+        if (visible.length > 0) {
+          setActiveHeadingId(visible[0].target.id);
+        }
+      },
+      {
+        root: scrollRoot,
+        rootMargin: "0px 0px -75% 0px",
+        threshold: 0,
+      }
+    );
+
+    for (const el of headingElements) {
+      observer.observe(el);
+    }
+
+    return () => observer.disconnect();
+  }, [headings, currentSlug]);
 
   return (
     <Tabs
@@ -107,12 +153,18 @@ export function RightSidebar({
                 <a
                   key={heading.id}
                   href={`#${heading.id}`}
-                  onClick={onNavigate}
+                  onClick={() => {
+                    setActiveHeadingId(heading.id);
+                    onNavigate?.();
+                  }}
                   style={{
                     paddingLeft: `${Math.max(0, heading.level - 1) * 10 + 8}px`,
                   }}
                   className={cn(
-                    "block truncate rounded-md py-1 pr-2 text-xs text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                    "block truncate rounded-md py-1 pr-2 text-xs transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                    effectiveActiveId === heading.id
+                      ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
+                      : "text-sidebar-foreground/80",
                     heading.level === 1 && "font-semibold text-sidebar-foreground",
                   )}
                 >

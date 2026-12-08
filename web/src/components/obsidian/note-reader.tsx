@@ -4,11 +4,23 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Badge } from "@/components/ui/badge";
 import { BacklinksList } from "@/components/obsidian/backlinks-list";
+import { HoverPreview } from "@/components/obsidian/hover-preview";
+import { ImageLightbox } from "@/components/obsidian/image-lightbox";
 import { MermaidBlock } from "@/components/obsidian/mermaid-block";
-import type { BacklinkItem, ObsidianNote } from "@/lib/obsidian/types";
+import { NoteBreadcrumb } from "@/components/obsidian/note-breadcrumb";
+import { NoteProperties } from "@/components/obsidian/note-properties";
+import { useMounted } from "@/lib/use-mounted";
+import type {
+  BacklinkItem,
+  NoteSummary,
+  ObsidianNote,
+} from "@/lib/obsidian/types";
+import { useWorkspaceStore } from "@/stores/workspace-store";
+import { cn } from "cn";
 
 export interface NoteReaderProps {
   note: ObsidianNote;
+  notes: NoteSummary[];
   html: string;
   backlinks: BacklinkItem[];
 }
@@ -20,13 +32,27 @@ interface MermaidHost {
 }
 
 /**
- * Renders a parsed Obsidian note with title, tags, prose/callouts/KaTeX/Shiki HTML,
+ * Renders a parsed Obsidian note with breadcrumb, properties, tags,
+ * prose/callouts/KaTeX/Shiki HTML, code copy buttons, lightbox, hover preview,
  * hydrated Mermaid diagrams, and incoming backlinks.
  */
-export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
+export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
   const proseRef = useRef<HTMLDivElement>(null);
+  const mounted = useMounted();
   const [mermaidHosts, setMermaidHosts] = useState<MermaidHost[]>([]);
+  const [lightboxImage, setLightboxImage] = useState<{
+    src: string;
+    alt: string;
+  } | null>(null);
 
+  const readableLineLength = useWorkspaceStore((s) => s.readableLineLength);
+  const openQuickSwitcherWithQuery = useWorkspaceStore(
+    (s) => s.openQuickSwitcherWithQuery
+  );
+
+  const isReadable = mounted ? readableLineLength : true;
+
+  // Hydrate Mermaid code blocks
   useEffect(() => {
     const root = proseRef.current;
     if (!root) {
@@ -64,9 +90,93 @@ export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
     };
   }, [html, note.slug]);
 
+  // Inject Copy buttons into non-Mermaid code blocks
+  useEffect(() => {
+    const root = proseRef.current;
+    if (!root) return;
+
+    const preElements = root.querySelectorAll("pre");
+    const injected: Array<{ button: HTMLButtonElement; timerId?: number }> = [];
+
+    preElements.forEach((preEl) => {
+      const codeEl = preEl.querySelector("code");
+      if (!codeEl || codeEl.classList.contains("language-mermaid")) return;
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "obsidian-code-copy";
+      button.textContent = "Copy";
+      button.setAttribute("aria-label", "Copy code");
+
+      const entry: { button: HTMLButtonElement; timerId?: number } = { button };
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(codeEl.textContent ?? "");
+          button.textContent = "Copied";
+          if (entry.timerId !== undefined) {
+            window.clearTimeout(entry.timerId);
+          }
+          entry.timerId = window.setTimeout(() => {
+            button.textContent = "Copy";
+          }, 2000);
+        } catch {
+          button.textContent = "Failed";
+        }
+      });
+
+      preEl.appendChild(button);
+      injected.push(entry);
+    });
+
+    return () => {
+      for (const entry of injected) {
+        if (entry.timerId !== undefined) {
+          window.clearTimeout(entry.timerId);
+        }
+        entry.button.remove();
+      }
+    };
+  }, [html, note.slug]);
+
+  // Event delegation for inline #tag clicks and zoomable images
+  const handleProseClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+
+    const tagBtn = target.closest<HTMLButtonElement>(
+      "button.obsidian-inline-tag[data-tag]"
+    );
+    if (tagBtn) {
+      const tag = tagBtn.getAttribute("data-tag");
+      if (tag) {
+        openQuickSwitcherWithQuery(`#${tag}`);
+      }
+      return;
+    }
+
+    const zoomImg = target.closest<HTMLImageElement>('img[data-zoomable="true"]');
+    if (zoomImg && zoomImg.src) {
+      setLightboxImage({
+        src: zoomImg.src,
+        alt: zoomImg.alt || "Image preview",
+      });
+    }
+  };
+
   return (
-    <article className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-8">
+    <article
+      className={cn(
+        "mx-auto w-full px-4 py-8 sm:px-8",
+        isReadable ? "max-w-3xl" : "max-w-none"
+      )}
+    >
       <header className="mb-8 border-b border-border pb-6">
+        <NoteBreadcrumb
+          filePath={note.filePath}
+          title={note.title}
+          notes={notes}
+        />
+
         <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
           {note.title}
         </h1>
@@ -78,17 +188,27 @@ export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
         {note.tags.length > 0 && (
           <div className="mt-4 flex flex-wrap gap-1.5">
             {note.tags.map((tag) => (
-              <Badge key={tag} variant="secondary">
-                #{tag}
-              </Badge>
+              <button
+                key={tag}
+                type="button"
+                onClick={() => openQuickSwitcherWithQuery(`#${tag}`)}
+                className="cursor-pointer"
+              >
+                <Badge variant="secondary" className="hover:bg-accent">
+                  #{tag}
+                </Badge>
+              </button>
             ))}
           </div>
         )}
+
+        <NoteProperties frontmatter={note.frontmatter} notes={notes} />
       </header>
 
       <div
         key={`${note.slug}:${html.length}`}
         ref={proseRef}
+        onClick={handleProseClick}
         className="obsidian-prose"
         dangerouslySetInnerHTML={{ __html: html }}
       />
@@ -96,9 +216,17 @@ export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
       {mermaidHosts.map((host) =>
         createPortal(
           <MermaidBlock key={host.id} code={host.code} />,
-          host.container,
-        ),
+          host.container
+        )
       )}
+
+      <HoverPreview containerRef={proseRef} />
+
+      <ImageLightbox
+        src={lightboxImage?.src ?? null}
+        alt={lightboxImage?.alt ?? ""}
+        onClose={() => setLightboxImage(null)}
+      />
 
       <section
         aria-labelledby="backlinks-heading"

@@ -28,15 +28,20 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
   const commandOpen = useWorkspaceStore((s) => s.commandOpen);
   const commandInitialQuery = useWorkspaceStore((s) => s.commandInitialQuery);
   const setCommandOpen = useWorkspaceStore((s) => s.setCommandOpen);
-  const [search, setSearch] = useState("");
+  const [draft, setDraft] = useState<{ open: boolean; seed: string; text: string } | null>(
+    null
+  );
 
-  useEffect(() => {
-    if (commandOpen) {
-      setSearch(commandInitialQuery);
-    } else {
-      setSearch("");
-    }
-  }, [commandOpen, commandInitialQuery]);
+  const search =
+    draft && draft.open === commandOpen && draft.seed === commandInitialQuery
+      ? draft.text
+      : commandOpen
+        ? commandInitialQuery
+        : "";
+
+  const setSearch = (text: string) => {
+    setDraft({ open: commandOpen, seed: commandInitialQuery, text });
+  };
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

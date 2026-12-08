@@ -5,6 +5,7 @@ import { FileExplorer } from "@/components/layout/file-explorer";
 import { MobileHeader } from "@/components/layout/mobile-header";
 import { Ribbon } from "@/components/layout/ribbon";
 import { RightSidebar } from "@/components/layout/right-sidebar";
+import { StatusBar } from "@/components/layout/status-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import {
@@ -122,7 +123,9 @@ export function WorkspaceShell({
             )}
 
             <ResizablePanel id="main-content" defaultSize="60%" minSize="30%">
-              <main className="h-full overflow-y-auto">{children}</main>
+              <main id="workspace-main-scroll" className="h-full overflow-y-auto">
+                {children}
+              </main>
             </ResizablePanel>
 
             {rightSidebarOpen && (
@@ -145,9 +148,17 @@ export function WorkspaceShell({
             )}
           </ResizablePanelGroup>
         ) : (
-          <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
+          <main id="workspace-main-scroll" className="min-w-0 flex-1 overflow-y-auto">
+            {children}
+          </main>
         )}
       </div>
+
+      <StatusBar
+        backlinksCount={backlinks.length}
+        wordCount={currentNote.wordCount}
+        charCount={currentNote.charCount}
+      />
 
       {/* Mobile Left Drawer: File Explorer */}
       <Sheet open={leftSheetOpen} onOpenChange={setLeftSheetOpen}>
