@@ -25,6 +25,26 @@ export interface NoteReaderProps {
   notes: NoteSummary[];
   html: string;
   backlinks: BacklinkItem[];
+  onInternalLinkClick?: (slug: string) => void;
+}
+
+function decodeInternalHrefSlug(rawHref: string): string | null {
+  if (!rawHref.startsWith("/notes/")) return null;
+  const withoutPrefix = rawHref.slice("/notes/".length);
+  const hashIdx = withoutPrefix.indexOf("#");
+  const rawSlug = hashIdx === -1 ? withoutPrefix : withoutPrefix.slice(0, hashIdx);
+  if (!rawSlug) return null;
+  return rawSlug
+    .split("/")
+    .map((seg) => {
+      try {
+        return decodeURIComponent(seg);
+      } catch {
+        return seg;
+      }
+    })
+    .join("/")
+    .normalize("NFC");
 }
 
 interface MermaidHost {
@@ -38,7 +58,13 @@ interface MermaidHost {
  * prose/callouts/KaTeX/Shiki HTML, code copy buttons, lightbox, hover preview,
  * hydrated Mermaid diagrams, and incoming backlinks.
  */
-export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
+export function NoteReader({
+  note,
+  notes,
+  html,
+  backlinks,
+  onInternalLinkClick,
+}: NoteReaderProps) {
   const proseRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
   const [mermaidHosts, setMermaidHosts] = useState<MermaidHost[]>([]);
@@ -53,6 +79,7 @@ export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
   const openSearchWithQuery = useWorkspaceStore(
     (s) => s.openSearchWithQuery
   );
+  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
 
   const isReadable = mounted ? readableLineLength : true;
   const isBookmarked = mounted && bookmarkedSlugs.includes(note.slug);
@@ -165,6 +192,29 @@ export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
         src: zoomImg.src,
         alt: zoomImg.alt || "Image preview",
       });
+      return;
+    }
+
+    const internalAnchor = target.closest<HTMLAnchorElement>('a[href^="/notes/"]');
+    if (
+      internalAnchor &&
+      internalAnchor.getAttribute("data-unresolved") !== "true"
+    ) {
+      const parsedSlug = decodeInternalHrefSlug(
+        internalAnchor.getAttribute("href") ?? ""
+      );
+      if (!parsedSlug) return;
+
+      if (event.altKey) {
+        event.preventDefault();
+        openSplitNote(parsedSlug);
+        return;
+      }
+
+      if (onInternalLinkClick && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+        event.preventDefault();
+        onInternalLinkClick(parsedSlug);
+      }
     }
   };
 

@@ -55,6 +55,7 @@ interface TreeItemProps {
   expandedFolders: string[];
   forceExpand: boolean;
   onToggleFolder: (path: string) => void;
+  onOpenSplit: (slug: string) => void;
   onNavigate?: () => void;
 }
 
@@ -65,6 +66,7 @@ function TreeItem({
   expandedFolders,
   forceExpand,
   onToggleFolder,
+  onOpenSplit,
   onNavigate,
 }: TreeItemProps) {
   if (node.type === "file") {
@@ -72,7 +74,14 @@ function TreeItem({
     return (
       <Link
         href={encodeNoteHref(node.slug)}
-        onClick={onNavigate}
+        onClick={(e) => {
+          if (e.altKey) {
+            e.preventDefault();
+            onOpenSplit(node.slug);
+            return;
+          }
+          onNavigate?.();
+        }}
         style={{ paddingLeft: `${depth * 12 + 8}px` }}
         className={cn(
           "flex items-center gap-1.5 rounded-md py-1 pr-2 text-sm transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
@@ -126,6 +135,7 @@ function TreeItem({
             expandedFolders={expandedFolders}
             forceExpand={forceExpand}
             onToggleFolder={onToggleFolder}
+            onOpenSplit={onOpenSplit}
             onNavigate={onNavigate}
           />
         ))}
@@ -146,6 +156,7 @@ export function FileExplorer({
   const [query, setQuery] = useState("");
   const expandedFolders = useWorkspaceStore((s) => s.expandedFolders);
   const toggleFolder = useWorkspaceStore((s) => s.toggleFolder);
+  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
 
   const trimmedQuery = query.trim();
   const filteredTree = useMemo(
@@ -196,6 +207,7 @@ export function FileExplorer({
                 expandedFolders={safeExpandedFolders}
                 forceExpand={trimmedQuery.length > 0}
                 onToggleFolder={toggleFolder}
+                onOpenSplit={openSplitNote}
                 onNavigate={onNavigate}
               />
             ))
