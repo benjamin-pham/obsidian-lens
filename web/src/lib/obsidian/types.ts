@@ -43,11 +43,56 @@ export interface BacklinkItem {
   excerpt: string;
 }
 
+export interface OutgoingLinkItem {
+  rawTarget: string;
+  targetTitle: string;
+  targetSlug?: string;
+  resolved: boolean;
+}
+
+export interface UnlinkedMentionItem {
+  sourceSlug: string;
+  sourceTitle: string;
+  matchedTerm: string;
+  excerpt: string;
+}
+
+export interface TagTreeNode {
+  name: string;
+  fullTag: string;
+  count: number;
+  children: TagTreeNode[];
+}
+
+export interface SearchMatch {
+  excerpt: string;
+  matchStart: number;
+  matchEnd: number;
+}
+
+export interface SearchResultItem {
+  slug: string;
+  title: string;
+  filePath: string;
+  tags: string[];
+  matchCount: number;
+  matches: SearchMatch[];
+}
+
+export interface SearchApiResponse {
+  query: string;
+  totalNotes: number;
+  totalMatches: number;
+  results: SearchResultItem[];
+}
+
 export interface GraphNode {
   id: string;
   name: string;
   title: string;
   slug: string;
+  tags: string[];
+  folder: string;
   val?: number;
 }
 
@@ -65,6 +110,9 @@ export interface VaultIndex {
   notesBySlug: Record<string, ObsidianNote>;
   tree: TreeNode[];
   backlinksBySlug: Record<string, BacklinkItem[]>;
+  outgoingLinksBySlug: Record<string, OutgoingLinkItem[]>;
+  unlinkedMentionsBySlug: Record<string, UnlinkedMentionItem[]>;
+  tagTree: TagTreeNode[];
   graph: GraphData;
   assetsByName: Record<string, string>;
 }

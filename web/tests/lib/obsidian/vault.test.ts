@@ -6,6 +6,8 @@ import {
   buildVaultIndex,
   getBacklinksForSlug,
   getNoteBySlug,
+  getOutgoingLinksForSlug,
+  getUnlinkedMentionsForSlug,
   resolveWikiLink,
 } from "@/lib/obsidian/vault";
 
@@ -329,5 +331,99 @@ describe("vault indexer & wikilink engine", () => {
     const note = getNoteBySlug(index, "tag-edge");
 
     expect(note?.tags).toEqual(["urgent", "highlight-tag"]);
+  });
+
+  it("computes outgoingLinksBySlug (resolved + unresolved, deduplicated) and GraphNode tags/folder", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "projects/alpha.md",
+      [
+        "---",
+        "title: Alpha Project",
+        "tags: [dev/nextjs, planning]",
+        "---",
+        "Links to [[beta]], [[beta#Heading]], [[missing-note]], and [[#Local]].",
+      ].join("\n")
+    );
+    writeFixtureFile(tmpDir, "beta.md", "---\ntitle: Beta\n---\nBody");
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(getOutgoingLinksForSlug(index, "projects/alpha")).toEqual([
+      {
+        rawTarget: "beta",
+        targetTitle: "Beta",
+        targetSlug: "beta",
+        resolved: true,
+      },
+      {
+        rawTarget: "missing-note",
+        targetTitle: "missing-note",
+        resolved: false,
+      },
+    ]);
+    expect(getOutgoingLinksForSlug(index, "toString")).toEqual([]);
+
+    const alphaNode = index.graph.nodes.find((n) => n.slug === "projects/alpha");
+    expect(alphaNode?.tags).toEqual(["dev/nextjs", "planning"]);
+    expect(alphaNode?.folder).toBe("projects");
+  });
+
+  it("computes unlinkedMentionsBySlug with word boundaries while ignoring wikilinks, code, comments, and short terms", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "react.md",
+      "---\ntitle: React\naliases: [ReactJS]\n---\nBody"
+    );
+    writeFixtureFile(tmpDir, "ai.md", "---\ntitle: AI\n---\nShort title < 3 chars");
+    writeFixtureFile(
+      tmpDir,
+      "notes.md",
+      [
+        "Using ReactJS in production and react hooks.",
+        "Reaction time and AI should not match.",
+        "Linked [[React]] and `React` and %% React %% should not match.",
+      ].join("\n")
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+    const mentions = getUnlinkedMentionsForSlug(index, "react");
+
+    expect(mentions).toHaveLength(1);
+    expect(mentions[0].sourceSlug).toBe("notes");
+    expect(mentions[0].matchedTerm.toLowerCase()).toBe("reactjs");
+    expect(mentions[0].excerpt).toContain("Using ReactJS in production");
+
+    expect(getUnlinkedMentionsForSlug(index, "ai")).toEqual([]);
+    expect(getUnlinkedMentionsForSlug(index, "toString")).toEqual([]);
+  });
+
+  it("builds hierarchical tagTree without double-counting unique notes on parent tags", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "one.md",
+      "---\ntags: [dev/nextjs, dev/react]\n---\nBody"
+    );
+    writeFixtureFile(tmpDir, "two.md", "---\ntags: [dev/nextjs, ops]\n---\nBody");
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(index.tagTree).toEqual([
+      {
+        name: "dev",
+        fullTag: "dev",
+        count: 2,
+        children: [
+          { name: "nextjs", fullTag: "dev/nextjs", count: 2, children: [] },
+          { name: "react", fullTag: "dev/react", count: 1, children: [] },
+        ],
+      },
+      {
+        name: "ops",
+        fullTag: "ops",
+        count: 1,
+        children: [],
+      },
+    ]);
   });
 });

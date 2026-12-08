@@ -36,6 +36,9 @@ function makeIndex(
     notesBySlug,
     tree: [],
     backlinksBySlug: {},
+    outgoingLinksBySlug: {},
+    unlinkedMentionsBySlug: {},
+    tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName,
   };

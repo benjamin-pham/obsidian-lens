@@ -7,7 +7,10 @@ import type {
   GraphLink,
   GraphNode,
   ObsidianNote,
+  OutgoingLinkItem,
+  TagTreeNode,
   TreeNode,
+  UnlinkedMentionItem,
   VaultIndex,
 } from "./types";
 
@@ -721,12 +724,17 @@ export async function buildVaultIndex(
 
   const tree = buildFileTree(indexedNotes);
   const backlinksBySlug: Record<string, BacklinkItem[]> = {};
+  const outgoingLinksBySlug: Record<string, OutgoingLinkItem[]> = {};
+  const unlinkedMentionsBySlug: Record<string, UnlinkedMentionItem[]> = {};
   const graphLinks: GraphLink[] = [];
 
   const preliminaryIndex: VaultIndex = {
     notesBySlug,
     tree,
     backlinksBySlug,
+    outgoingLinksBySlug,
+    unlinkedMentionsBySlug,
+    tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName,
   };
@@ -742,16 +750,43 @@ export async function buildVaultIndex(
 
   for (const sourceNote of sortedNotes) {
     const outgoingTargets = new Set<string>();
+    const unresolvedTargets = new Set<string>();
+    const outgoingList: OutgoingLinkItem[] = [];
     const extractedLinks = extractWikiLinksFromMarkdown(sourceNote.rawContent);
 
     for (const { target, lineText } of extractedLinks) {
+      const targetBeforeHash = target.split("#")[0].trim();
+      if (!targetBeforeHash) {
+        continue;
+      }
+
       const { note: targetNote } = resolveWikiLink(target, preliminaryIndex);
-      if (!targetNote || targetNote.slug === sourceNote.slug) {
+      if (!targetNote) {
+        const key = targetBeforeHash.toLowerCase();
+        if (!unresolvedTargets.has(key)) {
+          unresolvedTargets.add(key);
+          outgoingList.push({
+            rawTarget: targetBeforeHash,
+            targetTitle: targetBeforeHash,
+            resolved: false,
+          });
+        }
+        continue;
+      }
+
+      if (targetNote.slug === sourceNote.slug) {
         continue;
       }
 
       if (!outgoingTargets.has(targetNote.slug)) {
         outgoingTargets.add(targetNote.slug);
+        outgoingList.push({
+          rawTarget: targetBeforeHash,
+          targetTitle: targetNote.title,
+          targetSlug: targetNote.slug,
+          resolved: true,
+        });
+
         graphLinks.push({
           source: sourceNote.slug,
           target: targetNote.slug,
@@ -776,15 +811,87 @@ export async function buildVaultIndex(
         });
       }
     }
+
+    if (outgoingList.length > 0) {
+      outgoingLinksBySlug[sourceNote.slug] = outgoingList;
+    }
   }
 
-  const graphNodes: GraphNode[] = sortedNotes.map((note) => ({
-    id: note.slug,
-    name: note.title,
-    title: note.title,
-    slug: note.slug,
-    val: (degreeMap.get(note.slug) ?? 0) + 1,
-  }));
+  // Compute unlinked mentions
+  const cleanLinesBySlug = new Map<string, string[]>();
+  for (const sourceNote of sortedNotes) {
+    cleanLinesBySlug.set(
+      sourceNote.slug,
+      extractUnlinkedSearchLines(sourceNote.rawContent)
+    );
+  }
+
+  for (const targetNote of sortedNotes) {
+    const candidateTerms = Array.from(
+      new Set(
+        [targetNote.title, ...targetNote.aliases]
+          .map((t) => t.trim())
+          .filter((t) => t.length >= 3)
+      )
+    ).sort((a, b) => b.length - a.length);
+
+    if (candidateTerms.length === 0) {
+      continue;
+    }
+
+    const termPatterns = candidateTerms.map((term) => ({
+      term,
+      regex: new RegExp(
+        `(^|[^\\p{L}\\p{N}_])(${escapeRegExp(term)})(?=$|[^\\p{L}\\p{N}_])`,
+        "iu"
+      ),
+    }));
+
+    const mentions: UnlinkedMentionItem[] = [];
+    for (const sourceNote of sortedNotes) {
+      if (sourceNote.slug === targetNote.slug) {
+        continue;
+      }
+
+      const lines = cleanLinesBySlug.get(sourceNote.slug) ?? [];
+      let countForPair = 0;
+      for (const line of lines) {
+        if (countForPair >= 3) break;
+        for (const { regex } of termPatterns) {
+          const match = regex.exec(line);
+          if (match) {
+            mentions.push({
+              sourceSlug: sourceNote.slug,
+              sourceTitle: sourceNote.title,
+              matchedTerm: match[2],
+              excerpt: line.trim(),
+            });
+            countForPair++;
+            break;
+          }
+        }
+      }
+    }
+
+    if (mentions.length > 0) {
+      unlinkedMentionsBySlug[targetNote.slug] = mentions;
+    }
+  }
+
+  const tagTree = buildTagTree(sortedNotes);
+
+  const graphNodes: GraphNode[] = sortedNotes.map((note) => {
+    const dir = path.posix.dirname(note.slug);
+    return {
+      id: note.slug,
+      name: note.title,
+      title: note.title,
+      slug: note.slug,
+      tags: note.tags,
+      folder: dir === "." ? "" : dir,
+      val: (degreeMap.get(note.slug) ?? 0) + 1,
+    };
+  });
 
   const graph: GraphData = {
     nodes: graphNodes,
@@ -795,9 +902,109 @@ export async function buildVaultIndex(
     notesBySlug,
     tree,
     backlinksBySlug,
+    outgoingLinksBySlug,
+    unlinkedMentionsBySlug,
+    tagTree,
     graph,
     assetsByName,
   };
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractUnlinkedSearchLines(rawContent: string): string[] {
+  const withoutComments = stripObsidianComments(rawContent);
+  const lines = withoutComments.split(/\r?\n/);
+  const cleaned: string[] = [];
+  let activeFenceChar: "`" | "~" | null = null;
+  let activeFenceLen = 0;
+
+  for (const line of lines) {
+    const trimmedStart = line.replace(/^ {0,3}/, "");
+    if (activeFenceChar !== null) {
+      const fenceMatch = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === activeFenceChar &&
+        fenceMatch[1].length >= activeFenceLen
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+
+    const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
+      activeFenceChar = openFence[1][0] as "`" | "~";
+      activeFenceLen = openFence[1].length;
+      continue;
+    }
+
+    const sanitized = maskInlineCode(line)
+      .replace(/!\[\[[^\]]+\]\]/g, " ")
+      .replace(/\[\[[^\]]+\]\]/g, " ")
+      .replace(/https?:\/\/[^\s)]+/gi, " ")
+      .replace(/\[[^\]]*\]\([^)]*\)/g, " ")
+      .trim();
+
+    if (sanitized.length > 0) {
+      cleaned.push(sanitized);
+    }
+  }
+
+  return cleaned;
+}
+
+interface MutableTagNode {
+  name: string;
+  fullTag: string;
+  noteSlugs: Set<string>;
+  children: Map<string, MutableTagNode>;
+}
+
+function finalizeTagNodes(map: Map<string, MutableTagNode>): TagTreeNode[] {
+  return Array.from(map.values())
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }))
+    .map((node) => ({
+      name: node.name,
+      fullTag: node.fullTag,
+      count: node.noteSlugs.size,
+      children: finalizeTagNodes(node.children),
+    }));
+}
+
+function buildTagTree(notes: ObsidianNote[]): TagTreeNode[] {
+  const root = new Map<string, MutableTagNode>();
+
+  for (const note of notes) {
+    for (const rawTag of note.tags) {
+      const segments = rawTag.split("/").filter(Boolean);
+      if (segments.length === 0) continue;
+
+      let currentLevel = root;
+      let currentPath = "";
+      for (const seg of segments) {
+        currentPath = currentPath ? `${currentPath}/${seg}` : seg;
+        let node = currentLevel.get(seg);
+        if (!node) {
+          node = {
+            name: seg,
+            fullTag: currentPath,
+            noteSlugs: new Set<string>(),
+            children: new Map<string, MutableTagNode>(),
+          };
+          currentLevel.set(seg, node);
+        }
+        node.noteSlugs.add(note.slug);
+        currentLevel = node.children;
+      }
+    }
+  }
+
+  return finalizeTagNodes(root);
 }
 
 /**
@@ -823,5 +1030,31 @@ export function getBacklinksForSlug(
 ): BacklinkItem[] {
   return Object.hasOwn(index.backlinksBySlug, slug)
     ? index.backlinksBySlug[slug]
+    : [];
+}
+
+/**
+ * Safely looks up outgoing links for a note slug without hitting Object.prototype
+ * properties.
+ */
+export function getOutgoingLinksForSlug(
+  index: VaultIndex,
+  slug: string
+): OutgoingLinkItem[] {
+  return Object.hasOwn(index.outgoingLinksBySlug, slug)
+    ? index.outgoingLinksBySlug[slug]
+    : [];
+}
+
+/**
+ * Safely looks up unlinked mentions for a note slug without hitting
+ * Object.prototype properties.
+ */
+export function getUnlinkedMentionsForSlug(
+  index: VaultIndex,
+  slug: string
+): UnlinkedMentionItem[] {
+  return Object.hasOwn(index.unlinkedMentionsBySlug, slug)
+    ? index.unlinkedMentionsBySlug[slug]
     : [];
 }
