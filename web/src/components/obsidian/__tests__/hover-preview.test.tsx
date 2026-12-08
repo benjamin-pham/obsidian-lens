@@ -1,0 +1,85 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { fireEvent, render, screen, act } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NoteReader } from "../note-reader";
+import type { NoteSummary, ObsidianNote } from "@/lib/obsidian/types";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
+vi.mock("@/lib/obsidian/note-preview-cache", () => ({
+  fetchNotePreview: vi.fn(async (slug: string) => ({
+    slug,
+    title: `Preview ${slug}`,
+    tags: [],
+    html: `<p>Preview body for ${slug}</p>`,
+    headings: [],
+    backlinks: [],
+  })),
+}));
+
+function makeTestNote(slug: string, title: string): ObsidianNote {
+  return {
+    slug,
+    filePath: `${slug}.md`,
+    title,
+    tags: [],
+    aliases: [],
+    rawContent: "",
+    excerpt: "",
+    frontmatter: {},
+    wordCount: 5,
+    charCount: 25,
+  };
+}
+
+describe("NoteReader HoverPreview navigation rebinding", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("rebinds HoverPreview listeners after navigating to a new note", async () => {
+    const notes: NoteSummary[] = [
+      { slug: "one", title: "One", tags: [], aliases: [], excerpt: "" },
+      { slug: "two", title: "Two", tags: [], aliases: [], excerpt: "" },
+      { slug: "three", title: "Three", tags: [], aliases: [], excerpt: "" },
+    ];
+
+    const { rerender } = render(
+      <NoteReader
+        note={makeTestNote("one", "One")}
+        notes={notes}
+        html='<p><a href="/notes/two">Two</a></p>'
+        backlinks={[]}
+      />
+    );
+
+    rerender(
+      <NoteReader
+        note={makeTestNote("two", "Two")}
+        notes={notes}
+        html='<p><a href="/notes/three">Three</a></p>'
+        backlinks={[]}
+      />
+    );
+
+    const newLink = screen.getByRole("link", { name: "Three" });
+    fireEvent.pointerOver(newLink, { pointerType: "mouse" });
+
+    await act(async () => {
+      vi.advanceTimersByTime(350);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Preview body for three")).toBeTruthy();
+  });
+});

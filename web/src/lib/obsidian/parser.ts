@@ -421,9 +421,10 @@ async function resolveEmbedReplacement(
 
   if (heading) {
     const isBlockRef = heading.startsWith("^");
+    const cleanTargetContent = stripObsidianComments(targetNote.rawContent);
     const sliced = isBlockRef
-      ? extractBlockById(targetNote.rawContent, heading)
-      : extractHeadingSection(targetNote.rawContent, heading);
+      ? extractBlockById(cleanTargetContent, heading)
+      : extractHeadingSection(cleanTargetContent, heading);
 
     if (sliced === null) {
       const notFoundText = `Section not found: ${escapeHtml(targetNote.title)}#${escapeHtml(heading)}`;
@@ -797,8 +798,8 @@ function rehypeCollapsibleCallouts() {
         for (const child of node.children) {
           if (child.type === "raw" && typeof child.value === "string") {
             const updated = child.value.replace(
-              /<div class="callout-title">([\s\S]*?<div class="callout-title-text">[\s\S]*?<\/div>\s*)<\/div>/,
-              '<summary class="callout-title">$1</summary>'
+              /<div class="callout-title">([\s\S]*?)<\/div>(\s*<div class="callout-content">)/,
+              '<summary class="callout-title">$1</summary>$2'
             );
             if (updated !== child.value) {
               child.value = updated;
@@ -933,10 +934,16 @@ function rehypeExtractHeadings(headings: HeadingItem[]) {
 
       const level = Number(node.tagName[1]);
       const text = extractTextFromHast(node).trim();
+      const existingId =
+        typeof node.properties?.id === "string" && node.properties.id.length > 0
+          ? node.properties.id
+          : null;
       const baseSlug = slugifyHeading(text) || "heading";
       const seenCount = seenIds.get(baseSlug) ?? 0;
-      const id = seenCount === 0 ? baseSlug : `${baseSlug}-${seenCount}`;
+      const generatedId = seenCount === 0 ? baseSlug : `${baseSlug}-${seenCount}`;
       seenIds.set(baseSlug, seenCount + 1);
+
+      const id = existingId ?? generatedId;
 
       node.properties = {
         ...(node.properties ?? {}),
@@ -948,6 +955,12 @@ function rehypeExtractHeadings(headings: HeadingItem[]) {
   };
 }
 
+function hasSkippedClass(node: GenericAstNode): boolean {
+  const classes = node.properties?.className;
+  if (!Array.isArray(classes)) return false;
+  return classes.some((cls) => typeof cls === "string" && cls.startsWith("katex"));
+}
+
 function transformHastTextNodes(
   node: GenericAstNode,
   skipTags: Set<string>,
@@ -955,8 +968,8 @@ function transformHastTextNodes(
 ): void {
   if (
     node.type === "element" &&
-    typeof node.tagName === "string" &&
-    skipTags.has(node.tagName)
+    ((typeof node.tagName === "string" && skipTags.has(node.tagName)) ||
+      hasSkippedClass(node))
   ) {
     return;
   }

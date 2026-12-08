@@ -314,4 +314,20 @@ describe("vault indexer & wikilink engine", () => {
     expect(note?.wordCount).toBeGreaterThan(0);
     expect(note?.charCount).toBeGreaterThan(note!.wordCount);
   });
+
+  it("ignores [[#Heading]] wikilinks in extractInlineTags while extracting formatted **#tag** and ==#tag==", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "tag-edge.md",
+      [
+        "See [[#Overview]] and ![[#Section]] and [[other - #Heading]].",
+        "Formatted **#urgent** and ==#highlight-tag==.",
+      ].join("\n")
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+    const note = getNoteBySlug(index, "tag-edge");
+
+    expect(note?.tags).toEqual(["urgent", "highlight-tag"]);
+  });
 });

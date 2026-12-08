@@ -502,4 +502,46 @@ describe("parseNoteMarkdown", () => {
     expect(missingEmbed.html).toContain("obsidian-embed-missing");
     expect(missingEmbed.html).toContain("Section not found");
   });
+
+  it("preserves ^block-id on headings, supports title-less collapsible callouts, strips comments before section slicing, and skips KaTeX math", async () => {
+    const target = makeNote(
+      "target",
+      [
+        "%%",
+        "## Parent",
+        "Commented out",
+        "%%",
+        "## Parent ^arch-1",
+        "Real parent body.",
+      ].join("\n"),
+      { title: "Target" }
+    );
+    const index = makeIndex([target]);
+
+    const targetParsed = await parseNoteMarkdown(target.rawContent, "target", index);
+    expect(targetParsed.html).toContain('<h2 id="block-arch-1">Parent</h2>');
+    expect(targetParsed.headings).toEqual([
+      { id: "block-arch-1", text: "Parent", level: 2 },
+    ]);
+
+    const slicedEmbed = await parseNoteMarkdown("![[target#Parent]]", "host", index);
+    expect(slicedEmbed.html).toContain("Real parent body.");
+    expect(slicedEmbed.html).not.toContain("Commented out");
+
+    const titlelessCallout = await parseNoteMarkdown(
+      "> [!tip]+\n> Titleless body",
+      "callout-notitle",
+      index
+    );
+    expect(titlelessCallout.html).toMatch(/<details[^>]*data-callout="tip"[^>]*open/);
+    expect(titlelessCallout.html).toContain('<summary class="callout-title"');
+
+    const mathResult = await parseNoteMarkdown(
+      "$\\text{item #a ==b==}$",
+      "math-tags",
+      index
+    );
+    expect(mathResult.html).not.toContain("obsidian-inline-tag");
+    expect(mathResult.html).not.toContain("obsidian-highlight");
+  });
 });

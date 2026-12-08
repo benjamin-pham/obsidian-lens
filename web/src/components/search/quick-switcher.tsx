@@ -47,7 +47,11 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setCommandOpen(!useWorkspaceStore.getState().commandOpen);
+        const nextOpen = !useWorkspaceStore.getState().commandOpen;
+        if (!nextOpen) {
+          setDraft(null);
+        }
+        setCommandOpen(nextOpen);
       }
     };
 
@@ -55,7 +59,15 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [setCommandOpen]);
 
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      setDraft(null);
+    }
+    setCommandOpen(open);
+  };
+
   const handleSelect = (slug: string) => {
+    setDraft(null);
     setCommandOpen(false);
     router.push(encodeNoteHref(slug));
   };
@@ -63,7 +75,7 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
   return (
     <CommandDialog
       open={commandOpen}
-      onOpenChange={setCommandOpen}
+      onOpenChange={handleOpenChange}
       title="Quick Switcher"
       description="Search notes by title, alias, or tag"
     >

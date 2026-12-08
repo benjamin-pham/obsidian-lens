@@ -220,7 +220,10 @@ export function NoteReader({ note, notes, html, backlinks }: NoteReaderProps) {
         )
       )}
 
-      <HoverPreview containerRef={proseRef} />
+      <HoverPreview
+        key={`hover-${note.slug}:${html.length}`}
+        containerRef={proseRef}
+      />
 
       <ImageLightbox
         src={lightboxImage?.src ?? null}

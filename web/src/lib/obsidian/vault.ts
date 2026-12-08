@@ -253,10 +253,12 @@ export function extractInlineTags(rawContent: string): string[] {
     }
 
     const masked = maskInlineCode(line)
+      .replace(/!\[\[[^\]]+\]\]/g, " ")
+      .replace(/\[\[[^\]]+\]\]/g, " ")
       .replace(/https?:\/\/[^\s)]+/gi, " ")
       .replace(/\[[^\]]*\]\([^)]*\)/g, " ");
 
-    const tagPattern = /(^|[\s([{-])#([\p{L}\p{N}_/-]+)/gu;
+    const tagPattern = /(^|[\s([{\-*_=~])#([\p{L}\p{N}_/-]+)/gu;
     let match: RegExpExecArray | null;
     while ((match = tagPattern.exec(masked)) !== null) {
       const rawTag = normalizeUnicode(match[2].replace(/\/+$/, ""));
