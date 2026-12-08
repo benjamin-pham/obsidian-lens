@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowUpLeft } from "lucide-react";
 import type { BacklinkItem } from "@/lib/obsidian/types";
+import { encodeNoteHref } from "@/lib/obsidian/url";
 
 export interface BacklinksListProps {
   backlinks: BacklinkItem[];
@@ -26,7 +27,7 @@ export function BacklinksList({ backlinks, onNavigate }: BacklinksListProps) {
       {backlinks.map((item) => (
         <li key={item.sourceSlug}>
           <Link
-            href={`/notes/${item.sourceSlug}`}
+            href={encodeNoteHref(item.sourceSlug)}
             onClick={onNavigate}
             className="block rounded-lg border border-border bg-card p-3 transition-colors hover:bg-accent/50"
           >

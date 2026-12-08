@@ -36,6 +36,7 @@ export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
 
     const codeNodes = root.querySelectorAll("pre > code.language-mermaid");
     const hosts: MermaidHost[] = [];
+    const replacements: Array<{ preEl: HTMLElement; hostEl: HTMLDivElement }> = [];
 
     codeNodes.forEach((codeEl, idx) => {
       const preEl = codeEl.parentElement;
@@ -44,6 +45,7 @@ export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
       const hostEl = document.createElement("div");
       hostEl.setAttribute("data-mermaid-host", String(idx));
       preEl.parentElement.replaceChild(hostEl, preEl);
+      replacements.push({ preEl, hostEl });
 
       hosts.push({
         id: `${note.slug}-mermaid-${idx}`,
@@ -56,6 +58,9 @@ export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
 
     return () => {
       setMermaidHosts([]);
+      for (const { preEl, hostEl } of replacements) {
+        hostEl.parentElement?.replaceChild(preEl, hostEl);
+      }
     };
   }, [html, note.slug]);
 
@@ -82,7 +87,7 @@ export function NoteReader({ note, html, backlinks }: NoteReaderProps) {
       </header>
 
       <div
-        key={note.slug}
+        key={`${note.slug}:${html.length}`}
         ref={proseRef}
         className="obsidian-prose"
         dangerouslySetInnerHTML={{ __html: html }}

@@ -572,3 +572,29 @@ export async function buildVaultIndex(
     assetsByName,
   };
 }
+
+/**
+ * Safely looks up a note by slug without hitting Object.prototype properties
+ * (e.g. `toString`, `constructor`).
+ */
+export function getNoteBySlug(
+  index: VaultIndex,
+  slug: string
+): ObsidianNote | null {
+  return Object.hasOwn(index.notesBySlug, slug)
+    ? index.notesBySlug[slug]
+    : null;
+}
+
+/**
+ * Safely looks up backlinks for a note slug without hitting Object.prototype
+ * properties.
+ */
+export function getBacklinksForSlug(
+  index: VaultIndex,
+  slug: string
+): BacklinkItem[] {
+  return Object.hasOwn(index.backlinksBySlug, slug)
+    ? index.backlinksBySlug[slug]
+    : [];
+}

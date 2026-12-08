@@ -2,7 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildVaultIndex, resolveWikiLink } from "../vault";
+import {
+  buildVaultIndex,
+  getBacklinksForSlug,
+  getNoteBySlug,
+  resolveWikiLink,
+} from "../vault";
 
 function writeFixtureFile(root: string, relPath: string, content: string) {
   const fullPath = path.join(root, relPath);
@@ -260,5 +265,16 @@ describe("vault indexer & wikilink engine", () => {
         slug.startsWith(".obsidian")
       )
     ).toBe(false);
+  });
+
+  it("safely returns null/empty for Object.prototype property slugs like toString and constructor", async () => {
+    writeFixtureFile(tmpDir, "alpha.md", "# Alpha");
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(getNoteBySlug(index, "toString")).toBeNull();
+    expect(getNoteBySlug(index, "constructor")).toBeNull();
+    expect(getBacklinksForSlug(index, "toString")).toEqual([]);
+    expect(getBacklinksForSlug(index, "constructor")).toEqual([]);
+    expect(getNoteBySlug(index, "alpha")?.slug).toBe("alpha");
   });
 });

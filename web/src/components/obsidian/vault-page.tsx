@@ -1,9 +1,16 @@
+import { cache } from "react";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import { NoteReader } from "@/components/obsidian/note-reader";
 import { parseNoteMarkdown } from "@/lib/obsidian/parser";
 import type { NoteSummary, ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
-import { buildVaultIndex } from "@/lib/obsidian/vault";
+import {
+  buildVaultIndex,
+  getBacklinksForSlug,
+  getNoteBySlug,
+} from "@/lib/obsidian/vault";
 import { notFound } from "next/navigation";
+
+export const getCachedVaultIndex = cache(async () => buildVaultIndex());
 
 const EMPTY_VAULT_NOTE: ObsidianNote = {
   slug: "",
@@ -32,8 +39,9 @@ export function decodeSlugSegments(segments?: string[]): string {
 }
 
 export function resolveHomeNote(index: VaultIndex): ObsidianNote | null {
-  if (index.notesBySlug["index"]) {
-    return index.notesBySlug["index"];
+  const indexNote = getNoteBySlug(index, "index");
+  if (indexNote) {
+    return indexNote;
   }
   const allNotes = Object.values(index.notesBySlug);
   return allNotes[0] ?? null;
@@ -60,13 +68,13 @@ export interface VaultNotePageProps {
  * and renders it inside `WorkspaceShell`.
  */
 export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
-  const index = await buildVaultIndex();
+  const index = await getCachedVaultIndex();
   const notes = toNoteSummaries(index);
 
   const isHomeRequest = noteSlug === undefined || noteSlug === "";
   const note = isHomeRequest
     ? resolveHomeNote(index)
-    : (index.notesBySlug[noteSlug] ?? null);
+    : getNoteBySlug(index, noteSlug);
 
   if (!note) {
     if (noteSlug !== undefined && noteSlug !== "") {
@@ -104,7 +112,7 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
     note.slug,
     index,
   );
-  const backlinks = index.backlinksBySlug[note.slug] ?? [];
+  const backlinks = getBacklinksForSlug(index, note.slug);
 
   return (
     <WorkspaceShell

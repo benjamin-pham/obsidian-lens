@@ -11,6 +11,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { TreeNode } from "@/lib/obsidian/types";
+import { encodeNoteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 import { cn } from "cn";
@@ -70,7 +71,7 @@ function TreeItem({
     const isActive = currentSlug === node.slug;
     return (
       <Link
-        href={`/notes/${node.slug}`}
+        href={encodeNoteHref(node.slug)}
         onClick={onNavigate}
         style={{ paddingLeft: `${depth * 12 + 8}px` }}
         className={cn(

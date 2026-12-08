@@ -13,6 +13,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import type { NoteSummary } from "@/lib/obsidian/types";
+import { encodeNoteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface QuickSwitcherProps {
@@ -41,7 +42,7 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
 
   const handleSelect = (slug: string) => {
     setCommandOpen(false);
-    router.push(`/notes/${slug}`);
+    router.push(encodeNoteHref(slug));
   };
 
   return (
@@ -60,9 +61,12 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
               const searchValue = [
                 note.title,
                 note.slug,
+                note.excerpt,
                 ...note.aliases,
                 ...note.tags,
-              ].join(" ");
+              ]
+                .filter(Boolean)
+                .join(" ");
 
               return (
                 <CommandItem

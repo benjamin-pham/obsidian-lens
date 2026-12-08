@@ -3,9 +3,10 @@ import { Suspense } from "react";
 import {
   VaultNotePage,
   decodeSlugSegments,
+  getCachedVaultIndex,
   resolveHomeNote,
 } from "@/components/obsidian/vault-page";
-import { buildVaultIndex } from "@/lib/obsidian/vault";
+import { buildVaultIndex, getNoteBySlug } from "@/lib/obsidian/vault";
 
 interface NotePageProps {
   params: Promise<{ slug?: string[] }>;
@@ -28,11 +29,11 @@ export async function generateMetadata({
 }: NotePageProps): Promise<Metadata> {
   const { slug } = await params;
   const decodedSlug = decodeSlugSegments(slug);
-  const index = await buildVaultIndex();
+  const index = await getCachedVaultIndex();
   const note =
     decodedSlug === ""
       ? resolveHomeNote(index)
-      : (index.notesBySlug[decodedSlug] ?? null);
+      : getNoteBySlug(index, decodedSlug);
 
   return {
     title: note ? `${note.title} — Brainspace` : "Note Not Found — Brainspace",

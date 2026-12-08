@@ -542,22 +542,41 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
         return;
       }
 
-      const targetWithoutHeading = rawTarget.split("#")[0].trim();
-      const fallbackSlug = targetWithoutHeading
-        .replace(/\\/g, "/")
-        .replace(/^\.?\//, "")
-        .replace(/\.md$/i, "");
-      const hash = heading ? `#${slugifyHeading(heading)}` : "";
-      const href = `/notes/${encodePathSegments(fallbackSlug)}${hash}`;
-
       data.alias = display;
       data.exists = false;
       data.hName = "a";
       data.hProperties = {
-        href,
         "data-unresolved": "true",
+        "aria-disabled": "true",
       };
       data.hChildren = [{ type: "text", value: display }];
+    });
+  };
+}
+
+function rehypeRewriteRelativeImages(currentSlug: string, index: VaultIndex) {
+  return (tree: GenericAstNode) => {
+    walkAst(tree, (node) => {
+      if (
+        node.type !== "element" ||
+        node.tagName !== "img" ||
+        !node.properties
+      ) {
+        return;
+      }
+      const rawSrc = node.properties.src;
+      if (typeof rawSrc !== "string") {
+        return;
+      }
+      const trimmed = rawSrc.trim();
+      if (
+        trimmed.length === 0 ||
+        /^(https?:\/\/|data:|\/api\/assets\/|#)/i.test(trimmed)
+      ) {
+        return;
+      }
+      const resolvedAsset = resolveAssetPath(trimmed, currentSlug, index);
+      node.properties.src = `/api/assets/${encodePathSegments(resolvedAsset)}`;
     });
   };
 }
@@ -678,6 +697,7 @@ export async function parseNoteMarkdown(
     .use(() => remarkEnhanceWikiLinks(index))
     .use(remarkObsidianCallout)
     .use(remarkRehype, { allowDangerousHtml: true })
+    .use(() => rehypeRewriteRelativeImages(currentSlug, index))
     .use(rehypeKatex)
     .use(rehypePreserveMermaidBeforePrettyCode)
     .use(rehypePrettyCode, {

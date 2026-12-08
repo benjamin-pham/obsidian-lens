@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import {
   VaultNotePage,
+  getCachedVaultIndex,
   resolveHomeNote,
 } from "@/components/obsidian/vault-page";
-import { buildVaultIndex } from "@/lib/obsidian/vault";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const index = await buildVaultIndex();
+  const index = await getCachedVaultIndex();
   const note = resolveHomeNote(index);
 
   return {

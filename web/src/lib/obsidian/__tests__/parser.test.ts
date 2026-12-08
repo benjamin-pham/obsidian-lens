@@ -62,7 +62,7 @@ describe("parseNoteMarkdown", () => {
     );
   });
 
-  it("renders unresolved wikilinks with data-unresolved=\"true\" without crashing", async () => {
+  it("renders unresolved wikilinks with data-unresolved=\"true\", aria-disabled=\"true\", and no href", async () => {
     const index = makeIndex([makeNote("existing-note", "# Existing")]);
 
     const result = await parseNoteMarkdown(
@@ -77,6 +77,8 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).toMatch(
       /<a[^>]*data-unresolved="true"[^>]*>Custom Label<\/a>/
     );
+    expect(result.html).toContain('aria-disabled="true"');
+    expect(result.html).not.toContain("href=");
   });
 
   it("renders Obsidian callout syntax with data-callout attribute", async () => {
@@ -194,6 +196,28 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).toContain("<code>![[photo.png]]</code>");
     expect(result.html).not.toContain("obsidian-embed");
     expect(result.html.replace(/<[^>]+>/g, "")).toContain("![[child-note]]");
+  });
+
+  it("rewrites standard Markdown relative images to /api/assets/* and leaves external/data/asset URLs untouched", async () => {
+    const index = makeIndex([], {
+      "assets/diagram.png": "assets/diagram.png",
+    });
+
+    const result = await parseNoteMarkdown(
+      [
+        "![diagram](./assets/diagram.png)",
+        "",
+        "![external](https://example.com/pic.png)",
+        "",
+        "![inline](data:image/png;base64,AAAA)",
+      ].join("\n"),
+      "home",
+      index
+    );
+
+    expect(result.html).toContain('src="/api/assets/assets/diagram.png"');
+    expect(result.html).toContain('src="https://example.com/pic.png"');
+    expect(result.html).toContain('src="data:image/png;base64,AAAA"');
   });
 
   it("extracts headings with id, text, and level for Outline TOC and deduplicates IDs", async () => {

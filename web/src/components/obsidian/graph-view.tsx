@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import type { GraphData, GraphNode } from "@/lib/obsidian/types";
+import { encodeNoteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
 
 const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), {
@@ -121,7 +122,7 @@ export function GraphView({ graph, currentSlug, onNodeClick }: GraphViewProps) {
           const typedNode = node as GraphNode;
           if (typedNode.slug) {
             onNodeClick?.();
-            router.push(`/notes/${typedNode.slug}`);
+            router.push(encodeNoteHref(typedNode.slug));
           }
         }}
       />
