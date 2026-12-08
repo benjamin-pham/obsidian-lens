@@ -17,6 +17,9 @@ function makeNote(
     aliases: overrides.aliases ?? [],
     rawContent,
     excerpt: overrides.excerpt ?? rawContent.slice(0, 80),
+    frontmatter: overrides.frontmatter ?? {},
+    wordCount: overrides.wordCount ?? 0,
+    charCount: overrides.charCount ?? 0,
     ...overrides,
   };
 }

@@ -275,3 +275,86 @@
   border-left-color: oklch(0.6 0.15 295);
   background-color: oklch(0.6 0.15 295 / 0.08);
 }
+
+/* Collapsible callouts */
+.obsidian-prose details[data-callout] > summary.callout-title {
+  @apply cursor-pointer list-none select-none;
+}
+
+.obsidian-prose details[data-callout] > summary.callout-title::-webkit-details-marker {
+  display: none;
+}
+
+.obsidian-prose details[data-callout] > summary.callout-title::after {
+  content: "▸";
+  @apply ml-auto text-xs text-muted-foreground transition-transform duration-150;
+}
+
+.obsidian-prose details[data-callout][open] > summary.callout-title::after {
+  transform: rotate(90deg);
+}
+
+/* ==Highlight== */
+.obsidian-prose .obsidian-highlight {
+  @apply rounded-sm bg-yellow-300/45 px-0.5 text-foreground dark:bg-yellow-500/30;
+}
+
+/* Inline clickable #tags */
+.obsidian-prose .obsidian-inline-tag {
+  @apply inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground transition-colors hover:bg-accent hover:text-accent-foreground cursor-pointer;
+}
+
+/* Zoomable images */
+.obsidian-prose img[data-zoomable="true"] {
+  @apply cursor-zoom-in transition-opacity hover:opacity-95;
+}
+
+/* Media embeds (PDF, video, audio) */
+.obsidian-prose .obsidian-media-embed {
+  @apply my-4 overflow-hidden rounded-lg border border-border bg-muted/20;
+}
+
+.obsidian-prose .obsidian-pdf-embed iframe {
+  @apply h-[520px] w-full border-0 bg-background;
+}
+
+.obsidian-prose .obsidian-media-caption {
+  @apply border-t border-border px-3 py-1.5 text-xs text-muted-foreground;
+}
+
+.obsidian-prose .obsidian-media-embed video,
+.obsidian-prose .obsidian-media-embed audio {
+  @apply w-full;
+}
+
+/* Note / Section / Block embeds */
+.obsidian-prose .obsidian-embed {
+  @apply my-4 rounded-lg border border-border border-l-4 border-l-primary/50 bg-muted/20 px-4 py-3;
+}
+
+.obsidian-prose .obsidian-embed-header {
+  @apply mb-2 border-b border-border/60 pb-1.5 text-xs font-medium text-muted-foreground;
+}
+
+.obsidian-prose .obsidian-embed-header a {
+  @apply no-underline hover:underline;
+}
+
+.obsidian-prose .obsidian-embed-missing,
+.obsidian-prose .obsidian-embed-cycle,
+.obsidian-prose .obsidian-embed-depth-limit {
+  @apply text-xs italic text-muted-foreground;
+}
+
+/* Code block copy button */
+.obsidian-prose pre {
+  position: relative;
+}
+
+.obsidian-prose .obsidian-code-copy {
+  @apply absolute top-2 right-2 inline-flex items-center gap-1 rounded border border-border bg-background/90 px-2 py-1 text-[11px] font-sans text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus:opacity-100;
+}
+
+.obsidian-prose pre:hover .obsidian-code-copy {
+  @apply opacity-100;
+}
