@@ -7,6 +7,8 @@ import {
   buildVaultIndex,
   getBacklinksForSlug,
   getNoteBySlug,
+  getOutgoingLinksForSlug,
+  getUnlinkedMentionsForSlug,
 } from "@/lib/obsidian/vault";
 import { notFound } from "next/navigation";
 
@@ -91,6 +93,9 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
         currentNote={EMPTY_VAULT_NOTE}
         headings={[]}
         backlinks={[]}
+        unlinkedMentions={[]}
+        outgoingLinks={[]}
+        tagTree={index.tagTree}
         graph={index.graph}
       >
         <div className="mx-auto flex max-w-2xl flex-col items-center justify-center px-6 py-24 text-center">
@@ -116,6 +121,8 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
     index,
   );
   const backlinks = getBacklinksForSlug(index, note.slug);
+  const unlinkedMentions = getUnlinkedMentionsForSlug(index, note.slug);
+  const outgoingLinks = getOutgoingLinksForSlug(index, note.slug);
 
   return (
     <WorkspaceShell
@@ -124,6 +131,9 @@ export async function VaultNotePage({ noteSlug }: VaultNotePageProps) {
       currentNote={note}
       headings={headings}
       backlinks={backlinks}
+      unlinkedMentions={unlinkedMentions}
+      outgoingLinks={outgoingLinks}
+      tagTree={index.tagTree}
       graph={index.graph}
     >
       <NoteReader note={note} notes={notes} html={html} backlinks={backlinks} />

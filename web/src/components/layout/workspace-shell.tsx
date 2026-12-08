@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
-import { FileExplorer } from "@/components/layout/file-explorer";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { LeftSidebar } from "@/components/layout/left-sidebar";
 import { MobileHeader } from "@/components/layout/mobile-header";
 import { Ribbon } from "@/components/layout/ribbon";
 import { RightSidebar } from "@/components/layout/right-sidebar";
@@ -33,7 +33,10 @@ import type {
   HeadingItem,
   NoteSummary,
   ObsidianNote,
+  OutgoingLinkItem,
+  TagTreeNode,
   TreeNode,
+  UnlinkedMentionItem,
 } from "@/lib/obsidian/types";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
@@ -60,6 +63,9 @@ export interface WorkspaceShellProps {
   currentNote: ObsidianNote;
   headings: HeadingItem[];
   backlinks: BacklinkItem[];
+  unlinkedMentions: UnlinkedMentionItem[];
+  outgoingLinks: OutgoingLinkItem[];
+  tagTree: TagTreeNode[];
   graph: GraphData;
   children: React.ReactNode;
 }
@@ -76,6 +82,9 @@ export function WorkspaceShell({
   currentNote,
   headings,
   backlinks,
+  unlinkedMentions,
+  outgoingLinks,
+  tagTree,
   graph,
   children,
 }: WorkspaceShellProps) {
@@ -92,6 +101,25 @@ export function WorkspaceShell({
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const globalGraphOpen = useWorkspaceStore((s) => s.globalGraphOpen);
   const setGlobalGraphOpen = useWorkspaceStore((s) => s.setGlobalGraphOpen);
+  const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        event.key.toLowerCase() === "f"
+      ) {
+        event.preventDefault();
+        openSearchWithQuery(useWorkspaceStore.getState().searchQuery);
+        if (!window.matchMedia(DESKTOP_MEDIA_QUERY).matches) {
+          setLeftSheetOpen(true);
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [openSearchWithQuery]);
 
   const showDesktopPanels = mounted && isDesktop;
 
@@ -116,7 +144,11 @@ export function WorkspaceShell({
                   minSize="14%"
                   maxSize="35%"
                 >
-                  <FileExplorer tree={tree} currentSlug={currentNote.slug} />
+                  <LeftSidebar
+                    tree={tree}
+                    notes={notes}
+                    currentSlug={currentNote.slug}
+                  />
                 </ResizablePanel>
                 <ResizableHandle />
               </>
@@ -140,6 +172,9 @@ export function WorkspaceShell({
                   <RightSidebar
                     headings={headings}
                     backlinks={backlinks}
+                    unlinkedMentions={unlinkedMentions}
+                    outgoingLinks={outgoingLinks}
+                    tagTree={tagTree}
                     graph={graph}
                     currentSlug={currentNote.slug}
                   />
@@ -167,8 +202,9 @@ export function WorkspaceShell({
             <SheetTitle>File Explorer</SheetTitle>
             <SheetDescription>Browse vault notes and folders</SheetDescription>
           </SheetHeader>
-          <FileExplorer
+          <LeftSidebar
             tree={tree}
+            notes={notes}
             currentSlug={currentNote.slug}
             onNavigate={() => setLeftSheetOpen(false)}
           />
@@ -187,6 +223,9 @@ export function WorkspaceShell({
           <RightSidebar
             headings={headings}
             backlinks={backlinks}
+            unlinkedMentions={unlinkedMentions}
+            outgoingLinks={outgoingLinks}
+            tagTree={tagTree}
             graph={graph}
             currentSlug={currentNote.slug}
             onNavigate={() => setRightSheetOpen(false)}
@@ -206,6 +245,7 @@ export function WorkspaceShell({
           <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-background">
             <GraphView
               graph={graph}
+              mode="global"
               currentSlug={currentNote.slug}
               onNodeClick={() => setGlobalGraphOpen(false)}
             />
