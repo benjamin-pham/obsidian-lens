@@ -7,28 +7,41 @@ import {
   type StateStorage,
 } from "zustand/middleware";
 
-export type RightPanelTab = "outline" | "graph" | "backlinks";
+export type LeftPanelTab = "files" | "search" | "bookmarks";
+export type RightPanelTab =
+  | "outline"
+  | "graph"
+  | "backlinks"
+  | "outgoing"
+  | "tags";
 
 export interface WorkspaceState {
   leftSidebarOpen: boolean;
   rightSidebarOpen: boolean;
+  leftPanelTab: LeftPanelTab;
   rightPanelTab: RightPanelTab;
   expandedFolders: string[];
+  bookmarkedSlugs: string[];
   readableLineLength: boolean;
   propertiesCollapsed: boolean;
   commandOpen: boolean;
   commandInitialQuery: string;
+  searchQuery: string;
   globalGraphOpen: boolean;
   toggleLeftSidebar: () => void;
   setLeftSidebarOpen: (open: boolean) => void;
   toggleRightSidebar: () => void;
+  setLeftPanelTab: (tab: LeftPanelTab) => void;
   setRightPanelTab: (tab: RightPanelTab) => void;
   toggleFolder: (path: string) => void;
   expandFolder: (folderPath: string) => void;
+  toggleBookmark: (slug: string) => void;
   toggleReadableLineLength: () => void;
   togglePropertiesCollapsed: () => void;
   setCommandOpen: (open: boolean) => void;
   openQuickSwitcherWithQuery: (query: string) => void;
+  setSearchQuery: (query: string) => void;
+  openSearchWithQuery: (query: string) => void;
   setGlobalGraphOpen: (open: boolean) => void;
 }
 
@@ -46,18 +59,22 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     (set) => ({
       leftSidebarOpen: true,
       rightSidebarOpen: true,
+      leftPanelTab: "files",
       rightPanelTab: "outline",
       expandedFolders: [],
+      bookmarkedSlugs: [],
       readableLineLength: true,
       propertiesCollapsed: false,
       commandOpen: false,
       commandInitialQuery: "",
+      searchQuery: "",
       globalGraphOpen: false,
       toggleLeftSidebar: () =>
         set((state) => ({ leftSidebarOpen: !state.leftSidebarOpen })),
       setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
       toggleRightSidebar: () =>
         set((state) => ({ rightSidebarOpen: !state.rightSidebarOpen })),
+      setLeftPanelTab: (tab) => set({ leftPanelTab: tab }),
       setRightPanelTab: (tab) => set({ rightPanelTab: tab }),
       toggleFolder: (path) =>
         set((state) => ({
@@ -77,6 +94,12 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }
           return { expandedFolders: Array.from(next) };
         }),
+      toggleBookmark: (slug) =>
+        set((state) => ({
+          bookmarkedSlugs: state.bookmarkedSlugs.includes(slug)
+            ? state.bookmarkedSlugs.filter((s) => s !== slug)
+            : [...state.bookmarkedSlugs, slug],
+        })),
       toggleReadableLineLength: () =>
         set((state) => ({ readableLineLength: !state.readableLineLength })),
       togglePropertiesCollapsed: () =>
@@ -88,6 +111,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         })),
       openQuickSwitcherWithQuery: (query) =>
         set({ commandOpen: true, commandInitialQuery: query }),
+      setSearchQuery: (query) => set({ searchQuery: query }),
+      openSearchWithQuery: (query) =>
+        set({
+          leftSidebarOpen: true,
+          leftPanelTab: "search",
+          searchQuery: query,
+        }),
       setGlobalGraphOpen: (open) => set({ globalGraphOpen: open }),
     }),
     {
@@ -100,8 +130,10 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       partialize: (state) => ({
         leftSidebarOpen: state.leftSidebarOpen,
         rightSidebarOpen: state.rightSidebarOpen,
+        leftPanelTab: state.leftPanelTab,
         rightPanelTab: state.rightPanelTab,
         expandedFolders: state.expandedFolders,
+        bookmarkedSlugs: state.bookmarkedSlugs,
         readableLineLength: state.readableLineLength,
         propertiesCollapsed: state.propertiesCollapsed,
       }),

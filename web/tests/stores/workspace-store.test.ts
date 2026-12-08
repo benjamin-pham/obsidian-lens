@@ -12,13 +12,16 @@ describe("useWorkspaceStore", () => {
     useWorkspaceStore.setState({
       leftSidebarOpen: true,
       rightSidebarOpen: true,
+      leftPanelTab: "files",
       rightPanelTab: "outline",
       expandedFolders: [],
-      commandOpen: false,
-      commandInitialQuery: "",
-      globalGraphOpen: false,
+      bookmarkedSlugs: [],
       readableLineLength: true,
       propertiesCollapsed: false,
+      commandOpen: false,
+      commandInitialQuery: "",
+      searchQuery: "",
+      globalGraphOpen: false,
     });
   });
 
@@ -104,13 +107,16 @@ describe("useWorkspaceStore", () => {
     expect(partialized).toEqual({
       leftSidebarOpen: false,
       rightSidebarOpen: false,
+      leftPanelTab: "files",
       rightPanelTab: "backlinks",
       expandedFolders: ["Architecture"],
+      bookmarkedSlugs: [],
       readableLineLength: true,
       propertiesCollapsed: false,
     });
     expect(partialized).not.toHaveProperty("commandOpen");
     expect(partialized).not.toHaveProperty("commandInitialQuery");
+    expect(partialized).not.toHaveProperty("searchQuery");
     expect(partialized).not.toHaveProperty("globalGraphOpen");
 
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -122,13 +128,16 @@ describe("useWorkspaceStore", () => {
     expect(parsed.state).toEqual({
       leftSidebarOpen: false,
       rightSidebarOpen: false,
+      leftPanelTab: "files",
       rightPanelTab: "backlinks",
       expandedFolders: ["Architecture"],
+      bookmarkedSlugs: [],
       readableLineLength: true,
       propertiesCollapsed: false,
     });
     expect(parsed.state).not.toHaveProperty("commandOpen");
     expect(parsed.state).not.toHaveProperty("commandInitialQuery");
+    expect(parsed.state).not.toHaveProperty("searchQuery");
     expect(parsed.state).not.toHaveProperty("globalGraphOpen");
   });
 
@@ -202,5 +211,27 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().readableLineLength).toBe(false);
     expect(useWorkspaceStore.getState().propertiesCollapsed).toBe(true);
     expect(useWorkspaceStore.getState().leftSidebarOpen).toBe(false);
+  });
+
+  it("supports leftPanelTab, 5 rightPanelTab values, toggleBookmark, and openSearchWithQuery", () => {
+    useWorkspaceStore.getState().setLeftPanelTab("bookmarks");
+    expect(useWorkspaceStore.getState().leftPanelTab).toBe("bookmarks");
+
+    useWorkspaceStore.getState().setRightPanelTab("outgoing");
+    expect(useWorkspaceStore.getState().rightPanelTab).toBe("outgoing");
+    useWorkspaceStore.getState().setRightPanelTab("tags");
+    expect(useWorkspaceStore.getState().rightPanelTab).toBe("tags");
+
+    useWorkspaceStore.getState().toggleBookmark("alpha");
+    useWorkspaceStore.getState().toggleBookmark("beta");
+    expect(useWorkspaceStore.getState().bookmarkedSlugs).toEqual(["alpha", "beta"]);
+    useWorkspaceStore.getState().toggleBookmark("alpha");
+    expect(useWorkspaceStore.getState().bookmarkedSlugs).toEqual(["beta"]);
+
+    useWorkspaceStore.getState().setLeftSidebarOpen(false);
+    useWorkspaceStore.getState().openSearchWithQuery("tag:#dev");
+    expect(useWorkspaceStore.getState().leftSidebarOpen).toBe(true);
+    expect(useWorkspaceStore.getState().leftPanelTab).toBe("search");
+    expect(useWorkspaceStore.getState().searchQuery).toBe("tag:#dev");
   });
 });
