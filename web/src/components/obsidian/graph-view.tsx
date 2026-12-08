@@ -1,34 +1,44 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { RotateCcw, SlidersHorizontal } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
-  filterGraphData,
-  getLocalGraphWithDepth,
+  Maximize2,
+  RotateCcw,
+  SlidersHorizontal,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  GraphEngine,
+  type GraphClickModifiers,
+} from "@/components/obsidian/graph-engine";
+import { GraphNodePreview } from "@/components/obsidian/graph-node-preview";
+import { GraphSettingsPanel } from "@/components/obsidian/graph-settings-panel";
+import {
+  prepareGraphData,
+  type PreparedGraphNode,
 } from "@/lib/obsidian/graph-filter";
-import type { GraphData, GraphNode } from "@/lib/obsidian/types";
+import type { GraphMode } from "@/lib/obsidian/graph-settings";
+import type { GraphData } from "@/lib/obsidian/types";
 import { encodeNoteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
-import { cn } from "cn";
-
-const ForceGraph2D = dynamic(() => import("react-force-graph-2d"), {
-  ssr: false,
-});
+import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface GraphViewProps {
   graph: GraphData;
-  mode?: "global" | "local";
+  mode?: GraphMode;
   currentSlug?: string;
   onNodeClick?: () => void;
 }
 
+const PREVIEW_DELAY_MS = 250;
+
 /**
- * Interactive 2D force-directed graph of Obsidian vault notes with filter and depth controls.
+ * Interactive WebGL Obsidian-style Graph View (PixiJS + d3-force + d3-zoom)
+ * with Obsidian query filters, color groups, physics controls, and Ctrl+Hover preview.
  */
 export function GraphView({
   graph,
@@ -38,207 +48,345 @@ export function GraphView({
 }: GraphViewProps) {
   const router = useRouter();
   const { resolvedTheme } = useTheme();
-  const containerRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
-  const [dimensions, setDimensions] = useState({ width: 300, height: 300 });
+
+  const settings = useWorkspaceStore((s) =>
+    mode === "global" ? s.globalGraphSettings : s.localGraphSettings
+  );
+  const updateGraphSettings = useWorkspaceStore((s) => s.updateGraphSettings);
+  const resetGraphSettings = useWorkspaceStore((s) => s.resetGraphSettings);
+  const setGlobalGraphActive = useWorkspaceStore((s) => s.setGlobalGraphActive);
+  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
+  const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
+
+  const canvasHostRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<GraphEngine | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const [controlsOpen, setControlsOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showOrphans, setShowOrphans] = useState(true);
-  const [showLabels, setShowLabels] = useState(false);
-  const [depth, setDepth] = useState<1 | 2 | 3>(1);
+  const [animating, setAnimating] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
+  const [reloadNonce, setReloadNonce] = useState(0);
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-
-    const updateSize = () => {
-      const rect = el.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        setDimensions({
-          width: Math.floor(rect.width),
-          height: Math.floor(rect.height),
-        });
-      }
-    };
-
-    updateSize();
-    const observer = new ResizeObserver(updateSize);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-
-  // Apply local BFS depth + filter, then clone so force-graph mutations don't mutate caller props
-  const graphData = useMemo(() => {
-    const base =
-      mode === "local"
-        ? getLocalGraphWithDepth(graph, currentSlug, depth)
-        : graph;
-    const filtered = filterGraphData(
-      base,
-      { searchQuery, showOrphans },
-      mode === "local" ? currentSlug : undefined
-    );
-    return {
-      nodes: filtered.nodes.map((node) => ({ ...node })),
-      links: filtered.links.map((link) => ({ ...link })),
-    };
-  }, [graph, mode, currentSlug, depth, searchQuery, showOrphans]);
+  // Ctrl/Cmd + Hover preview state
+  const [ctrlPressed, setCtrlPressed] = useState(false);
+  const ctrlPressedRef = useRef(false);
+  const [hoveredTarget, setHoveredTarget] = useState<{
+    slug: string;
+    anchor: { x: number; y: number };
+  } | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{
+    slug: string;
+    anchor: { x: number; y: number };
+  } | null>(null);
+  const insidePopoverRef = useRef(false);
+  const previewTimerRef = useRef<number | null>(null);
 
   const isDark = mounted && resolvedTheme === "dark";
-  const nodeColor = isDark ? "#a1a1aa" : "#52525b";
-  const activeNodeColor = isDark ? "#818cf8" : "#4f46e5";
-  const linkColor = isDark
-    ? "rgba(161, 161, 170, 0.25)"
-    : "rgba(82, 82, 91, 0.25)";
-  const labelColor = isDark ? "#e4e4e7" : "#18181b";
+  const isDarkRef = useRef(isDark);
+  isDarkRef.current = isDark;
+
+  const preparedData = useMemo(
+    () => prepareGraphData(graph, settings, mode, currentSlug),
+    [graph, settings, mode, currentSlug]
+  );
+
+  const clearPreviewTimer = useCallback(() => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+  }, []);
+
+  const handleClickNode = useCallback(
+    (node: PreparedGraphNode, mods: GraphClickModifiers) => {
+      if (node.kind === "tag") {
+        openSearchWithQuery(node.title);
+        onNodeClick?.();
+        return;
+      }
+
+      if (!node.slug) return;
+
+      if (node.kind === "note" && (mods.ctrlOrMeta || mods.middleButton)) {
+        openSplitNote(node.slug);
+        return;
+      }
+
+      setGlobalGraphActive(false);
+      onNodeClick?.();
+      router.push(encodeNoteHref(node.slug));
+    },
+    [onNodeClick, openSearchWithQuery, openSplitNote, router, setGlobalGraphActive]
+  );
+
+  const handleHoverNode = useCallback(
+    (
+      node: PreparedGraphNode | null,
+      screenPos: { x: number; y: number } | null
+    ) => {
+      if (!node || node.kind !== "note" || !node.slug || !screenPos) {
+        setHoveredTarget(null);
+        clearPreviewTimer();
+        if (!insidePopoverRef.current) {
+          setPreviewTarget(null);
+        }
+        return;
+      }
+
+      const nextTarget = { slug: node.slug, anchor: screenPos };
+      setHoveredTarget(nextTarget);
+
+      if (ctrlPressedRef.current) {
+        clearPreviewTimer();
+        previewTimerRef.current = window.setTimeout(() => {
+          setPreviewTarget(nextTarget);
+        }, PREVIEW_DELAY_MS);
+      }
+    },
+    [clearPreviewTimer]
+  );
+
+  const handleClickNodeRef = useRef(handleClickNode);
+  handleClickNodeRef.current = handleClickNode;
+  const handleHoverNodeRef = useRef(handleHoverNode);
+  handleHoverNodeRef.current = handleHoverNode;
+
+  // Track Ctrl/Cmd key state for hover preview
+  useEffect(() => {
+    if (!mounted) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Control" || e.key === "Meta") {
+        ctrlPressedRef.current = true;
+        setCtrlPressed(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === "Control" || e.key === "Meta") {
+        ctrlPressedRef.current = false;
+        setCtrlPressed(false);
+        clearPreviewTimer();
+        if (!insidePopoverRef.current) {
+          setPreviewTarget(null);
+        }
+      }
+    };
+    const onBlur = () => {
+      ctrlPressedRef.current = false;
+      setCtrlPressed(false);
+      clearPreviewTimer();
+      setPreviewTarget(null);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [clearPreviewTimer, mounted]);
+
+  // Trigger preview if Ctrl/Cmd is pressed while already hovering a note node
+  useEffect(() => {
+    if (ctrlPressed && hoveredTarget) {
+      clearPreviewTimer();
+      previewTimerRef.current = window.setTimeout(() => {
+        setPreviewTarget(hoveredTarget);
+      }, PREVIEW_DELAY_MS);
+    }
+  }, [clearPreviewTimer, ctrlPressed, hoveredTarget]);
+
+  // Mount & lifecycle of WebGL GraphEngine
+  useEffect(() => {
+    if (!mounted) return;
+    const host = canvasHostRef.current;
+    if (!host) return;
+
+    const engine = new GraphEngine(
+      host,
+      settingsRef.current,
+      isDarkRef.current,
+      {
+        onClickNode: (node, mods) => handleClickNodeRef.current(node, mods),
+        onHoverNode: (node, pos) => handleHoverNodeRef.current(node, pos),
+        onAnimateStateChange: (next) => setAnimating(next),
+        onContextLost: () => setContextLost(true),
+      }
+    );
+    engineRef.current = engine;
+    void engine.init();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(() => {
+        const rect = host.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0) {
+          engine.resize(rect.width, rect.height);
+        }
+      });
+      observer.observe(host);
+    }
+
+    return () => {
+      clearPreviewTimer();
+      observer?.disconnect();
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, [clearPreviewTimer, mounted, reloadNonce]);
+
+  // Sync data & settings into engine without recreating WebGL context
+  useEffect(() => {
+    engineRef.current?.setData(preparedData, currentSlug);
+  }, [preparedData, currentSlug]);
+
+  useEffect(() => {
+    engineRef.current?.setDisplay(settings.display);
+  }, [settings.display]);
+
+  useEffect(() => {
+    engineRef.current?.setForces(settings.forces);
+  }, [settings.forces]);
+
+  useEffect(() => {
+    engineRef.current?.setTheme(isDark);
+  }, [isDark]);
 
   if (!mounted) {
     return (
-      <div
-        ref={containerRef}
-        className="flex h-full w-full items-center justify-center text-xs text-muted-foreground"
-      >
+      <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
         Loading graph...
       </div>
     );
   }
 
   return (
-    <div ref={containerRef} className="relative h-full w-full overflow-hidden">
+    <div className="relative h-full w-full overflow-hidden bg-background">
+      <div ref={canvasHostRef} className="h-full w-full" />
+
+      {/* Top-right floating controls */}
       <div className="absolute top-2 right-2 z-10 flex flex-col items-end gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          onClick={() => setControlsOpen((o) => !o)}
-          aria-label="Graph settings"
-          aria-expanded={controlsOpen}
-          className="bg-background/90 backdrop-blur"
-        >
-          <SlidersHorizontal className="size-3.5" />
-        </Button>
+        <div className="flex items-center gap-1 rounded-lg border border-border bg-background/90 p-0.5 shadow-sm backdrop-blur">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => engineRef.current?.zoomBy(1.25)}
+            aria-label="Zoom in"
+            title="Zoom in"
+          >
+            <ZoomIn className="size-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => engineRef.current?.zoomBy(0.8)}
+            aria-label="Zoom out"
+            title="Zoom out"
+          >
+            <ZoomOut className="size-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => engineRef.current?.zoomToFit(300)}
+            aria-label="Zoom to fit"
+            title="Zoom to fit"
+          >
+            <Maximize2 className="size-3.5" />
+          </Button>
+          <Button
+            type="button"
+            variant={controlsOpen ? "secondary" : "ghost"}
+            size="icon-sm"
+            onClick={() => setControlsOpen((o) => !o)}
+            aria-label="Graph settings"
+            aria-expanded={controlsOpen}
+            title="Graph settings"
+          >
+            <SlidersHorizontal className="size-3.5" />
+          </Button>
+        </div>
 
         {controlsOpen && (
-          <div className="w-56 rounded-lg border border-border bg-popover/95 p-3 text-xs text-popover-foreground shadow-md backdrop-blur">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="font-semibold">Graph Filters</span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery("");
-                  setShowOrphans(true);
-                  setShowLabels(false);
-                  setDepth(1);
-                }}
-                className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-              >
-                <RotateCcw className="size-3" />
-                <span>Reset</span>
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
-              <Input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter by text or #tag..."
-                aria-label="Filter graph nodes"
-                className="h-7 text-xs"
-              />
-
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={showOrphans}
-                  onChange={(e) => setShowOrphans(e.target.checked)}
-                  className="size-3.5 accent-primary"
-                />
-                <span>Show orphans</span>
-              </label>
-
-              <label className="flex cursor-pointer items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={showLabels}
-                  onChange={(e) => setShowLabels(e.target.checked)}
-                  className="size-3.5 accent-primary"
-                />
-                <span>Always show labels</span>
-              </label>
-
-              {mode === "local" && (
-                <div className="space-y-1">
-                  <span className="text-[11px] text-muted-foreground">
-                    Depth: {depth}
-                  </span>
-                  <div className="flex gap-1">
-                    {([1, 2, 3] as const).map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        onClick={() => setDepth(d)}
-                        className={cn(
-                          "flex-1 rounded border border-border py-0.5 text-xs transition-colors",
-                          depth === d
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-background hover:bg-accent"
-                        )}
-                      >
-                        {d}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
+          <GraphSettingsPanel
+            mode={mode}
+            settings={settings}
+            animating={animating}
+            onChange={(updater) => updateGraphSettings(mode, updater)}
+            onReset={() => resetGraphSettings(mode)}
+            onToggleAnimate={() => engineRef.current?.toggleAnimate()}
+            onClose={() => setControlsOpen(false)}
+          />
         )}
       </div>
 
-      {graphData.nodes.length === 0 ? (
-        <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground">
-          No graph nodes to display
+      {/* Empty filter state */}
+      {preparedData.nodes.length === 0 && !contextLost && (
+        <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/60 p-4 text-center">
+          <p className="text-xs text-muted-foreground">
+            No graph nodes match your filters
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => resetGraphSettings(mode)}
+            className="h-7 text-xs"
+          >
+            <RotateCcw className="mr-1 size-3" />
+            <span>Reset filters</span>
+          </Button>
         </div>
-      ) : (
-        <ForceGraph2D
-          width={dimensions.width}
-          height={dimensions.height}
-          graphData={graphData}
-          backgroundColor="rgba(0,0,0,0)"
-          nodeLabel={(node) => (node as GraphNode).title || (node as GraphNode).name}
-          nodeRelSize={5}
-          linkColor={() => linkColor}
-          linkWidth={1}
-          nodeCanvasObject={(node, ctx, globalScale) => {
-            const typedNode = node as GraphNode & { x?: number; y?: number };
-            const x = typedNode.x ?? 0;
-            const y = typedNode.y ?? 0;
-            const isCurrent = currentSlug === typedNode.slug;
-            const radius = isCurrent ? 5.5 : 4;
+      )}
 
-            ctx.beginPath();
-            ctx.arc(x, y, radius, 0, 2 * Math.PI, false);
-            ctx.fillStyle = isCurrent ? activeNodeColor : nodeColor;
-            ctx.fill();
+      {/* WebGL context lost state */}
+      {contextLost && (
+        <div className="pointer-events-auto absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/90 p-4 text-center">
+          <p className="text-xs text-muted-foreground">
+            Graph WebGL context was lost.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setContextLost(false);
+              setReloadNonce((n) => n + 1);
+            }}
+            className="h-7 text-xs"
+          >
+            Reload graph
+          </Button>
+        </div>
+      )}
 
-            if (showLabels || globalScale >= 0.8 || isCurrent) {
-              const label = typedNode.title || typedNode.name;
-              const fontSize = Math.max(10 / globalScale, 3);
-              ctx.font = `${isCurrent ? "600 " : ""}${fontSize}px sans-serif`;
-              ctx.textAlign = "center";
-              ctx.textBaseline = "top";
-              ctx.fillStyle = labelColor;
-              ctx.fillText(label, x, y + radius + 2);
-            }
+      {/* Ctrl/Cmd + Hover page preview */}
+      {previewTarget && (
+        <GraphNodePreview
+          slug={previewTarget.slug}
+          anchor={previewTarget.anchor}
+          onPointerEnterPopover={() => {
+            insidePopoverRef.current = true;
           }}
-          onNodeClick={(node) => {
-            const typedNode = node as GraphNode;
-            if (typedNode.slug) {
-              onNodeClick?.();
-              router.push(encodeNoteHref(typedNode.slug));
-            }
+          onPointerLeavePopover={() => {
+            insidePopoverRef.current = false;
+            setPreviewTarget(null);
+          }}
+          onNavigate={(slug) => {
+            setPreviewTarget(null);
+            setGlobalGraphActive(false);
+            onNodeClick?.();
+            router.push(encodeNoteHref(slug));
+          }}
+          onClose={() => {
+            insidePopoverRef.current = false;
+            setPreviewTarget(null);
           }}
         />
       )}
