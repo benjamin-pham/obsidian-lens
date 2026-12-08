@@ -57,7 +57,7 @@ export interface WorkspaceState {
   setSearchQuery: (query: string) => void;
   openSearchWithQuery: (query: string) => void;
   syncActiveNote: (slug: string, title: string) => void;
-  closeTab: (slug: string, currentSlug: string) => string | null;
+  closeTab: (slug: string, currentSlug: string, validSlugs?: Set<string>) => string | null;
   togglePinTab: (slug: string) => void;
   closeOtherTabs: (slug: string) => void;
   goBack: () => string | null;
@@ -187,7 +187,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           };
         });
       },
-      closeTab: (slug, currentSlug) => {
+      closeTab: (slug, currentSlug, validSlugs) => {
         const state = get();
         const idx = state.openTabs.findIndex((t) => t.slug === slug);
         if (idx === -1 || state.openTabs[idx].pinned) {
@@ -199,8 +199,14 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         if (slug !== currentSlug || nextTabs.length === 0) {
           return null;
         }
-        const nextNeighbor = nextTabs[idx] ?? nextTabs[idx - 1] ?? null;
-        return nextNeighbor ? nextNeighbor.slug : null;
+        const isValid = (t: WorkspaceTab) => !validSlugs || validSlugs.has(t.slug);
+        for (let i = idx; i < nextTabs.length; i++) {
+          if (isValid(nextTabs[i])) return nextTabs[i].slug;
+        }
+        for (let i = idx - 1; i >= 0; i--) {
+          if (isValid(nextTabs[i])) return nextTabs[i].slug;
+        }
+        return null;
       },
       togglePinTab: (slug) =>
         set((state) => {

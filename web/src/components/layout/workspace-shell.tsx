@@ -181,40 +181,35 @@ export function WorkspaceShell({
                   currentTitle={currentNote.title}
                   notes={notes}
                 />
-                {mounted && splitNoteSlug ? (
-                  <ResizablePanelGroup
-                    orientation="horizontal"
-                    className="min-h-0 flex-1"
+                <ResizablePanelGroup
+                  orientation="horizontal"
+                  className="min-h-0 flex-1"
+                >
+                  <ResizablePanel
+                    id="primary-reading-pane"
+                    defaultSize="50%"
+                    minSize="30%"
                   >
-                    <ResizablePanel
-                      id="primary-reading-pane"
-                      defaultSize="50%"
-                      minSize="30%"
+                    <main
+                      id="workspace-main-scroll"
+                      className="h-full overflow-y-auto"
                     >
-                      <main
-                        id="workspace-main-scroll"
-                        className="h-full overflow-y-auto"
+                      {children}
+                    </main>
+                  </ResizablePanel>
+                  {mounted && splitNoteSlug && (
+                    <>
+                      <ResizableHandle />
+                      <ResizablePanel
+                        id="split-reading-pane"
+                        defaultSize="50%"
+                        minSize="25%"
                       >
-                        {children}
-                      </main>
-                    </ResizablePanel>
-                    <ResizableHandle />
-                    <ResizablePanel
-                      id="split-reading-pane"
-                      defaultSize="50%"
-                      minSize="25%"
-                    >
-                      <SplitPane slug={splitNoteSlug} notes={notes} />
-                    </ResizablePanel>
-                  </ResizablePanelGroup>
-                ) : (
-                  <main
-                    id="workspace-main-scroll"
-                    className="min-h-0 flex-1 overflow-y-auto"
-                  >
-                    {children}
-                  </main>
-                )}
+                        <SplitPane slug={splitNoteSlug} notes={notes} />
+                      </ResizablePanel>
+                    </>
+                  )}
+                </ResizablePanelGroup>
               </div>
             </ResizablePanel>
 

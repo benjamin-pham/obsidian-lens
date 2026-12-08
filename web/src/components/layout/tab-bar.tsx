@@ -80,7 +80,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
   };
 
   const handleClose = (slug: string) => {
-    const nextSlug = closeTab(slug, currentSlug);
+    const nextSlug = closeTab(slug, currentSlug, validSlugs);
     if (nextSlug) {
       router.push(encodeNoteHref(nextSlug));
     }

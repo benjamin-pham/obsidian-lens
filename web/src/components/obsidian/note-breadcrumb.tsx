@@ -10,15 +10,22 @@ export interface NoteBreadcrumbProps {
   filePath: string;
   title: string;
   notes: NoteSummary[];
+  onInternalLinkClick?: (slug: string) => void;
 }
 
 /**
  * Displays the folder hierarchy of a note above its title.
  * Clicking a folder reveals it in the FileExplorer and navigates if an index note exists.
  */
-export function NoteBreadcrumb({ filePath, title, notes }: NoteBreadcrumbProps) {
+export function NoteBreadcrumb({
+  filePath,
+  title,
+  notes,
+  onInternalLinkClick,
+}: NoteBreadcrumbProps) {
   const expandFolder = useWorkspaceStore((s) => s.expandFolder);
   const setLeftSidebarOpen = useWorkspaceStore((s) => s.setLeftSidebarOpen);
+  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
 
   if (!filePath) return null;
 
@@ -52,7 +59,24 @@ export function NoteBreadcrumb({ filePath, title, notes }: NoteBreadcrumbProps) 
             {hasIndexNote ? (
               <Link
                 href={encodeNoteHref(folderPath)}
-                onClick={() => handleFolderClick(folderPath)}
+                onClick={(e) => {
+                  if (e.altKey) {
+                    e.preventDefault();
+                    openSplitNote(folderPath);
+                    return;
+                  }
+                  if (
+                    onInternalLinkClick &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.shiftKey
+                  ) {
+                    e.preventDefault();
+                    onInternalLinkClick(folderPath);
+                    return;
+                  }
+                  handleFolderClick(folderPath);
+                }}
                 className="inline-flex items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
               >
                 <Folder className="size-3 opacity-70" />

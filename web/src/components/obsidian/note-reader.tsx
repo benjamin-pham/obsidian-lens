@@ -195,6 +195,21 @@ export function NoteReader({
       return;
     }
 
+    if (onInternalLinkClick && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
+      const hashAnchor = target.closest<HTMLAnchorElement>('a[href^="#"]');
+      if (hashAnchor) {
+        const rawHash = (hashAnchor.getAttribute("href") ?? "").slice(1);
+        if (rawHash) {
+          event.preventDefault();
+          const el = proseRef.current?.querySelector<HTMLElement>(
+            `#${CSS.escape(rawHash)}`
+          );
+          el?.scrollIntoView({ block: "start" });
+          return;
+        }
+      }
+    }
+
     const internalAnchor = target.closest<HTMLAnchorElement>('a[href^="/notes/"]');
     if (
       internalAnchor &&
@@ -230,6 +245,7 @@ export function NoteReader({
           filePath={note.filePath}
           title={note.title}
           notes={notes}
+          onInternalLinkClick={onInternalLinkClick}
         />
 
         <div className="flex items-start justify-between gap-3">
@@ -277,7 +293,11 @@ export function NoteReader({
           </div>
         )}
 
-        <NoteProperties frontmatter={note.frontmatter} notes={notes} />
+        <NoteProperties
+          frontmatter={note.frontmatter}
+          notes={notes}
+          onInternalLinkClick={onInternalLinkClick}
+        />
       </header>
 
       <div
@@ -298,6 +318,7 @@ export function NoteReader({
       <HoverPreview
         key={`hover-${note.slug}:${html.length}`}
         containerRef={proseRef}
+        onInternalLinkClick={onInternalLinkClick}
       />
 
       <ImageLightbox
@@ -316,7 +337,10 @@ export function NoteReader({
         >
           Linked Mentions ({backlinks.length})
         </h2>
-        <BacklinksList backlinks={backlinks} />
+        <BacklinksList
+          backlinks={backlinks}
+          onInternalLinkClick={onInternalLinkClick}
+        />
       </section>
     </article>
   );

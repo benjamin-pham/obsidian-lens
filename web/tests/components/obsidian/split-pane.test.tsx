@@ -37,9 +37,15 @@ describe("SplitPane", () => {
       frontmatter: {},
       wordCount: 4,
       charCount: 20,
-      html: '<p>See <a href="/notes/beta">Beta Link</a></p>',
+      html: '<p>See <a href="/notes/beta">Beta Link</a> and <a href="#sec-1">Jump Sec</a></p><h2 id="sec-1">Section 1</h2>',
       headings: [],
-      backlinks: [],
+      backlinks: [
+        {
+          sourceSlug: "gamma",
+          sourceTitle: "Gamma Backlink",
+          excerpt: "Mentions Alpha",
+        },
+      ],
     });
 
     render(
@@ -48,6 +54,7 @@ describe("SplitPane", () => {
         notes={[
           { slug: "alpha", title: "Alpha Split", tags: [], aliases: [], excerpt: "" },
           { slug: "beta", title: "Beta", tags: [], aliases: [], excerpt: "" },
+          { slug: "gamma", title: "Gamma Backlink", tags: [], aliases: [], excerpt: "" },
         ]}
       />
     );
@@ -55,6 +62,18 @@ describe("SplitPane", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Alpha Split" })).toBeTruthy();
     });
+
+    // Clicking #heading inside SplitPane scrolls the heading inside SplitPane
+    const headingEl = screen.getByRole("heading", { name: "Section 1" });
+    const scrollSpy = vi.fn();
+    headingEl.scrollIntoView = scrollSpy;
+    fireEvent.click(screen.getByRole("link", { name: "Jump Sec" }));
+    expect(scrollSpy).toHaveBeenCalled();
+
+    // Clicking backlink inside SplitPane updates splitNoteSlug instead of navigating main pane
+    fireEvent.click(screen.getByText("Gamma Backlink"));
+    expect(useWorkspaceStore.getState().splitNoteSlug).toBe("gamma");
+    expect(pushMock).not.toHaveBeenCalled();
 
     // Clicking internal link inside SplitPane updates splitNoteSlug instead of navigating main pane
     fireEvent.click(screen.getByRole("link", { name: "Beta Link" }));

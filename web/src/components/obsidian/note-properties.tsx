@@ -25,6 +25,7 @@ import { cn } from "cn";
 export interface NotePropertiesProps {
   frontmatter: Record<string, unknown>;
   notes: NoteSummary[];
+  onInternalLinkClick?: (slug: string) => void;
 }
 
 function isDateString(value: string): boolean {
@@ -70,7 +71,11 @@ function resolveWikilinkInProperty(
 /**
  * Collapsible Obsidian-style YAML frontmatter Properties panel.
  */
-export function NoteProperties({ frontmatter, notes }: NotePropertiesProps) {
+export function NoteProperties({
+  frontmatter,
+  notes,
+  onInternalLinkClick,
+}: NotePropertiesProps) {
   const mounted = useMounted();
   const propertiesCollapsed = useWorkspaceStore((s) => s.propertiesCollapsed);
   const togglePropertiesCollapsed = useWorkspaceStore(
@@ -79,6 +84,7 @@ export function NoteProperties({ frontmatter, notes }: NotePropertiesProps) {
   const openSearchWithQuery = useWorkspaceStore(
     (s) => s.openSearchWithQuery
   );
+  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
 
   const visibleEntries = Object.entries(frontmatter).filter(
     ([key, value]) => key !== "draft" && value !== undefined && value !== null
@@ -124,6 +130,17 @@ export function NoteProperties({ frontmatter, notes }: NotePropertiesProps) {
       return (
         <Link
           href={encodeNoteHref(wiki.slug)}
+          onClick={(e) => {
+            if (e.altKey) {
+              e.preventDefault();
+              openSplitNote(wiki.slug);
+              return;
+            }
+            if (onInternalLinkClick && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+              e.preventDefault();
+              onInternalLinkClick(wiki.slug);
+            }
+          }}
           className="text-xs text-primary underline underline-offset-2"
         >
           {wiki.label}

@@ -55,15 +55,17 @@ describe("TabBar", () => {
 
     fireEvent.click(backBtn);
     expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
+    pushMock.mockClear();
 
     // Pin alpha -> hides its close button
     fireEvent.click(screen.getByRole("button", { name: "Pin Alpha" }));
     expect(useWorkspaceStore.getState().openTabs[0].pinned).toBe(true);
     expect(screen.queryByRole("button", { name: "Close Alpha" })).toBeNull();
 
-    // Close active beta -> navigates to neighbor alpha
+    // Close active beta -> navigates to valid neighbor alpha (NOT deleted-note)
     fireEvent.click(screen.getByRole("button", { name: "Close Beta" }));
     expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
+    expect(pushMock).not.toHaveBeenCalledWith("/notes/deleted-note");
 
     // Split Right toggles splitNoteSlug
     fireEvent.click(screen.getByRole("button", { name: "Split right" }));

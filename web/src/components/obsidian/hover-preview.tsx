@@ -8,8 +8,11 @@ import { fetchNotePreview } from "@/lib/obsidian/note-preview-cache";
 import type { NoteApiResponse } from "@/lib/obsidian/types";
 import { encodeNoteHref } from "@/lib/obsidian/url";
 
+import { useWorkspaceStore } from "@/stores/workspace-store";
+
 export interface HoverPreviewProps {
   containerRef: React.RefObject<HTMLElement | null>;
+  onInternalLinkClick?: (slug: string) => void;
 }
 
 interface PreviewTarget {
@@ -73,7 +76,11 @@ function computePopoverPosition(rect: DOMRect): { top: number; left: number } {
 /**
  * Obsidian-style Hover Page Preview popover for internal `[[wikilinks]]`.
  */
-export function HoverPreview({ containerRef }: HoverPreviewProps) {
+export function HoverPreview({
+  containerRef,
+  onInternalLinkClick,
+}: HoverPreviewProps) {
+  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
   const [target, setTarget] = useState<PreviewTarget | null>(null);
   const [result, setResult] = useState<{
     slug: string;
@@ -214,7 +221,23 @@ export function HoverPreview({ containerRef }: HoverPreviewProps) {
         </span>
         <Link
           href={encodeNoteHref(target.slug) + (target.hash ? `#${target.hash}` : "")}
-          onClick={() => setTarget(null)}
+          onClick={(e) => {
+            setTarget(null);
+            if (e.altKey) {
+              e.preventDefault();
+              openSplitNote(target.slug);
+              return;
+            }
+            if (
+              onInternalLinkClick &&
+              !e.metaKey &&
+              !e.ctrlKey &&
+              !e.shiftKey
+            ) {
+              e.preventDefault();
+              onInternalLinkClick(target.slug);
+            }
+          }}
           aria-label="Open note"
           className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
         >

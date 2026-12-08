@@ -4,16 +4,24 @@ import Link from "next/link";
 import { ArrowUpLeft } from "lucide-react";
 import type { BacklinkItem } from "@/lib/obsidian/types";
 import { encodeNoteHref } from "@/lib/obsidian/url";
+import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface BacklinksListProps {
   backlinks: BacklinkItem[];
   onNavigate?: () => void;
+  onInternalLinkClick?: (slug: string) => void;
 }
 
 /**
  * Renders incoming backlinks with source note title and context excerpt.
  */
-export function BacklinksList({ backlinks, onNavigate }: BacklinksListProps) {
+export function BacklinksList({
+  backlinks,
+  onNavigate,
+  onInternalLinkClick,
+}: BacklinksListProps) {
+  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
+
   if (backlinks.length === 0) {
     return (
       <p className="py-3 text-xs text-muted-foreground">
@@ -28,7 +36,19 @@ export function BacklinksList({ backlinks, onNavigate }: BacklinksListProps) {
         <li key={item.sourceSlug}>
           <Link
             href={encodeNoteHref(item.sourceSlug)}
-            onClick={onNavigate}
+            onClick={(e) => {
+              if (e.altKey) {
+                e.preventDefault();
+                openSplitNote(item.sourceSlug);
+                return;
+              }
+              if (onInternalLinkClick && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                e.preventDefault();
+                onInternalLinkClick(item.sourceSlug);
+                return;
+              }
+              onNavigate?.();
+            }}
             className="block rounded-lg border border-border bg-card p-3 transition-colors hover:bg-accent/50"
           >
             <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
