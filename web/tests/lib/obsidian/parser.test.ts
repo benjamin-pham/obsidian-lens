@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parseNoteMarkdown } from "../parser";
-import type { ObsidianNote, VaultIndex } from "../types";
+import { parseNoteMarkdown } from "@/lib/obsidian/parser";
+import type { ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
 
 function makeNote(
   slug: string,

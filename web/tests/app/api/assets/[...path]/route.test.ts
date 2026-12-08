@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET, resolveSafeAssetPath } from "../route";
+import { GET, resolveSafeAssetPath } from "@/app/api/assets/[...path]/route";
 
 function writeBinaryFixture(root: string, relPath: string, data: Buffer | string) {
   const fullPath = path.join(root, relPath);

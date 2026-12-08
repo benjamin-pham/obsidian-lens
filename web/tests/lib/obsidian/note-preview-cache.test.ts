@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NoteApiResponse } from "../types";
+import type { NoteApiResponse } from "@/lib/obsidian/types";
 import {
   clearNotePreviewCache,
   fetchNotePreview,
-} from "../note-preview-cache";
+} from "@/lib/obsidian/note-preview-cache";
 
 function makeResponsePayload(slug: string): NoteApiResponse {
   return {

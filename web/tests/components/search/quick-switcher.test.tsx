@@ -3,7 +3,7 @@
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { QuickSwitcher } from "../quick-switcher";
+import { QuickSwitcher } from "@/components/search/quick-switcher";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 vi.mock("next/navigation", () => ({

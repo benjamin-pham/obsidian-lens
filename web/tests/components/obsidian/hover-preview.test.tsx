@@ -3,7 +3,7 @@
  */
 import { fireEvent, render, screen, act } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NoteReader } from "../note-reader";
+import { NoteReader } from "@/components/obsidian/note-reader";
 import type { NoteSummary, ObsidianNote } from "@/lib/obsidian/types";
 
 vi.mock("next/navigation", () => ({

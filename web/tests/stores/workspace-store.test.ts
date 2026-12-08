@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useWorkspaceStore } from "../workspace-store";
+import { useWorkspaceStore } from "@/stores/workspace-store";
 
 const STORAGE_KEY = "brainspace-workspace";
 
@@ -161,7 +161,7 @@ describe("useWorkspaceStore", () => {
     vi.resetModules();
     vi.stubGlobal("window", undefined);
     try {
-      const { useWorkspaceStore: ssrStore } = await import("../workspace-store");
+      const { useWorkspaceStore: ssrStore } = await import("@/stores/workspace-store");
       expect(ssrStore.getState().leftSidebarOpen).toBe(true);
       ssrStore.getState().toggleLeftSidebar();
       expect(ssrStore.getState().leftSidebarOpen).toBe(false);

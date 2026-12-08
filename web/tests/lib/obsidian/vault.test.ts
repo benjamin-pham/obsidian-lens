@@ -7,7 +7,7 @@ import {
   getBacklinksForSlug,
   getNoteBySlug,
   resolveWikiLink,
-} from "../vault";
+} from "@/lib/obsidian/vault";
 
 function writeFixtureFile(root: string, relPath: string, content: string) {
   const fullPath = path.join(root, relPath);
