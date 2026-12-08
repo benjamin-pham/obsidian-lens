@@ -6,7 +6,9 @@ import { MobileHeader } from "@/components/layout/mobile-header";
 import { Ribbon } from "@/components/layout/ribbon";
 import { RightSidebar } from "@/components/layout/right-sidebar";
 import { StatusBar } from "@/components/layout/status-bar";
+import { TabBar } from "@/components/layout/tab-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
+import { SplitPane } from "@/components/obsidian/split-pane";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import {
   Dialog,
@@ -104,6 +106,12 @@ export function WorkspaceShell({
   const setGlobalGraphOpen = useWorkspaceStore((s) => s.setGlobalGraphOpen);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
   const searchOpenNonce = useWorkspaceStore((s) => s.searchOpenNonce);
+  const splitNoteSlug = useWorkspaceStore((s) => s.splitNoteSlug);
+  const syncActiveNote = useWorkspaceStore((s) => s.syncActiveNote);
+
+  useEffect(() => {
+    syncActiveNote(currentNote.slug, currentNote.title);
+  }, [currentNote.slug, currentNote.title, syncActiveNote]);
 
   const effectiveLeftSheetOpen =
     !isDesktop && (leftSheetOpen || searchOpenNonce > dismissedSearchNonce);
@@ -167,9 +175,47 @@ export function WorkspaceShell({
             )}
 
             <ResizablePanel id="main-content" defaultSize="60%" minSize="30%">
-              <main id="workspace-main-scroll" className="h-full overflow-y-auto">
-                {children}
-              </main>
+              <div className="flex h-full flex-col">
+                <TabBar
+                  currentSlug={currentNote.slug}
+                  currentTitle={currentNote.title}
+                  notes={notes}
+                />
+                {mounted && splitNoteSlug ? (
+                  <ResizablePanelGroup
+                    orientation="horizontal"
+                    className="min-h-0 flex-1"
+                  >
+                    <ResizablePanel
+                      id="primary-reading-pane"
+                      defaultSize="50%"
+                      minSize="30%"
+                    >
+                      <main
+                        id="workspace-main-scroll"
+                        className="h-full overflow-y-auto"
+                      >
+                        {children}
+                      </main>
+                    </ResizablePanel>
+                    <ResizableHandle />
+                    <ResizablePanel
+                      id="split-reading-pane"
+                      defaultSize="50%"
+                      minSize="25%"
+                    >
+                      <SplitPane slug={splitNoteSlug} notes={notes} />
+                    </ResizablePanel>
+                  </ResizablePanelGroup>
+                ) : (
+                  <main
+                    id="workspace-main-scroll"
+                    className="min-h-0 flex-1 overflow-y-auto"
+                  >
+                    {children}
+                  </main>
+                )}
+              </div>
             </ResizablePanel>
 
             {rightSidebarOpen && (
