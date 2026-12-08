@@ -16,6 +16,10 @@ describe("useWorkspaceStore", () => {
       rightPanelTab: "outline",
       expandedFolders: [],
       bookmarkedSlugs: [],
+      openTabs: [],
+      splitNoteSlug: null,
+      historyStack: [],
+      historyIndex: -1,
       readableLineLength: true,
       propertiesCollapsed: false,
       commandOpen: false,
@@ -111,12 +115,16 @@ describe("useWorkspaceStore", () => {
       rightPanelTab: "backlinks",
       expandedFolders: ["Architecture"],
       bookmarkedSlugs: [],
+      openTabs: [],
+      splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
     });
     expect(partialized).not.toHaveProperty("commandOpen");
     expect(partialized).not.toHaveProperty("commandInitialQuery");
     expect(partialized).not.toHaveProperty("searchQuery");
+    expect(partialized).not.toHaveProperty("historyStack");
+    expect(partialized).not.toHaveProperty("historyIndex");
     expect(partialized).not.toHaveProperty("globalGraphOpen");
 
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -132,12 +140,16 @@ describe("useWorkspaceStore", () => {
       rightPanelTab: "backlinks",
       expandedFolders: ["Architecture"],
       bookmarkedSlugs: [],
+      openTabs: [],
+      splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
     });
     expect(parsed.state).not.toHaveProperty("commandOpen");
     expect(parsed.state).not.toHaveProperty("commandInitialQuery");
     expect(parsed.state).not.toHaveProperty("searchQuery");
+    expect(parsed.state).not.toHaveProperty("historyStack");
+    expect(parsed.state).not.toHaveProperty("historyIndex");
     expect(parsed.state).not.toHaveProperty("globalGraphOpen");
   });
 
@@ -233,5 +245,67 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().leftSidebarOpen).toBe(true);
     expect(useWorkspaceStore.getState().leftPanelTab).toBe("search");
     expect(useWorkspaceStore.getState().searchQuery).toBe("tag:#dev");
+  });
+
+  it("manages openTabs (max 20 with unpinned eviction), pinning, closeTab, closeOtherTabs, history, and splitNoteSlug", () => {
+    const store = useWorkspaceStore.getState();
+    store.syncActiveNote("a", "Note A");
+    store.syncActiveNote("b", "Note B");
+    store.syncActiveNote("c", "Note C");
+
+    expect(useWorkspaceStore.getState().openTabs.map((t) => t.slug)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(useWorkspaceStore.getState().historyStack).toEqual(["a", "b", "c"]);
+    expect(useWorkspaceStore.getState().historyIndex).toBe(2);
+
+    // Back / Forward preserves forward stack when syncActiveNote fires
+    expect(useWorkspaceStore.getState().goBack()).toBe("b");
+    useWorkspaceStore.getState().syncActiveNote("b", "Note B");
+    expect(useWorkspaceStore.getState().historyStack).toEqual(["a", "b", "c"]);
+    expect(useWorkspaceStore.getState().historyIndex).toBe(1);
+    expect(useWorkspaceStore.getState().goForward()).toBe("c");
+
+    // Navigating to a new note mid-history truncates forward entries
+    useWorkspaceStore.getState().goBack();
+    useWorkspaceStore.getState().syncActiveNote("d", "Note D");
+    expect(useWorkspaceStore.getState().historyStack).toEqual(["a", "b", "d"]);
+
+    // Pin moves tab to front and protects from closeTab
+    useWorkspaceStore.getState().togglePinTab("c");
+    expect(useWorkspaceStore.getState().openTabs[0]).toEqual({
+      slug: "c",
+      title: "Note C",
+      pinned: true,
+    });
+    expect(useWorkspaceStore.getState().closeTab("c", "c")).toBeNull();
+    expect(useWorkspaceStore.getState().openTabs.some((t) => t.slug === "c")).toBe(
+      true
+    );
+
+    // Closing active tab returns right neighbor (or left if last)
+    expect(useWorkspaceStore.getState().closeTab("b", "b")).toBe("d");
+    useWorkspaceStore.getState().closeOtherTabs("a");
+    expect(useWorkspaceStore.getState().openTabs.map((t) => t.slug)).toEqual([
+      "c",
+      "a",
+    ]);
+
+    // Exceeding 20 tabs evicts oldest unpinned tab
+    for (let i = 1; i <= 21; i++) {
+      useWorkspaceStore.getState().syncActiveNote(`n-${i}`, `N ${i}`);
+    }
+    const slugs = useWorkspaceStore.getState().openTabs.map((t) => t.slug);
+    expect(slugs).toHaveLength(20);
+    expect(slugs).toContain("c"); // pinned preserved
+    expect(slugs).not.toContain("a"); // oldest unpinned evicted
+
+    // Split pane
+    useWorkspaceStore.getState().openSplitNote("b");
+    expect(useWorkspaceStore.getState().splitNoteSlug).toBe("b");
+    useWorkspaceStore.getState().closeSplitNote();
+    expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
   });
 });

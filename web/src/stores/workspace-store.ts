@@ -7,6 +7,15 @@ import {
   type StateStorage,
 } from "zustand/middleware";
 
+export interface WorkspaceTab {
+  slug: string;
+  title: string;
+  pinned?: boolean;
+}
+
+const MAX_OPEN_TABS = 20;
+const MAX_HISTORY_LENGTH = 50;
+
 export type LeftPanelTab = "files" | "search" | "bookmarks";
 export type RightPanelTab =
   | "outline"
@@ -22,6 +31,10 @@ export interface WorkspaceState {
   rightPanelTab: RightPanelTab;
   expandedFolders: string[];
   bookmarkedSlugs: string[];
+  openTabs: WorkspaceTab[];
+  splitNoteSlug: string | null;
+  historyStack: string[];
+  historyIndex: number;
   readableLineLength: boolean;
   propertiesCollapsed: boolean;
   commandOpen: boolean;
@@ -43,6 +56,14 @@ export interface WorkspaceState {
   openQuickSwitcherWithQuery: (query: string) => void;
   setSearchQuery: (query: string) => void;
   openSearchWithQuery: (query: string) => void;
+  syncActiveNote: (slug: string, title: string) => void;
+  closeTab: (slug: string, currentSlug: string) => string | null;
+  togglePinTab: (slug: string) => void;
+  closeOtherTabs: (slug: string) => void;
+  goBack: () => string | null;
+  goForward: () => string | null;
+  openSplitNote: (slug: string) => void;
+  closeSplitNote: () => void;
   setGlobalGraphOpen: (open: boolean) => void;
 }
 
@@ -57,13 +78,17 @@ const noopStorage: StateStorage = {
  */
 export const useWorkspaceStore = create<WorkspaceState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       leftSidebarOpen: true,
       rightSidebarOpen: true,
       leftPanelTab: "files",
       rightPanelTab: "outline",
       expandedFolders: [],
       bookmarkedSlugs: [],
+      openTabs: [],
+      splitNoteSlug: null,
+      historyStack: [],
+      historyIndex: -1,
       readableLineLength: true,
       propertiesCollapsed: false,
       commandOpen: false,
@@ -121,6 +146,91 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           searchQuery: query,
           searchOpenNonce: state.searchOpenNonce + 1,
         })),
+      syncActiveNote: (slug, title) => {
+        if (!slug) return;
+        set((state) => {
+          const existingIdx = state.openTabs.findIndex((t) => t.slug === slug);
+          let nextTabs: WorkspaceTab[];
+          if (existingIdx !== -1) {
+            nextTabs = state.openTabs.map((t, idx) =>
+              idx === existingIdx ? { ...t, title } : t
+            );
+          } else {
+            nextTabs = [...state.openTabs, { slug, title }];
+            while (nextTabs.length > MAX_OPEN_TABS) {
+              const firstUnpinned = nextTabs.findIndex((t) => !t.pinned);
+              if (firstUnpinned === -1) {
+                nextTabs.shift();
+              } else {
+                nextTabs.splice(firstUnpinned, 1);
+              }
+            }
+          }
+
+          let nextHistory = state.historyStack;
+          let nextIndex = state.historyIndex;
+          if (state.historyStack[state.historyIndex] !== slug) {
+            const truncated = state.historyStack.slice(0, state.historyIndex + 1);
+            truncated.push(slug);
+            if (truncated.length > MAX_HISTORY_LENGTH) {
+              nextHistory = truncated.slice(truncated.length - MAX_HISTORY_LENGTH);
+            } else {
+              nextHistory = truncated;
+            }
+            nextIndex = nextHistory.length - 1;
+          }
+
+          return {
+            openTabs: nextTabs,
+            historyStack: nextHistory,
+            historyIndex: nextIndex,
+          };
+        });
+      },
+      closeTab: (slug, currentSlug) => {
+        const state = get();
+        const idx = state.openTabs.findIndex((t) => t.slug === slug);
+        if (idx === -1 || state.openTabs[idx].pinned) {
+          return null;
+        }
+        const nextTabs = state.openTabs.filter((t) => t.slug !== slug);
+        set({ openTabs: nextTabs });
+
+        if (slug !== currentSlug || nextTabs.length === 0) {
+          return null;
+        }
+        const nextNeighbor = nextTabs[idx] ?? nextTabs[idx - 1] ?? null;
+        return nextNeighbor ? nextNeighbor.slug : null;
+      },
+      togglePinTab: (slug) =>
+        set((state) => {
+          const toggled = state.openTabs.map((t) =>
+            t.slug === slug ? { ...t, pinned: !t.pinned } : t
+          );
+          const pinned = toggled.filter((t) => t.pinned);
+          const unpinned = toggled.filter((t) => !t.pinned);
+          return { openTabs: [...pinned, ...unpinned] };
+        }),
+      closeOtherTabs: (slug) =>
+        set((state) => ({
+          openTabs: state.openTabs.filter((t) => t.slug === slug || t.pinned),
+        })),
+      goBack: () => {
+        const state = get();
+        if (state.historyIndex <= 0) return null;
+        const nextIndex = state.historyIndex - 1;
+        set({ historyIndex: nextIndex });
+        return state.historyStack[nextIndex] ?? null;
+      },
+      goForward: () => {
+        const state = get();
+        if (state.historyIndex >= state.historyStack.length - 1) return null;
+        const nextIndex = state.historyIndex + 1;
+        set({ historyIndex: nextIndex });
+        return state.historyStack[nextIndex] ?? null;
+      },
+      openSplitNote: (slug) => set({ splitNoteSlug: slug }),
+      closeSplitNote: () => set({ splitNoteSlug: null }),
       setGlobalGraphOpen: (open) => set({ globalGraphOpen: open }),
     }),
     {
@@ -137,6 +247,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         rightPanelTab: state.rightPanelTab,
         expandedFolders: state.expandedFolders,
         bookmarkedSlugs: state.bookmarkedSlugs,
+        openTabs: state.openTabs,
+        splitNoteSlug: state.splitNoteSlug,
         readableLineLength: state.readableLineLength,
         propertiesCollapsed: state.propertiesCollapsed,
       }),
