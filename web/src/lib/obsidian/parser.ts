@@ -110,6 +110,109 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
+function extractHeadingSection(
+  rawContent: string,
+  targetHeading: string
+): string | null {
+  const targetSlug = slugifyHeading(targetHeading);
+  if (!targetSlug) return null;
+
+  const lines = rawContent.split(/\r?\n/);
+  let activeFenceChar: "`" | "~" | null = null;
+  let activeFenceLen = 0;
+  let startIndex = -1;
+  let startLevel = 0;
+  let endIndex = lines.length;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].replace(/^ {0,3}/, "");
+    if (activeFenceChar !== null) {
+      const fenceMatch = trimmed.match(/^(`{3,}|~{3,})\s*$/);
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === activeFenceChar &&
+        fenceMatch[1].length >= activeFenceLen
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+
+    const openFence = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
+      activeFenceChar = openFence[1][0] as "`" | "~";
+      activeFenceLen = openFence[1].length;
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (!headingMatch) continue;
+
+    const level = headingMatch[1].length;
+    const headingText = headingMatch[2].replace(/\s+\^[a-zA-Z0-9-]+$/, "");
+
+    if (startIndex === -1) {
+      if (slugifyHeading(headingText) === targetSlug) {
+        startIndex = i;
+        startLevel = level;
+      }
+    } else if (level <= startLevel) {
+      endIndex = i;
+      break;
+    }
+  }
+
+  if (startIndex === -1) return null;
+  return lines.slice(startIndex, endIndex).join("\n");
+}
+
+function extractBlockById(rawContent: string, rawBlockId: string): string | null {
+  const blockId = rawBlockId.replace(/^\^/, "").trim();
+  if (!/^[a-zA-Z0-9-]+$/.test(blockId)) return null;
+
+  const lines = rawContent.split(/\r?\n/);
+  const suffixRe = new RegExp(`\\s+\\^${escapeRegExp(blockId)}\\s*$`);
+  let activeFenceChar: "`" | "~" | null = null;
+  let activeFenceLen = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].replace(/^ {0,3}/, "");
+    if (activeFenceChar !== null) {
+      const fenceMatch = trimmed.match(/^(`{3,}|~{3,})\s*$/);
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === activeFenceChar &&
+        fenceMatch[1].length >= activeFenceLen
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      continue;
+    }
+
+    const openFence = trimmed.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
+      activeFenceChar = openFence[1][0] as "`" | "~";
+      activeFenceLen = openFence[1].length;
+      continue;
+    }
+
+    if (suffixRe.test(lines[i])) {
+      if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[i]) || /^\s*>/.test(lines[i])) {
+        return lines[i];
+      }
+      let start = i;
+      while (start > 0 && lines[start - 1].trim() !== "") {
+        start--;
+      }
+      return lines.slice(start, i + 1).join("\n");
+    }
+  }
+
+  return null;
+}
+
 function splitEmbedInner(rawInner: string): {
   rawTarget: string;
   rawAlias?: string;
@@ -233,7 +336,7 @@ async function resolveEmbedReplacement(
   }
 
   const token = `${tokenPrefix}ITEM${placeholders.size}END`;
-  const { note: targetNote } = resolveWikiLink(rawInner, index);
+  const { note: targetNote, heading } = resolveWikiLink(rawInner, index);
 
   if (!targetNote) {
     const label = rawAlias || rawTarget;
@@ -312,8 +415,50 @@ async function resolveEmbedReplacement(
   const nextVisited = new Set(visited);
   nextVisited.add(targetNote.slug);
 
+  let contentToParse = targetNote.rawContent;
+  let embedHash = "";
+  let headerLabel = targetNote.title;
+
+  if (heading) {
+    const isBlockRef = heading.startsWith("^");
+    const sliced = isBlockRef
+      ? extractBlockById(targetNote.rawContent, heading)
+      : extractHeadingSection(targetNote.rawContent, heading);
+
+    if (sliced === null) {
+      const notFoundText = `Section not found: ${escapeHtml(targetNote.title)}#${escapeHtml(heading)}`;
+      placeholders.set(token, {
+        blockHtml: buildEmbedWrapper(
+          notFoundText,
+          {
+            class: "obsidian-embed obsidian-embed-missing",
+            "data-unresolved": "true",
+          },
+          false
+        ),
+        inlineHtml: buildEmbedWrapper(
+          notFoundText,
+          {
+            class: "obsidian-embed obsidian-embed-missing",
+            "data-unresolved": "true",
+          },
+          true
+        ),
+      });
+      return token;
+    }
+
+    contentToParse = sliced;
+    embedHash = isBlockRef
+      ? `#block-${heading.slice(1).trim()}`
+      : `#${slugifyHeading(heading)}`;
+    headerLabel = isBlockRef
+      ? targetNote.title
+      : `${targetNote.title} › ${heading}`;
+  }
+
   const childParsed = await parseNoteMarkdown(
-    targetNote.rawContent,
+    contentToParse,
     targetNote.slug,
     index,
     {
@@ -322,9 +467,13 @@ async function resolveEmbedReplacement(
     }
   );
 
+  const sourceHref = `/notes/${encodePathSegments(targetNote.slug)}${embedHash}`;
+  const headerHtml = `<div class="obsidian-embed-header"><a href="${escapeHtml(sourceHref)}">${escapeHtml(headerLabel)}</a></div>`;
+  const combinedHtml = `${headerHtml}${childParsed.html}`;
+
   placeholders.set(token, {
     blockHtml: buildEmbedWrapper(
-      childParsed.html,
+      combinedHtml,
       {
         class: "obsidian-embed",
         "data-embed-slug": targetNote.slug,
@@ -332,7 +481,7 @@ async function resolveEmbedReplacement(
       false
     ),
     inlineHtml: buildEmbedWrapper(
-      childParsed.html,
+      combinedHtml,
       {
         class: "obsidian-embed",
         "data-embed-slug": targetNote.slug,
@@ -532,7 +681,9 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
 
       if (rawTarget.startsWith("#")) {
         const headingText = rawTarget.slice(1).trim();
-        const headingId = slugifyHeading(headingText);
+        const headingId = headingText.startsWith("^")
+          ? `block-${headingText.slice(1).trim()}`
+          : slugifyHeading(headingText);
         const display =
           rawAlias !== rawTarget && rawAlias.length > 0
             ? rawAlias
@@ -552,7 +703,11 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
       const display = rawAlias.length > 0 ? rawAlias : rawTarget;
 
       if (note) {
-        const hash = heading ? `#${slugifyHeading(heading)}` : "";
+        const hash = heading
+          ? heading.startsWith("^")
+            ? `#block-${heading.slice(1).trim()}`
+            : `#${slugifyHeading(heading)}`
+          : "";
         const href = `/notes/${encodePathSegments(note.slug)}${hash}`;
         data.alias = display;
         data.permalink = note.slug;
@@ -707,6 +862,58 @@ function rehypeRestoreMermaidAfterPrettyCode() {
         node.tagName = "pre";
         delete node.properties["data-mermaid-preserve"];
       }
+    });
+  };
+}
+
+function rehypeAttachBlockIds() {
+  const blockTags = new Set(["p", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6"]);
+  const blockIdRe = /\s+\^([a-zA-Z0-9-]+)\s*$/;
+
+  return (tree: GenericAstNode) => {
+    walkAst(tree, (node) => {
+      if (
+        node.type !== "element" ||
+        typeof node.tagName !== "string" ||
+        !blockTags.has(node.tagName) ||
+        !Array.isArray(node.children) ||
+        node.children.length === 0
+      ) {
+        return;
+      }
+
+      let targetTextNode: GenericAstNode | null = null;
+      const lastChild = node.children[node.children.length - 1];
+      if (lastChild.type === "text" && typeof lastChild.value === "string") {
+        targetTextNode = lastChild;
+      } else if (
+        node.tagName === "li" &&
+        lastChild.type === "element" &&
+        lastChild.tagName === "p" &&
+        Array.isArray(lastChild.children) &&
+        lastChild.children.length > 0
+      ) {
+        const innerLast = lastChild.children[lastChild.children.length - 1];
+        if (innerLast.type === "text" && typeof innerLast.value === "string") {
+          targetTextNode = innerLast;
+        }
+      }
+
+      if (!targetTextNode || typeof targetTextNode.value !== "string") {
+        return;
+      }
+
+      const match = targetTextNode.value.match(blockIdRe);
+      if (!match) {
+        return;
+      }
+
+      const blockId = match[1];
+      targetTextNode.value = targetTextNode.value.replace(blockIdRe, "");
+      node.properties = {
+        ...(node.properties ?? {}),
+        id: `block-${blockId}`,
+      };
     });
   };
 }
@@ -907,6 +1114,7 @@ export async function parseNoteMarkdown(
     .use(rehypeRestoreMermaidAfterPrettyCode)
     .use(rehypeObsidianHighlights)
     .use(rehypeObsidianInlineTags)
+    .use(rehypeAttachBlockIds)
     .use(() => rehypeExtractHeadings(headings))
     .use(rehypeStringify, { allowDangerousHtml: true })
     .process(markdown);

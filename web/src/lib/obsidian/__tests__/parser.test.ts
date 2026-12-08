@@ -414,4 +414,89 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).toContain('<video controls preload="metadata" src="/api/assets/media/demo.mp4"');
     expect(result.html).toContain('<audio controls preload="metadata" src="/api/assets/media/voice.mp3"');
   });
+
+  it("attaches block-id anchors, strips ^block-id text, and resolves block wikilinks", async () => {
+    const targetNote = makeNote(
+      "target",
+      "Target paragraph ^my-block-1\n\n- List item ^list-id",
+      { title: "Target" }
+    );
+    const index = makeIndex([targetNote]);
+
+    const targetResult = await parseNoteMarkdown(
+      targetNote.rawContent,
+      "target",
+      index
+    );
+    expect(targetResult.html).toContain('<p id="block-my-block-1">Target paragraph</p>');
+    expect(targetResult.html).toContain('<li id="block-list-id">List item</li>');
+    expect(targetResult.html).not.toContain("^my-block-1");
+    expect(targetResult.html).not.toContain("^list-id");
+
+    const sourceResult = await parseNoteMarkdown(
+      "See [[target#^my-block-1]] and [[#^local-id]].",
+      "source",
+      index
+    );
+    expect(sourceResult.html).toContain('href="/notes/target#block-my-block-1"');
+    expect(sourceResult.html).toContain('href="#block-local-id"');
+  });
+
+  it("embeds only the targeted heading section (with subheadings & code comments) or block, and shows missing notice when absent", async () => {
+    const targetNote = makeNote(
+      "target",
+      [
+        "# Intro",
+        "Intro text.",
+        "",
+        "## Parent",
+        "Parent body.",
+        "",
+        "### Child",
+        "Child body.",
+        "",
+        "```bash",
+        "# Sibling comment inside code",
+        "echo ok",
+        "```",
+        "",
+        "## Sibling",
+        "Sibling body.",
+        "",
+        "Standalone block text ^blk-42",
+      ].join("\n"),
+      { title: "Target Note" }
+    );
+    const index = makeIndex([targetNote]);
+
+    const headingEmbed = await parseNoteMarkdown(
+      "![[target#Parent]]",
+      "host",
+      index
+    );
+    expect(headingEmbed.html).toContain("obsidian-embed-header");
+    expect(headingEmbed.html).toContain("Target Note");
+    expect(headingEmbed.html).toContain("Parent body.");
+    expect(headingEmbed.html).toContain("Child body.");
+    expect(headingEmbed.html).toContain("Sibling comment inside code");
+    expect(headingEmbed.html).not.toContain("Intro text.");
+    expect(headingEmbed.html).not.toContain("Sibling body.");
+
+    const blockEmbed = await parseNoteMarkdown(
+      "![[target#^blk-42]]",
+      "host",
+      index
+    );
+    expect(blockEmbed.html).toContain("Standalone block text");
+    expect(blockEmbed.html).not.toContain("Intro text.");
+    expect(blockEmbed.html).not.toContain("^blk-42");
+
+    const missingEmbed = await parseNoteMarkdown(
+      "![[target#Nonexistent]]",
+      "host",
+      index
+    );
+    expect(missingEmbed.html).toContain("obsidian-embed-missing");
+    expect(missingEmbed.html).toContain("Section not found");
+  });
 });
