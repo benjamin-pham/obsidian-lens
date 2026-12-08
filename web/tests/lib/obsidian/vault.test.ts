@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   buildVaultIndex,
   getBacklinksForSlug,
+  getCanvasBySlug,
   getNoteBySlug,
   getOutgoingLinksForSlug,
   getUnlinkedMentionsForSlug,
@@ -435,6 +436,36 @@ describe("vault indexer & wikilink engine", () => {
         fullTag: "ops",
         count: 1,
         children: [],
+      },
+    ]);
+  });
+
+  it("indexes .canvas files without colliding with same-named .md notes and adds them to TreeNode[]", async () => {
+    writeFixtureFile(tmpDir, "Projects/Architecture.md", "# Architecture Note");
+    writeFixtureFile(
+      tmpDir,
+      "Projects/Architecture.canvas",
+      JSON.stringify({ nodes: [], edges: [] })
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(getNoteBySlug(index, "Projects/Architecture")?.title).toBe(
+      "Architecture"
+    );
+    expect(getCanvasBySlug(index, "Projects/Architecture.canvas")?.title).toBe(
+      "Architecture"
+    );
+    expect(getCanvasBySlug(index, "toString")).toBeNull();
+
+    const projectsFolder = index.tree.find((n) => n.name === "Projects");
+    expect(projectsFolder?.children).toEqual([
+      { name: "Architecture", slug: "Projects/Architecture", type: "file" },
+      {
+        name: "Architecture",
+        slug: "Projects/Architecture.canvas",
+        type: "file",
+        kind: "canvas",
       },
     ]);
   });

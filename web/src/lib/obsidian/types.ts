@@ -26,18 +26,78 @@ export interface NoteApiResponse {
   backlinks: BacklinkItem[];
 }
 
+export type CanvasSide = "top" | "right" | "bottom" | "left";
+export type CanvasEnd = "none" | "arrow";
+
+export interface ObsidianCanvas {
+  slug: string;
+  filePath: string;
+  title: string;
+  rawJson: string;
+}
+
+export interface CanvasBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+export interface ResolvedCanvasNode {
+  id: string;
+  type: "text" | "file" | "link" | "group";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+  html?: string;
+  filePath?: string;
+  fileKind?: "note" | "image" | "pdf" | "video" | "audio" | "other";
+  noteSlug?: string;
+  noteTitle?: string;
+  assetUrl?: string;
+  url?: string;
+  label?: string;
+  background?: string;
+  backgroundStyle?: "cover" | "ratio" | "repeat";
+}
+
+export interface ResolvedCanvasEdge {
+  id: string;
+  fromNode: string;
+  fromSide?: CanvasSide;
+  fromEnd: CanvasEnd;
+  toNode: string;
+  toSide?: CanvasSide;
+  toEnd: CanvasEnd;
+  color?: string;
+  label?: string;
+}
+
+export interface ParsedCanvas {
+  nodes: ResolvedCanvasNode[];
+  edges: ResolvedCanvasEdge[];
+  bounds: CanvasBounds | null;
+  invalidJson?: boolean;
+}
+
 export interface NoteSummary {
   slug: string;
   title: string;
   tags: string[];
   aliases: string[];
   excerpt: string;
+  kind?: "note" | "canvas";
 }
 
 export interface TreeNode {
   name: string;
   slug: string;
   type: "file" | "folder";
+  kind?: "note" | "canvas";
   children?: TreeNode[];
 }
 
@@ -112,6 +172,7 @@ export interface GraphData {
 
 export interface VaultIndex {
   notesBySlug: Record<string, ObsidianNote>;
+  canvasesBySlug: Record<string, ObsidianCanvas>;
   tree: TreeNode[];
   backlinksBySlug: Record<string, BacklinkItem[]>;
   outgoingLinksBySlug: Record<string, OutgoingLinkItem[]>;

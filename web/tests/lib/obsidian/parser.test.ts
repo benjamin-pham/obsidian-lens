@@ -34,6 +34,7 @@ function makeIndex(
   }
   return {
     notesBySlug,
+    canvasesBySlug: {},
     tree: [],
     backlinksBySlug: {},
     outgoingLinksBySlug: {},
@@ -546,5 +547,24 @@ describe("parseNoteMarkdown", () => {
     );
     expect(mathResult.html).not.toContain("obsidian-inline-tag");
     expect(mathResult.html).not.toContain("obsidian-highlight");
+  });
+
+  it("resolves [[Flow.canvas|My Board]] wikilinks to the canvas route", async () => {
+    const index = makeIndex([]);
+    index.canvasesBySlug["Projects/Flow.canvas"] = {
+      slug: "Projects/Flow.canvas",
+      filePath: "Projects/Flow.canvas",
+      title: "Flow",
+      rawJson: '{"nodes":[],"edges":[]}',
+    };
+
+    const result = await parseNoteMarkdown(
+      "Open [[Flow.canvas|My Board]] now.",
+      "index",
+      index
+    );
+    expect(result.html).toContain(
+      '<a href="/notes/Projects/Flow.canvas">My Board</a>'
+    );
   });
 });

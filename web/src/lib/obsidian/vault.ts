@@ -6,6 +6,7 @@ import type {
   GraphData,
   GraphLink,
   GraphNode,
+  ObsidianCanvas,
   ObsidianNote,
   OutgoingLinkItem,
   TagTreeNode,
@@ -319,6 +320,7 @@ async function scanVaultDirectory(
   rootDir: string,
   currentDir: string,
   markdownFiles: string[],
+  canvasFiles: string[],
   assetFiles: string[]
 ): Promise<void> {
   const entries = await fs.promises.readdir(currentDir, { withFileTypes: true });
@@ -331,11 +333,20 @@ async function scanVaultDirectory(
 
     const fullPath = path.join(currentDir, entry.name);
     if (entry.isDirectory()) {
-      await scanVaultDirectory(rootDir, fullPath, markdownFiles, assetFiles);
+      await scanVaultDirectory(
+        rootDir,
+        fullPath,
+        markdownFiles,
+        canvasFiles,
+        assetFiles
+      );
     } else if (entry.isFile()) {
       const relPosix = normalizeUnicode(toPosixPath(path.relative(rootDir, fullPath)));
-      if (entry.name.toLowerCase().endsWith(".md")) {
+      const lowerName = entry.name.toLowerCase();
+      if (lowerName.endsWith(".md")) {
         markdownFiles.push(relPosix);
+      } else if (lowerName.endsWith(".canvas")) {
+        canvasFiles.push(relPosix);
       } else {
         assetFiles.push(relPosix);
       }
@@ -363,7 +374,10 @@ function sortTreeNodes(nodes: TreeNode[]): TreeNode[] {
   return nodes;
 }
 
-function buildFileTree(notes: ObsidianNote[]): TreeNode[] {
+function buildFileTree(
+  notes: ObsidianNote[],
+  canvases: ObsidianCanvas[] = []
+): TreeNode[] {
   const rootNodes: TreeNode[] = [];
   const folderNodesByPath = new Map<string, TreeNode>();
 
@@ -419,6 +433,25 @@ function buildFileTree(notes: ObsidianNote[]): TreeNode[] {
       parentFolder.children.push(fileNode);
     } else {
       rootNodes.push(fileNode);
+    }
+  }
+
+  for (const canvas of canvases) {
+    const parts = normalizeUnicode(canvas.filePath).split("/");
+    const folderSegments = parts.slice(0, -1);
+    const parentFolder = ensureFolder(folderSegments);
+
+    const canvasNode: TreeNode = {
+      name: canvas.title,
+      slug: canvas.slug,
+      type: "file",
+      kind: "canvas",
+    };
+
+    if (parentFolder && parentFolder.children) {
+      parentFolder.children.push(canvasNode);
+    } else {
+      rootNodes.push(canvasNode);
     }
   }
 
@@ -649,11 +682,19 @@ export async function buildVaultIndex(
 ): Promise<VaultIndex> {
   const resolvedRoot = path.resolve(vaultDir);
   const markdownFiles: string[] = [];
+  const canvasFiles: string[] = [];
   const assetFiles: string[] = [];
 
-  await scanVaultDirectory(resolvedRoot, resolvedRoot, markdownFiles, assetFiles);
+  await scanVaultDirectory(
+    resolvedRoot,
+    resolvedRoot,
+    markdownFiles,
+    canvasFiles,
+    assetFiles
+  );
 
   const notesBySlug: Record<string, ObsidianNote> = {};
+  const canvasesBySlug: Record<string, ObsidianCanvas> = {};
 
   for (const relPosixPath of markdownFiles) {
     const fullPath = path.join(resolvedRoot, ...relPosixPath.split("/"));
@@ -710,7 +751,22 @@ export async function buildVaultIndex(
     notesBySlug[slug] = note;
   }
 
+  for (const relPosixPath of canvasFiles) {
+    const fullPath = path.join(resolvedRoot, ...relPosixPath.split("/"));
+    const rawJson = await fs.promises.readFile(fullPath, "utf8");
+    const baseName = path.posix.basename(relPosixPath);
+    const title = normalizeUnicode(baseName.replace(/\.canvas$/i, ""));
+
+    canvasesBySlug[relPosixPath] = {
+      slug: relPosixPath,
+      filePath: relPosixPath,
+      title,
+      rawJson,
+    };
+  }
+
   const indexedNotes = Object.values(notesBySlug);
+  const indexedCanvases = Object.values(canvasesBySlug);
 
   const assetsByName: Record<string, string> = {};
   for (const relPosixPath of assetFiles) {
@@ -723,7 +779,7 @@ export async function buildVaultIndex(
     }
   }
 
-  const tree = buildFileTree(indexedNotes);
+  const tree = buildFileTree(indexedNotes, indexedCanvases);
   const backlinksBySlug: Record<string, BacklinkItem[]> = {};
   const outgoingLinksBySlug: Record<string, OutgoingLinkItem[]> = {};
   const unlinkedMentionsBySlug: Record<string, UnlinkedMentionItem[]> = {};
@@ -731,6 +787,7 @@ export async function buildVaultIndex(
 
   const preliminaryIndex: VaultIndex = {
     notesBySlug,
+    canvasesBySlug,
     tree,
     backlinksBySlug,
     outgoingLinksBySlug,
@@ -901,6 +958,7 @@ export async function buildVaultIndex(
 
   return {
     notesBySlug,
+    canvasesBySlug,
     tree,
     backlinksBySlug,
     outgoingLinksBySlug,
@@ -1019,6 +1077,46 @@ export function getNoteBySlug(
   return Object.hasOwn(index.notesBySlug, slug)
     ? index.notesBySlug[slug]
     : null;
+}
+
+/**
+ * Safely looks up a canvas by slug without hitting Object.prototype properties.
+ */
+export function getCanvasBySlug(
+  index: VaultIndex,
+  slug: string
+): ObsidianCanvas | null {
+  return Object.hasOwn(index.canvasesBySlug, slug)
+    ? index.canvasesBySlug[slug]
+    : null;
+}
+
+/**
+ * Resolves a wikilink target ending with `.canvas` against `canvasesBySlug`.
+ */
+export function resolveCanvasLink(
+  rawTarget: string,
+  index: VaultIndex
+): ObsidianCanvas | null {
+  const withoutAlias = rawTarget.split("|")[0].split("#")[0].trim();
+  const cleaned = normalizeUnicode(
+    safeDecodeURIComponent(withoutAlias).replace(/\\/g, "/").replace(/^\.?\//, "")
+  );
+  if (!cleaned.toLowerCase().endsWith(".canvas")) {
+    return null;
+  }
+  if (Object.hasOwn(index.canvasesBySlug, cleaned)) {
+    return index.canvasesBySlug[cleaned];
+  }
+  const cleanedLower = cleaned.toLowerCase();
+  const matches = Object.values(index.canvasesBySlug).filter(
+    (c) =>
+      c.slug.toLowerCase() === cleanedLower ||
+      path.posix.basename(c.slug).toLowerCase() === cleanedLower
+  );
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => a.slug.localeCompare(b.slug));
+  return matches[0];
 }
 
 /**

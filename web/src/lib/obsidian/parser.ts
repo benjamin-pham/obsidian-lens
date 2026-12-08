@@ -11,7 +11,7 @@ import remarkRehype from "remark-rehype";
 import remarkWikiLink from "remark-wiki-link";
 import { unified } from "unified";
 import type { HeadingItem, ParsedNote, VaultIndex } from "./types";
-import { resolveWikiLink, stripObsidianComments } from "./vault";
+import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
 
 export type { HeadingItem, ParsedNote } from "./types";
 
@@ -110,7 +110,7 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
-function extractHeadingSection(
+export function extractHeadingSection(
   rawContent: string,
   targetHeading: string
 ): string | null {
@@ -167,7 +167,7 @@ function extractHeadingSection(
   return lines.slice(startIndex, endIndex).join("\n");
 }
 
-function extractBlockById(rawContent: string, rawBlockId: string): string | null {
+export function extractBlockById(rawContent: string, rawBlockId: string): string | null {
   const blockId = rawBlockId.replace(/^\^/, "").trim();
   if (!/^[a-zA-Z0-9-]+$/.test(blockId)) return null;
 
@@ -232,7 +232,7 @@ function getAssetExtension(rawTarget: string): string {
   return path.posix.extname(targetWithoutHash).toLowerCase();
 }
 
-function resolveAssetPath(
+export function resolveAssetPath(
   rawTarget: string,
   currentSlug: string,
   index: VaultIndex
@@ -690,7 +690,19 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
             ? rawAlias
             : headingText || rawTarget;
 
+        const canvas = resolveCanvasLink(rawTarget, index);
+      if (canvas) {
+        const href = `/notes/${encodePathSegments(canvas.slug)}`;
         data.alias = display;
+        data.permalink = canvas.slug;
+        data.exists = true;
+        data.hName = "a";
+        data.hProperties = { href };
+        data.hChildren = [{ type: "text", value: display }];
+        return;
+      }
+
+      data.alias = display;
         data.exists = true;
         data.hName = "a";
         data.hProperties = {
@@ -710,8 +722,32 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
             : `#${slugifyHeading(heading)}`
           : "";
         const href = `/notes/${encodePathSegments(note.slug)}${hash}`;
+        const canvas = resolveCanvasLink(rawTarget, index);
+      if (canvas) {
+        const href = `/notes/${encodePathSegments(canvas.slug)}`;
         data.alias = display;
+        data.permalink = canvas.slug;
+        data.exists = true;
+        data.hName = "a";
+        data.hProperties = { href };
+        data.hChildren = [{ type: "text", value: display }];
+        return;
+      }
+
+      data.alias = display;
         data.permalink = note.slug;
+        data.exists = true;
+        data.hName = "a";
+        data.hProperties = { href };
+        data.hChildren = [{ type: "text", value: display }];
+        return;
+      }
+
+      const canvas = resolveCanvasLink(rawTarget, index);
+      if (canvas) {
+        const href = `/notes/${encodePathSegments(canvas.slug)}`;
+        data.alias = display;
+        data.permalink = canvas.slug;
         data.exists = true;
         data.hName = "a";
         data.hProperties = { href };
@@ -1094,7 +1130,10 @@ export async function parseNoteMarkdown(
   );
 
   const headings: HeadingItem[] = [];
-  const permalinks = Object.keys(index.notesBySlug);
+  const permalinks = [
+    ...Object.keys(index.notesBySlug),
+    ...Object.keys(index.canvasesBySlug ?? {}),
+  ];
 
   const file = await unified()
     .use(remarkParse)
@@ -1105,7 +1144,9 @@ export async function parseNoteMarkdown(
       permalinks,
       pageResolver: (name: string) => {
         const { note } = resolveWikiLink(name, index);
-        return note ? [note.slug] : [name.trim()];
+        if (note) return [note.slug];
+        const canvas = resolveCanvasLink(name, index);
+        return canvas ? [canvas.slug] : [name.trim()];
       },
       hrefTemplate: (permalink: string) =>
         `/notes/${encodePathSegments(permalink)}`,

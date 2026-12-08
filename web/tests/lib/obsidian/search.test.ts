@@ -29,6 +29,7 @@ function makeIndex(notes: ObsidianNote[]): VaultIndex {
   }
   return {
     notesBySlug,
+    canvasesBySlug: {},
     tree: [],
     backlinksBySlug: {},
     outgoingLinksBySlug: {},
