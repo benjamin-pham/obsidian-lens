@@ -8,7 +8,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
+  --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -173,7 +173,8 @@
   @apply text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary transition-colors;
 }
 
-.obsidian-prose a.broken-wiki-link {
+.obsidian-prose a.broken-wiki-link,
+.obsidian-prose [data-unresolved="true"] {
   @apply text-muted-foreground decoration-dashed decoration-muted-foreground/60 cursor-not-allowed;
 }
 
