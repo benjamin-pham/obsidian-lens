@@ -2,7 +2,11 @@
  * @vitest-environment jsdom
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useWorkspaceStore } from "@/stores/workspace-store";
+import { createDefaultGraphSettings } from "@/lib/obsidian/graph-settings";
+import {
+  GLOBAL_GRAPH_TAB_SLUG,
+  useWorkspaceStore,
+} from "@/stores/workspace-store";
 
 const STORAGE_KEY = "brainspace-workspace";
 
@@ -25,7 +29,9 @@ describe("useWorkspaceStore", () => {
       commandOpen: false,
       commandInitialQuery: "",
       searchQuery: "",
-      globalGraphOpen: false,
+      globalGraphActive: false,
+      globalGraphSettings: createDefaultGraphSettings("global"),
+      localGraphSettings: createDefaultGraphSettings("local"),
     });
   });
 
@@ -80,20 +86,20 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().expandedFolders).toEqual([]);
   });
 
-  it("updates transient modal flags commandOpen and globalGraphOpen", () => {
+  it("updates transient modal flags commandOpen and globalGraphActive", () => {
     expect(useWorkspaceStore.getState().commandOpen).toBe(false);
-    expect(useWorkspaceStore.getState().globalGraphOpen).toBe(false);
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
 
     useWorkspaceStore.getState().setCommandOpen(true);
     expect(useWorkspaceStore.getState().commandOpen).toBe(true);
 
-    useWorkspaceStore.getState().setGlobalGraphOpen(true);
-    expect(useWorkspaceStore.getState().globalGraphOpen).toBe(true);
+    useWorkspaceStore.getState().setGlobalGraphActive(true);
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
 
     useWorkspaceStore.getState().setCommandOpen(false);
-    useWorkspaceStore.getState().setGlobalGraphOpen(false);
+    useWorkspaceStore.getState().setGlobalGraphActive(false);
     expect(useWorkspaceStore.getState().commandOpen).toBe(false);
-    expect(useWorkspaceStore.getState().globalGraphOpen).toBe(false);
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
   });
 
   it("persists workspace preferences via partialize and excludes transient modal flags", () => {
@@ -105,7 +111,7 @@ describe("useWorkspaceStore", () => {
     useWorkspaceStore.getState().setRightPanelTab("backlinks");
     useWorkspaceStore.getState().toggleFolder("Architecture");
     useWorkspaceStore.getState().setCommandOpen(true);
-    useWorkspaceStore.getState().setGlobalGraphOpen(true);
+    useWorkspaceStore.getState().setGlobalGraphActive(true);
 
     const partialized = partialize!(useWorkspaceStore.getState());
     expect(partialized).toEqual({
@@ -119,13 +125,15 @@ describe("useWorkspaceStore", () => {
       splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
+      globalGraphSettings: createDefaultGraphSettings("global"),
+      localGraphSettings: createDefaultGraphSettings("local"),
     });
     expect(partialized).not.toHaveProperty("commandOpen");
     expect(partialized).not.toHaveProperty("commandInitialQuery");
     expect(partialized).not.toHaveProperty("searchQuery");
     expect(partialized).not.toHaveProperty("historyStack");
     expect(partialized).not.toHaveProperty("historyIndex");
-    expect(partialized).not.toHaveProperty("globalGraphOpen");
+    expect(partialized).not.toHaveProperty("globalGraphActive");
 
     const raw = localStorage.getItem(STORAGE_KEY);
     expect(raw).not.toBeNull();
@@ -144,13 +152,15 @@ describe("useWorkspaceStore", () => {
       splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
+      globalGraphSettings: createDefaultGraphSettings("global"),
+      localGraphSettings: createDefaultGraphSettings("local"),
     });
     expect(parsed.state).not.toHaveProperty("commandOpen");
     expect(parsed.state).not.toHaveProperty("commandInitialQuery");
     expect(parsed.state).not.toHaveProperty("searchQuery");
     expect(parsed.state).not.toHaveProperty("historyStack");
     expect(parsed.state).not.toHaveProperty("historyIndex");
-    expect(parsed.state).not.toHaveProperty("globalGraphOpen");
+    expect(parsed.state).not.toHaveProperty("globalGraphActive");
   });
 
   it("rehydrates persisted state from localStorage while keeping modal flags false", async () => {
@@ -175,7 +185,7 @@ describe("useWorkspaceStore", () => {
     expect(state.rightPanelTab).toBe("graph");
     expect(state.expandedFolders).toEqual(["Docs", "Docs/API"]);
     expect(state.commandOpen).toBe(false);
-    expect(state.globalGraphOpen).toBe(false);
+    expect(state.globalGraphActive).toBe(false);
   });
 
   it("supports SSR/Node environments when window is undefined", async () => {
@@ -307,5 +317,49 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().splitNoteSlug).toBe("b");
     useWorkspaceStore.getState().closeSplitNote();
     expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
+  });
+
+  it("manages Global Graph tab lifecycle and separate global/local settings", () => {
+    const store = useWorkspaceStore.getState();
+    store.syncActiveNote("a", "Alpha");
+    store.openGlobalGraphTab();
+    store.openGlobalGraphTab();
+
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
+    expect(
+      useWorkspaceStore
+        .getState()
+        .openTabs.filter((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
+    ).toEqual([{ slug: GLOBAL_GRAPH_TAB_SLUG, title: "Graph view", kind: "graph" }]);
+
+    // Opening a note deactivates graph view but preserves the tab
+    useWorkspaceStore.getState().syncActiveNote("b", "Beta");
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
+    expect(
+      useWorkspaceStore
+        .getState()
+        .openTabs.some((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
+    ).toBe(true);
+
+    // Closing __graph__ clears globalGraphActive and returns null
+    useWorkspaceStore.getState().setGlobalGraphActive(true);
+    expect(useWorkspaceStore.getState().closeTab(GLOBAL_GRAPH_TAB_SLUG, "b")).toBeNull();
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
+    expect(
+      useWorkspaceStore
+        .getState()
+        .openTabs.some((t) => t.slug === GLOBAL_GRAPH_TAB_SLUG)
+    ).toBe(false);
+
+    // Independent global/local settings updates & resets
+    useWorkspaceStore.getState().updateGraphSettings("global", (prev) => ({
+      ...prev,
+      display: { ...prev.display, showArrows: true },
+    }));
+    expect(useWorkspaceStore.getState().globalGraphSettings.display.showArrows).toBe(true);
+    expect(useWorkspaceStore.getState().localGraphSettings.display.showArrows).toBe(false);
+
+    useWorkspaceStore.getState().resetGraphSettings("global");
+    expect(useWorkspaceStore.getState().globalGraphSettings.display.showArrows).toBe(false);
   });
 });

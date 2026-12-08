@@ -7,10 +7,20 @@ import {
   type StateStorage,
 } from "zustand/middleware";
 
+import {
+  createDefaultGraphSettings,
+  normalizeGraphSettings,
+  type GraphMode,
+  type GraphSettings,
+} from "@/lib/obsidian/graph-settings";
+
+export const GLOBAL_GRAPH_TAB_SLUG = "__graph__";
+
 export interface WorkspaceTab {
   slug: string;
   title: string;
   pinned?: boolean;
+  kind?: "note" | "graph";
 }
 
 const MAX_OPEN_TABS = 20;
@@ -41,7 +51,9 @@ export interface WorkspaceState {
   commandInitialQuery: string;
   searchQuery: string;
   searchOpenNonce: number;
-  globalGraphOpen: boolean;
+  globalGraphActive: boolean;
+  globalGraphSettings: GraphSettings;
+  localGraphSettings: GraphSettings;
   toggleLeftSidebar: () => void;
   setLeftSidebarOpen: (open: boolean) => void;
   toggleRightSidebar: () => void;
@@ -64,7 +76,13 @@ export interface WorkspaceState {
   goForward: () => string | null;
   openSplitNote: (slug: string) => void;
   closeSplitNote: () => void;
-  setGlobalGraphOpen: (open: boolean) => void;
+  openGlobalGraphTab: () => void;
+  setGlobalGraphActive: (active: boolean) => void;
+  updateGraphSettings: (
+    mode: GraphMode,
+    updater: (prev: GraphSettings) => GraphSettings
+  ) => void;
+  resetGraphSettings: (mode: GraphMode) => void;
 }
 
 const noopStorage: StateStorage = {
@@ -95,7 +113,9 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       commandInitialQuery: "",
       searchQuery: "",
       searchOpenNonce: 0,
-      globalGraphOpen: false,
+      globalGraphActive: false,
+      globalGraphSettings: createDefaultGraphSettings("global"),
+      localGraphSettings: createDefaultGraphSettings("local"),
       toggleLeftSidebar: () =>
         set((state) => ({ leftSidebarOpen: !state.leftSidebarOpen })),
       setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
@@ -184,6 +204,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             openTabs: nextTabs,
             historyStack: nextHistory,
             historyIndex: nextIndex,
+            globalGraphActive: false,
           };
         });
       },
@@ -194,12 +215,18 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return null;
         }
         const nextTabs = state.openTabs.filter((t) => t.slug !== slug);
+        if (slug === GLOBAL_GRAPH_TAB_SLUG) {
+          set({ openTabs: nextTabs, globalGraphActive: false });
+          return null;
+        }
         set({ openTabs: nextTabs });
 
         if (slug !== currentSlug || nextTabs.length === 0) {
           return null;
         }
-        const isValid = (t: WorkspaceTab) => !validSlugs || validSlugs.has(t.slug);
+        const isValid = (t: WorkspaceTab) =>
+          t.slug !== GLOBAL_GRAPH_TAB_SLUG &&
+          (!validSlugs || validSlugs.has(t.slug));
         for (let i = idx; i < nextTabs.length; i++) {
           if (isValid(nextTabs[i])) return nextTabs[i].slug;
         }
@@ -225,19 +252,58 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const state = get();
         if (state.historyIndex <= 0) return null;
         const nextIndex = state.historyIndex - 1;
-        set({ historyIndex: nextIndex });
+        set({ historyIndex: nextIndex, globalGraphActive: false });
         return state.historyStack[nextIndex] ?? null;
       },
       goForward: () => {
         const state = get();
         if (state.historyIndex >= state.historyStack.length - 1) return null;
         const nextIndex = state.historyIndex + 1;
-        set({ historyIndex: nextIndex });
+        set({ historyIndex: nextIndex, globalGraphActive: false });
         return state.historyStack[nextIndex] ?? null;
       },
       openSplitNote: (slug) => set({ splitNoteSlug: slug }),
       closeSplitNote: () => set({ splitNoteSlug: null }),
-      setGlobalGraphOpen: (open) => set({ globalGraphOpen: open }),
+      openGlobalGraphTab: () =>
+        set((state) => {
+          const exists = state.openTabs.some(
+            (t) => t.slug === GLOBAL_GRAPH_TAB_SLUG
+          );
+          if (exists) {
+            return { globalGraphActive: true };
+          }
+          const nextTabs: WorkspaceTab[] = [
+            ...state.openTabs,
+            { slug: GLOBAL_GRAPH_TAB_SLUG, title: "Graph view", kind: "graph" },
+          ];
+          while (nextTabs.length > MAX_OPEN_TABS) {
+            const firstUnpinned = nextTabs.findIndex(
+              (t) => !t.pinned && t.slug !== GLOBAL_GRAPH_TAB_SLUG
+            );
+            if (firstUnpinned === -1) {
+              nextTabs.shift();
+            } else {
+              nextTabs.splice(firstUnpinned, 1);
+            }
+          }
+          return { openTabs: nextTabs, globalGraphActive: true };
+        }),
+      setGlobalGraphActive: (active) => set({ globalGraphActive: active }),
+      updateGraphSettings: (mode, updater) =>
+        set((state) => {
+          const key =
+            mode === "global" ? "globalGraphSettings" : "localGraphSettings";
+          const next = normalizeGraphSettings(updater(state[key]), mode);
+          return { [key]: next } as Partial<WorkspaceState>;
+        }),
+      resetGraphSettings: (mode) =>
+        set(() => {
+          const key =
+            mode === "global" ? "globalGraphSettings" : "localGraphSettings";
+          return {
+            [key]: createDefaultGraphSettings(mode),
+          } as Partial<WorkspaceState>;
+        }),
     }),
     {
       name: "brainspace-workspace",
@@ -257,7 +323,24 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         splitNoteSlug: state.splitNoteSlug,
         readableLineLength: state.readableLineLength,
         propertiesCollapsed: state.propertiesCollapsed,
+        globalGraphSettings: state.globalGraphSettings,
+        localGraphSettings: state.localGraphSettings,
       }),
+      merge: (persistedState, currentState) => {
+        const persisted = (persistedState ?? {}) as Partial<WorkspaceState>;
+        return {
+          ...currentState,
+          ...persisted,
+          globalGraphSettings: normalizeGraphSettings(
+            persisted.globalGraphSettings,
+            "global"
+          ),
+          localGraphSettings: normalizeGraphSettings(
+            persisted.localGraphSettings,
+            "local"
+          ),
+        };
+      },
     },
   ),
 );
