@@ -47,3 +47,14 @@ export interface VaultIndex {
   graph: GraphData;
   assetsByName: Record<string, string>;
 }
+
+export interface HeadingItem {
+  id: string;
+  text: string;
+  level: number;
+}
+
+export interface ParsedNote {
+  html: string;
+  headings: HeadingItem[];
+}

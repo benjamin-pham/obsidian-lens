@@ -1,0 +1,713 @@
+import crypto from "node:crypto";
+import path from "node:path";
+import rehypeKatex from "rehype-katex";
+import rehypePrettyCode from "rehype-pretty-code";
+import rehypeStringify from "rehype-stringify";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import remarkObsidianCallout from "remark-obsidian-callout";
+import remarkParse from "remark-parse";
+import remarkRehype from "remark-rehype";
+import remarkWikiLink from "remark-wiki-link";
+import { unified } from "unified";
+import type { HeadingItem, ParsedNote, VaultIndex } from "./types";
+import { resolveWikiLink } from "./vault";
+
+export type { HeadingItem, ParsedNote } from "./types";
+
+const MAX_EMBED_DEPTH = 2;
+
+const IMAGE_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".svg",
+  ".webp",
+  ".avif",
+  ".bmp",
+  ".ico",
+]);
+
+const ASSET_EXTENSIONS = new Set([
+  ...IMAGE_EXTENSIONS,
+  ".mp4",
+  ".webm",
+  ".ogg",
+  ".mp3",
+  ".wav",
+  ".pdf",
+]);
+
+interface GenericAstNode {
+  type: string;
+  value?: string;
+  tagName?: string;
+  properties?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  children?: GenericAstNode[];
+}
+
+function walkAst(
+  node: GenericAstNode,
+  visitor: (node: GenericAstNode) => void
+): void {
+  visitor(node);
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      walkAst(child, visitor);
+    }
+  }
+}
+
+function extractTextFromHast(node: GenericAstNode): string {
+  if (typeof node.value === "string") {
+    return node.value;
+  }
+  if (!Array.isArray(node.children)) {
+    return "";
+  }
+  return node.children.map(extractTextFromHast).join("");
+}
+
+function slugifyHeading(text: string): string {
+  const normalized = text
+    .normalize("NFC")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .trim()
+    .replace(/[\s-]+/g, "-");
+  return normalized;
+}
+
+function encodePathSegments(pathValue: string): string {
+  return pathValue
+    .split("/")
+    .filter((segment) => segment.length > 0)
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function safeDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function splitEmbedInner(rawInner: string): {
+  rawTarget: string;
+  rawAlias?: string;
+} {
+  const pipeIndex = rawInner.indexOf("|");
+  if (pipeIndex === -1) {
+    return { rawTarget: rawInner.trim() };
+  }
+  return {
+    rawTarget: rawInner.slice(0, pipeIndex).trim(),
+    rawAlias: rawInner.slice(pipeIndex + 1).trim(),
+  };
+}
+
+function getAssetExtension(rawTarget: string): string {
+  const targetWithoutHash = rawTarget.split("#")[0].trim();
+  return path.posix.extname(targetWithoutHash).toLowerCase();
+}
+
+function resolveAssetPath(
+  rawTarget: string,
+  currentSlug: string,
+  index: VaultIndex
+): string {
+  const targetWithoutHash = rawTarget.split("#")[0].trim();
+  const cleaned = safeDecodeURIComponent(targetWithoutHash)
+    .replace(/\\/g, "/")
+    .replace(/^\.?\//, "")
+    .normalize("NFC");
+
+  if (Object.hasOwn(index.assetsByName, cleaned)) {
+    return index.assetsByName[cleaned];
+  }
+
+  const currentFolder = path.posix.dirname(currentSlug);
+  if (currentFolder && currentFolder !== ".") {
+    const relativeCandidate = path.posix.normalize(
+      `${currentFolder}/${cleaned}`
+    );
+    if (Object.hasOwn(index.assetsByName, relativeCandidate)) {
+      return index.assetsByName[relativeCandidate];
+    }
+  }
+
+  const baseName = path.posix.basename(cleaned);
+  if (Object.hasOwn(index.assetsByName, baseName)) {
+    return index.assetsByName[baseName];
+  }
+
+  const cleanedLower = cleaned.toLowerCase();
+  const baseLower = baseName.toLowerCase();
+  for (const key of Object.keys(index.assetsByName).sort()) {
+    if (key.toLowerCase() === cleanedLower || key.toLowerCase() === baseLower) {
+      return index.assetsByName[key];
+    }
+  }
+
+  return cleaned;
+}
+
+function buildEmbedWrapper(
+  html: string,
+  attrs: Record<string, string>,
+  inline: boolean
+): string {
+  const attrString = Object.entries(attrs)
+    .map(([key, val]) => `${key}="${escapeHtml(val)}"`)
+    .join(" ");
+  const tag = inline ? "span" : "div";
+  return `<${tag} ${attrString}>${html}</${tag}>`;
+}
+
+async function resolveEmbedReplacement(
+  rawInner: string,
+  currentSlug: string,
+  index: VaultIndex,
+  depth: number,
+  visited: Set<string>,
+  placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
+  tokenPrefix: string
+): Promise<string> {
+  const { rawTarget, rawAlias } = splitEmbedInner(rawInner);
+  const ext = getAssetExtension(rawTarget);
+
+  if (ASSET_EXTENSIONS.has(ext)) {
+    const resolvedAsset = resolveAssetPath(rawTarget, currentSlug, index);
+    const assetUrl = `/api/assets/${encodePathSegments(resolvedAsset)}`;
+    const isDimensionAlias =
+      typeof rawAlias === "string" && /^\d+(x\d+)?$/i.test(rawAlias);
+    const altText =
+      rawAlias && !isDimensionAlias
+        ? rawAlias
+        : path.posix.basename(resolvedAsset);
+    const safeAlt = altText.replace(/[\[\]]/g, "");
+
+    if (IMAGE_EXTENSIONS.has(ext)) {
+      return `![${safeAlt}](${assetUrl})`;
+    }
+    return `[${safeAlt}](${assetUrl})`;
+  }
+
+  const token = `${tokenPrefix}ITEM${placeholders.size}END`;
+  const { note: targetNote } = resolveWikiLink(rawInner, index);
+
+  if (!targetNote) {
+    const label = rawAlias || rawTarget;
+    const missingText = `Unresolved embed: ${escapeHtml(label)}`;
+    placeholders.set(token, {
+      blockHtml: buildEmbedWrapper(
+        missingText,
+        {
+          class: "obsidian-embed obsidian-embed-missing",
+          "data-unresolved": "true",
+        },
+        false
+      ),
+      inlineHtml: buildEmbedWrapper(
+        missingText,
+        {
+          class: "obsidian-embed obsidian-embed-missing",
+          "data-unresolved": "true",
+        },
+        true
+      ),
+    });
+    return token;
+  }
+
+  if (visited.has(targetNote.slug)) {
+    const cycleText = `Embed cycle detected: ${escapeHtml(targetNote.title)}`;
+    placeholders.set(token, {
+      blockHtml: buildEmbedWrapper(
+        cycleText,
+        {
+          class: "obsidian-embed obsidian-embed-cycle",
+          "data-embed-cycle": "true",
+          "data-embed-slug": targetNote.slug,
+        },
+        false
+      ),
+      inlineHtml: buildEmbedWrapper(
+        cycleText,
+        {
+          class: "obsidian-embed obsidian-embed-cycle",
+          "data-embed-cycle": "true",
+          "data-embed-slug": targetNote.slug,
+        },
+        true
+      ),
+    });
+    return token;
+  }
+
+  if (depth >= MAX_EMBED_DEPTH) {
+    const depthText = `Embed depth limit (${MAX_EMBED_DEPTH}) reached: ${escapeHtml(targetNote.title)}`;
+    placeholders.set(token, {
+      blockHtml: buildEmbedWrapper(
+        depthText,
+        {
+          class: "obsidian-embed obsidian-embed-depth-limit",
+          "data-embed-depth-limit": "true",
+          "data-embed-slug": targetNote.slug,
+        },
+        false
+      ),
+      inlineHtml: buildEmbedWrapper(
+        depthText,
+        {
+          class: "obsidian-embed obsidian-embed-depth-limit",
+          "data-embed-depth-limit": "true",
+          "data-embed-slug": targetNote.slug,
+        },
+        true
+      ),
+    });
+    return token;
+  }
+
+  const nextVisited = new Set(visited);
+  nextVisited.add(targetNote.slug);
+
+  const childParsed = await parseNoteMarkdown(
+    targetNote.rawContent,
+    targetNote.slug,
+    index,
+    {
+      depth: depth + 1,
+      visited: nextVisited,
+    }
+  );
+
+  placeholders.set(token, {
+    blockHtml: buildEmbedWrapper(
+      childParsed.html,
+      {
+        class: "obsidian-embed",
+        "data-embed-slug": targetNote.slug,
+      },
+      false
+    ),
+    inlineHtml: buildEmbedWrapper(
+      childParsed.html,
+      {
+        class: "obsidian-embed",
+        "data-embed-slug": targetNote.slug,
+      },
+      true
+    ),
+  });
+
+  return token;
+}
+
+async function replaceEmbedsInSegment(
+  segment: string,
+  currentSlug: string,
+  index: VaultIndex,
+  depth: number,
+  visited: Set<string>,
+  placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
+  tokenPrefix: string
+): Promise<string> {
+  const embedPattern = /!\[\[([^\]\r\n]+)\]\]/g;
+  let result = "";
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = embedPattern.exec(segment)) !== null) {
+    result += segment.slice(lastIndex, match.index);
+    const replacement = await resolveEmbedReplacement(
+      match[1],
+      currentSlug,
+      index,
+      depth,
+      visited,
+      placeholders,
+      tokenPrefix
+    );
+    result += replacement;
+    lastIndex = match.index + match[0].length;
+  }
+
+  result += segment.slice(lastIndex);
+  return result;
+}
+
+async function preprocessLineOutsideInlineCode(
+  line: string,
+  currentSlug: string,
+  index: VaultIndex,
+  depth: number,
+  visited: Set<string>,
+  placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
+  tokenPrefix: string
+): Promise<string> {
+  let result = "";
+  let cursor = 0;
+
+  while (cursor < line.length) {
+    const tickIndex = line.indexOf("`", cursor);
+    if (tickIndex === -1) {
+      result += await replaceEmbedsInSegment(
+        line.slice(cursor),
+        currentSlug,
+        index,
+        depth,
+        visited,
+        placeholders,
+        tokenPrefix
+      );
+      break;
+    }
+
+    if (tickIndex > cursor) {
+      result += await replaceEmbedsInSegment(
+        line.slice(cursor, tickIndex),
+        currentSlug,
+        index,
+        depth,
+        visited,
+        placeholders,
+        tokenPrefix
+      );
+    }
+
+    let tickCount = 0;
+    while (
+      tickIndex + tickCount < line.length &&
+      line[tickIndex + tickCount] === "`"
+    ) {
+      tickCount++;
+    }
+
+    const closingDelimiter = "`".repeat(tickCount);
+    const closeIndex = line.indexOf(closingDelimiter, tickIndex + tickCount);
+
+    if (closeIndex !== -1) {
+      const afterClose = closeIndex + tickCount;
+      if (afterClose >= line.length || line[afterClose] !== "`") {
+        result += line.slice(tickIndex, afterClose);
+        cursor = afterClose;
+        continue;
+      }
+    }
+
+    result += closingDelimiter;
+    cursor = tickIndex + tickCount;
+  }
+
+  return result;
+}
+
+async function preprocessEmbeds(
+  rawContent: string,
+  currentSlug: string,
+  index: VaultIndex,
+  depth: number,
+  visited: Set<string>
+): Promise<{
+  markdown: string;
+  placeholders: Map<string, { blockHtml: string; inlineHtml: string }>;
+}> {
+  const tokenPrefix = `OBSIDIANEMBED${crypto.randomUUID().replace(/-/g, "").toUpperCase()}`;
+  const placeholders = new Map<
+    string,
+    { blockHtml: string; inlineHtml: string }
+  >();
+
+  const lines = rawContent.split(/\r?\n/);
+  const processedLines: string[] = [];
+
+  let activeFenceChar: "`" | "~" | null = null;
+  let activeFenceLen = 0;
+
+  for (const line of lines) {
+    const trimmedStart = line.replace(/^ {0,3}/, "");
+
+    if (activeFenceChar !== null) {
+      const fenceMatch = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
+      if (
+        fenceMatch &&
+        fenceMatch[1][0] === activeFenceChar &&
+        fenceMatch[1].length >= activeFenceLen
+      ) {
+        activeFenceChar = null;
+        activeFenceLen = 0;
+      }
+      processedLines.push(line);
+      continue;
+    }
+
+    const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+    if (openFence) {
+      const fence = openFence[1];
+      const infoString = openFence[2];
+      if (!(fence[0] === "`" && infoString.includes("`"))) {
+        activeFenceChar = fence[0] as "`" | "~";
+        activeFenceLen = fence.length;
+        processedLines.push(line);
+        continue;
+      }
+    }
+
+    if (!line.includes("![[")) {
+      processedLines.push(line);
+      continue;
+    }
+
+    processedLines.push(
+      await preprocessLineOutsideInlineCode(
+        line,
+        currentSlug,
+        index,
+        depth,
+        visited,
+        placeholders,
+        tokenPrefix
+      )
+    );
+  }
+
+  return {
+    markdown: processedLines.join("\n"),
+    placeholders,
+  };
+}
+
+function remarkEnhanceWikiLinks(index: VaultIndex) {
+  return (tree: GenericAstNode) => {
+    walkAst(tree, (node) => {
+      if (node.type !== "wikiLink") {
+        return;
+      }
+
+      const rawTarget = (node.value ?? "").trim();
+      const data = (node.data ??= {});
+      const rawAlias =
+        typeof data.alias === "string" ? data.alias.trim() : rawTarget;
+
+      if (rawTarget.startsWith("#")) {
+        const headingText = rawTarget.slice(1).trim();
+        const headingId = slugifyHeading(headingText);
+        const display =
+          rawAlias !== rawTarget && rawAlias.length > 0
+            ? rawAlias
+            : headingText || rawTarget;
+
+        data.alias = display;
+        data.exists = true;
+        data.hName = "a";
+        data.hProperties = {
+          href: `#${headingId}`,
+        };
+        data.hChildren = [{ type: "text", value: display }];
+        return;
+      }
+
+      const { note, heading } = resolveWikiLink(rawTarget, index);
+      const display = rawAlias.length > 0 ? rawAlias : rawTarget;
+
+      if (note) {
+        const hash = heading ? `#${slugifyHeading(heading)}` : "";
+        const href = `/notes/${encodePathSegments(note.slug)}${hash}`;
+        data.alias = display;
+        data.permalink = note.slug;
+        data.exists = true;
+        data.hName = "a";
+        data.hProperties = { href };
+        data.hChildren = [{ type: "text", value: display }];
+        return;
+      }
+
+      const targetWithoutHeading = rawTarget.split("#")[0].trim();
+      const fallbackSlug = targetWithoutHeading
+        .replace(/\\/g, "/")
+        .replace(/^\.?\//, "")
+        .replace(/\.md$/i, "");
+      const hash = heading ? `#${slugifyHeading(heading)}` : "";
+      const href = `/notes/${encodePathSegments(fallbackSlug)}${hash}`;
+
+      data.alias = display;
+      data.exists = false;
+      data.hName = "a";
+      data.hProperties = {
+        href,
+        "data-unresolved": "true",
+      };
+      data.hChildren = [{ type: "text", value: display }];
+    });
+  };
+}
+
+function isMermaidCodeBlock(node: GenericAstNode): boolean {
+  if (
+    node.type !== "element" ||
+    node.tagName !== "pre" ||
+    !Array.isArray(node.children) ||
+    node.children.length !== 1
+  ) {
+    return false;
+  }
+  const codeNode = node.children[0];
+  if (codeNode.type !== "element" || codeNode.tagName !== "code") {
+    return false;
+  }
+  const classNames = codeNode.properties?.className;
+  return Array.isArray(classNames) && classNames.includes("language-mermaid");
+}
+
+function rehypePreserveMermaidBeforePrettyCode() {
+  return (tree: GenericAstNode) => {
+    walkAst(tree, (node) => {
+      if (isMermaidCodeBlock(node)) {
+        node.tagName = "div";
+        node.properties = {
+          ...(node.properties ?? {}),
+          "data-mermaid-preserve": "true",
+        };
+      }
+    });
+  };
+}
+
+function rehypeRestoreMermaidAfterPrettyCode() {
+  return (tree: GenericAstNode) => {
+    walkAst(tree, (node) => {
+      if (
+        node.type === "element" &&
+        node.tagName === "div" &&
+        node.properties?.["data-mermaid-preserve"] === "true"
+      ) {
+        node.tagName = "pre";
+        delete node.properties["data-mermaid-preserve"];
+      }
+    });
+  };
+}
+
+function rehypeExtractHeadings(headings: HeadingItem[]) {
+  const seenIds = new Map<string, number>();
+
+  return (tree: GenericAstNode) => {
+    walkAst(tree, (node) => {
+      if (
+        node.type !== "element" ||
+        typeof node.tagName !== "string" ||
+        !/^h[1-6]$/.test(node.tagName)
+      ) {
+        return;
+      }
+
+      const level = Number(node.tagName[1]);
+      const text = extractTextFromHast(node).trim();
+      const baseSlug = slugifyHeading(text) || "heading";
+      const seenCount = seenIds.get(baseSlug) ?? 0;
+      const id = seenCount === 0 ? baseSlug : `${baseSlug}-${seenCount}`;
+      seenIds.set(baseSlug, seenCount + 1);
+
+      node.properties = {
+        ...(node.properties ?? {}),
+        id,
+      };
+
+      headings.push({ id, text, level });
+    });
+  };
+}
+
+export async function parseNoteMarkdown(
+  rawContent: string,
+  currentSlug: string,
+  index: VaultIndex,
+  options?: { depth?: number; visited?: Set<string> }
+): Promise<ParsedNote> {
+  const depth = options?.depth ?? 0;
+  const visited = new Set(options?.visited ?? []);
+  if (currentSlug) {
+    visited.add(currentSlug);
+  }
+
+  const { markdown, placeholders } = await preprocessEmbeds(
+    rawContent,
+    currentSlug,
+    index,
+    depth,
+    visited
+  );
+
+  const headings: HeadingItem[] = [];
+  const permalinks = Object.keys(index.notesBySlug);
+
+  const file = await unified()
+    .use(remarkParse)
+    .use(remarkGfm)
+    .use(remarkMath)
+    .use(remarkWikiLink, {
+      aliasDivider: "|",
+      permalinks,
+      pageResolver: (name: string) => {
+        const { note } = resolveWikiLink(name, index);
+        return note ? [note.slug] : [name.trim()];
+      },
+      hrefTemplate: (permalink: string) =>
+        `/notes/${encodePathSegments(permalink)}`,
+    })
+    .use(() => remarkEnhanceWikiLinks(index))
+    .use(remarkObsidianCallout)
+    .use(remarkRehype, { allowDangerousHtml: true })
+    .use(rehypeKatex)
+    .use(rehypePreserveMermaidBeforePrettyCode)
+    .use(rehypePrettyCode, {
+      theme: {
+        light: "github-light",
+        dark: "github-dark",
+      },
+      keepBackground: false,
+    })
+    .use(rehypeRestoreMermaidAfterPrettyCode)
+    .use(() => rehypeExtractHeadings(headings))
+    .use(rehypeStringify, { allowDangerousHtml: true })
+    .process(markdown);
+
+  let html = String(file);
+
+  for (const [token, replacement] of placeholders.entries()) {
+    const escapedToken = escapeRegExp(token);
+    html = html.replace(
+      new RegExp(`<p>\\s*${escapedToken}\\s*</p>`, "g"),
+      () => replacement.blockHtml
+    );
+    html = html.replace(
+      new RegExp(escapedToken, "g"),
+      () => replacement.inlineHtml
+    );
+  }
+
+  return {
+    html,
+    headings,
+  };
+}

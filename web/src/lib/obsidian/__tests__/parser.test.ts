@@ -1,0 +1,250 @@
+import { describe, expect, it } from "vitest";
+import { parseNoteMarkdown } from "../parser";
+import type { ObsidianNote, VaultIndex } from "../types";
+
+function makeNote(
+  slug: string,
+  rawContent: string,
+  overrides: Partial<ObsidianNote> = {}
+): ObsidianNote {
+  const parts = slug.split("/");
+  const defaultTitle = parts[parts.length - 1];
+  return {
+    slug,
+    filePath: `${slug}.md`,
+    title: overrides.title ?? defaultTitle,
+    tags: overrides.tags ?? [],
+    aliases: overrides.aliases ?? [],
+    rawContent,
+    excerpt: overrides.excerpt ?? rawContent.slice(0, 80),
+    ...overrides,
+  };
+}
+
+function makeIndex(
+  notes: ObsidianNote[],
+  assetsByName: Record<string, string> = {}
+): VaultIndex {
+  const notesBySlug: Record<string, ObsidianNote> = {};
+  for (const note of notes) {
+    notesBySlug[note.slug] = note;
+  }
+  return {
+    notesBySlug,
+    tree: [],
+    backlinksBySlug: {},
+    graph: { nodes: [], links: [] },
+    assetsByName,
+  };
+}
+
+describe("parseNoteMarkdown", () => {
+  it("renders resolved wikilinks with alias, short name, and heading fragment", async () => {
+    const index = makeIndex([
+      makeNote("existing-note", "# Existing"),
+      makeNote("concepts/knowledge-graph", "# Architecture\nDetails.", {
+        aliases: ["KG"],
+      }),
+    ]);
+
+    const result = await parseNoteMarkdown(
+      "Link to [[existing-note|Display]], [[existing-note]], and [[KG#Architecture|See Arch]].",
+      "home",
+      index
+    );
+
+    expect(result.html).toContain('<a href="/notes/existing-note">Display</a>');
+    expect(result.html).toContain(
+      '<a href="/notes/existing-note">existing-note</a>'
+    );
+    expect(result.html).toContain(
+      '<a href="/notes/concepts/knowledge-graph#architecture">See Arch</a>'
+    );
+  });
+
+  it("renders unresolved wikilinks with data-unresolved=\"true\" without crashing", async () => {
+    const index = makeIndex([makeNote("existing-note", "# Existing")]);
+
+    const result = await parseNoteMarkdown(
+      "Broken [[missing-note]] and [[other-missing|Custom Label]].",
+      "home",
+      index
+    );
+
+    expect(result.html).toMatch(
+      /<a[^>]*data-unresolved="true"[^>]*>missing-note<\/a>/
+    );
+    expect(result.html).toMatch(
+      /<a[^>]*data-unresolved="true"[^>]*>Custom Label<\/a>/
+    );
+  });
+
+  it("renders Obsidian callout syntax with data-callout attribute", async () => {
+    const index = makeIndex([]);
+
+    const result = await parseNoteMarkdown(
+      "> [!warning] Title\n> Body",
+      "home",
+      index
+    );
+
+    expect(result.html).toContain('data-callout="warning"');
+    expect(result.html).toContain("Title");
+    expect(result.html).toContain("Body");
+  });
+
+  it("renders raw braces, angle-bracket tags, and LaTeX math safely without MDX errors", async () => {
+    const index = makeIndex([]);
+
+    const result = await parseNoteMarkdown(
+      [
+        "Raw { } and {expression} and <tag> in prose.",
+        "",
+        "Inline math: $E = mc^2$.",
+        "",
+        "$$",
+        "\\int_0^1 x^2 \\, dx = \\frac{1}{3}",
+        "$$",
+      ].join("\n"),
+      "math-note",
+      index
+    );
+
+    expect(result.html).toContain("{ }");
+    expect(result.html).toContain("{expression}");
+    expect(result.html).toContain("<tag>");
+    expect(result.html).toContain("katex");
+  });
+
+  it("embeds child notes and halts embed cycles and deep chains at max depth 2", async () => {
+    const noteA = makeNote("A", "# Note A\n\n![[B]]");
+    const noteB = makeNote("B", "Inside B\n\n![[A]]");
+    const childNote = makeNote("child-note", "Child **content** here.");
+    const parentNote = makeNote("parent", "Parent intro\n\n![[child-note]]");
+
+    const index = makeIndex([noteA, noteB, childNote, parentNote]);
+
+    const embedded = await parseNoteMarkdown(
+      parentNote.rawContent,
+      "parent",
+      index
+    );
+    expect(embedded.html).toContain("Parent intro");
+    expect(embedded.html).toContain("Child <strong>content</strong> here.");
+
+    const cyclic = await parseNoteMarkdown(noteA.rawContent, "A", index);
+    expect(cyclic.html).toContain("Note A");
+    expect(cyclic.html).toContain("Inside B");
+    expect(cyclic.html).toMatch(/cycle/i);
+  });
+
+  it("enforces max embed depth of 2 for non-cyclic chains while allowing sibling embeds", async () => {
+    const d = makeNote("D", "Level 3 D content");
+    const c = makeNote("C", "Level 2 C content\n\n![[D]]");
+    const b = makeNote("B", "Level 1 B content\n\n![[C]]");
+    const a = makeNote("A", "Root A content\n\n![[B]]");
+    const diamond = makeNote(
+      "diamond",
+      "First: ![[C]]\n\nSecond: ![[C]]"
+    );
+
+    const index = makeIndex([a, b, c, d, diamond]);
+
+    const deepResult = await parseNoteMarkdown(a.rawContent, "A", index);
+    expect(deepResult.html).toContain("Root A content");
+    expect(deepResult.html).toContain("Level 1 B content");
+    expect(deepResult.html).toContain("Level 2 C content");
+    expect(deepResult.html).not.toContain("Level 3 D content");
+    expect(deepResult.html).toMatch(/depth/i);
+
+    const diamondResult = await parseNoteMarkdown(
+      diamond.rawContent,
+      "diamond",
+      index
+    );
+    expect(
+      diamondResult.html.match(/Level 2 C content/g)?.length ?? 0
+    ).toBe(2);
+  });
+
+  it("rewrites image embeds to /api/assets/* and ignores embeds inside code blocks", async () => {
+    const index = makeIndex([], {
+      "assets/diagram.png": "assets/diagram.png",
+      "diagram.png": "assets/diagram.png",
+    });
+
+    const result = await parseNoteMarkdown(
+      [
+        "Image: ![[photo.png]]",
+        "",
+        "Indexed asset: ![[diagram.png]]",
+        "",
+        "Inline code: `![[photo.png]]`",
+        "",
+        "```markdown",
+        "![[child-note]]",
+        "```",
+      ].join("\n"),
+      "media",
+      index
+    );
+
+    expect(result.html).toContain('src="/api/assets/photo.png"');
+    expect(result.html).toContain('src="/api/assets/assets/diagram.png"');
+    expect(result.html).toContain("<code>![[photo.png]]</code>");
+    expect(result.html).not.toContain("obsidian-embed");
+    expect(result.html.replace(/<[^>]+>/g, "")).toContain("![[child-note]]");
+  });
+
+  it("extracts headings with id, text, and level for Outline TOC and deduplicates IDs", async () => {
+    const index = makeIndex([]);
+
+    const result = await parseNoteMarkdown(
+      [
+        "# Main Title",
+        "## Overview",
+        "### Details",
+        "## Overview",
+        "## Ghi chú lập trình",
+      ].join("\n"),
+      "toc-note",
+      index
+    );
+
+    expect(result.headings).toEqual([
+      { id: "main-title", text: "Main Title", level: 1 },
+      { id: "overview", text: "Overview", level: 2 },
+      { id: "details", text: "Details", level: 3 },
+      { id: "overview-1", text: "Overview", level: 2 },
+      { id: "ghi-chú-lập-trình", text: "Ghi chú lập trình", level: 2 },
+    ]);
+
+    expect(result.html).toContain('id="main-title"');
+    expect(result.html).toContain('id="overview-1"');
+    expect(result.html).toContain('id="ghi-chú-lập-trình"');
+  });
+
+  it("highlights fenced code blocks with dual themes and preserves mermaid blocks", async () => {
+    const index = makeIndex([]);
+
+    const result = await parseNoteMarkdown(
+      [
+        "```ts",
+        "const answer: number = 42;",
+        "```",
+        "",
+        "```mermaid",
+        "graph TD;",
+        "  A-->B;",
+        "```",
+      ].join("\n"),
+      "code-note",
+      index
+    );
+
+    expect(result.html).toContain("--shiki-light");
+    expect(result.html).toContain("--shiki-dark");
+    expect(result.html).toContain('class="language-mermaid"');
+    expect(result.html).toContain("graph TD;");
+  });
+});
