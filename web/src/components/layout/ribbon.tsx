@@ -31,7 +31,8 @@ export function Ribbon() {
   const toggleLeftSidebar = useWorkspaceStore((s) => s.toggleLeftSidebar);
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
   const setCommandOpen = useWorkspaceStore((s) => s.setCommandOpen);
-  const setGlobalGraphOpen = useWorkspaceStore((s) => s.setGlobalGraphOpen);
+  const globalGraphActive = useWorkspaceStore((s) => s.globalGraphActive);
+  const openGlobalGraphTab = useWorkspaceStore((s) => s.openGlobalGraphTab);
 
   const isDark = mounted && resolvedTheme === "dark";
 
@@ -85,14 +86,20 @@ export function Ribbon() {
               <Button
                 variant="ghost"
                 size="icon-sm"
-                onClick={() => setGlobalGraphOpen(true)}
+                onClick={() => openGlobalGraphTab()}
                 aria-label="Open graph view"
+                aria-pressed={mounted ? globalGraphActive : undefined}
+                className={cn(
+                  mounted &&
+                    globalGraphActive &&
+                    "bg-sidebar-accent text-sidebar-accent-foreground",
+                )}
               />
             }
           >
             <GitFork className="size-4" />
           </TooltipTrigger>
-          <TooltipContent side="right">Open global graph</TooltipContent>
+          <TooltipContent side="right">Open global graph (Ctrl/Cmd + G)</TooltipContent>
         </Tooltip>
       </div>
 

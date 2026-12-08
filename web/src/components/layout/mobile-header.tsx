@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import { Menu, Moon, PanelRight, Search, Sun } from "lucide-react";
+import { GitFork, Menu, Moon, PanelRight, Search, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
@@ -23,6 +23,7 @@ export function MobileHeader({
   const mounted = useMounted();
   const { resolvedTheme, setTheme } = useTheme();
   const setCommandOpen = useWorkspaceStore((s) => s.setCommandOpen);
+  const openGlobalGraphTab = useWorkspaceStore((s) => s.openGlobalGraphTab);
 
   const isDark = mounted && resolvedTheme === "dark";
 
@@ -42,6 +43,15 @@ export function MobileHeader({
       </span>
 
       <div className="flex items-center gap-0.5">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => openGlobalGraphTab()}
+          aria-label="Open graph view"
+        >
+          <GitFork className="size-4" />
+        </Button>
+
         <Button
           variant="ghost"
           size="icon-sm"

@@ -10,13 +10,7 @@ import { TabBar } from "@/components/layout/tab-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { SplitPane } from "@/components/obsidian/split-pane";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -102,8 +96,9 @@ export function WorkspaceShell({
 
   const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
-  const globalGraphOpen = useWorkspaceStore((s) => s.globalGraphOpen);
-  const setGlobalGraphOpen = useWorkspaceStore((s) => s.setGlobalGraphOpen);
+  const globalGraphActive = useWorkspaceStore((s) => s.globalGraphActive);
+  const openGlobalGraphTab = useWorkspaceStore((s) => s.openGlobalGraphTab);
+  const setGlobalGraphActive = useWorkspaceStore((s) => s.setGlobalGraphActive);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
   const searchOpenNonce = useWorkspaceStore((s) => s.searchOpenNonce);
   const splitNoteSlug = useWorkspaceStore((s) => s.splitNoteSlug);
@@ -135,13 +130,34 @@ export function WorkspaceShell({
         if (!window.matchMedia(DESKTOP_MEDIA_QUERY).matches) {
           setLeftSheetOpen(true);
         }
+        return;
+      }
+
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "g"
+      ) {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        openGlobalGraphTab();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openSearchWithQuery]);
+  }, [openGlobalGraphTab, openSearchWithQuery]);
 
   const showDesktopPanels = mounted && isDesktop;
+  const showGlobalGraph = mounted && globalGraphActive;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
@@ -190,12 +206,22 @@ export function WorkspaceShell({
                     defaultSize="50%"
                     minSize="30%"
                   >
-                    <main
-                      id="workspace-main-scroll"
-                      className="h-full overflow-y-auto"
-                    >
-                      {children}
-                    </main>
+                    {showGlobalGraph ? (
+                      <div className="h-full w-full">
+                        <GraphView
+                          graph={graph}
+                          mode="global"
+                          currentSlug={currentNote.slug}
+                        />
+                      </div>
+                    ) : (
+                      <main
+                        id="workspace-main-scroll"
+                        className="h-full overflow-y-auto"
+                      >
+                        {children}
+                      </main>
+                    )}
                   </ResizablePanel>
                   {mounted && splitNoteSlug && (
                     <>
@@ -235,6 +261,28 @@ export function WorkspaceShell({
               </>
             )}
           </ResizablePanelGroup>
+        ) : showGlobalGraph ? (
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex h-9 shrink-0 items-center justify-between border-b border-border bg-muted/30 px-3 text-xs">
+              <span className="font-medium">Graph view</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setGlobalGraphActive(false)}
+                className="h-6 px-2 text-xs"
+              >
+                Back to note
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1">
+              <GraphView
+                graph={graph}
+                mode="global"
+                currentSlug={currentNote.slug}
+              />
+            </div>
+          </div>
         ) : (
           <main id="workspace-main-scroll" className="min-w-0 flex-1 overflow-y-auto">
             {children}
@@ -285,26 +333,6 @@ export function WorkspaceShell({
           />
         </SheetContent>
       </Sheet>
-
-      {/* Global Graph Modal */}
-      <Dialog open={globalGraphOpen} onOpenChange={setGlobalGraphOpen}>
-        <DialogContent className="flex h-[80vh] max-w-[calc(100%-2rem)] flex-col sm:max-w-4xl">
-          <DialogHeader>
-            <DialogTitle>Vault Graph</DialogTitle>
-            <DialogDescription>
-              Click any node to navigate to that note.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-background">
-            <GraphView
-              graph={graph}
-              mode="global"
-              currentSlug={currentNote.slug}
-              onNodeClick={() => setGlobalGraphOpen(false)}
-            />
-          </div>
-        </DialogContent>
-      </Dialog>
 
       <QuickSwitcher notes={notes} />
     </div>
