@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest";
+import { parseSearchQuery, searchVault } from "@/lib/obsidian/search";
+import type { ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
+
+function makeNote(
+  slug: string,
+  rawContent: string,
+  overrides: Partial<ObsidianNote> = {}
+): ObsidianNote {
+  return {
+    slug,
+    filePath: `${slug}.md`,
+    title: overrides.title ?? slug,
+    tags: overrides.tags ?? [],
+    aliases: overrides.aliases ?? [],
+    rawContent,
+    excerpt: rawContent.slice(0, 80),
+    frontmatter: overrides.frontmatter ?? {},
+    wordCount: 10,
+    charCount: 50,
+    ...overrides,
+  };
+}
+
+function makeIndex(notes: ObsidianNote[]): VaultIndex {
+  const notesBySlug: Record<string, ObsidianNote> = {};
+  for (const n of notes) {
+    notesBySlug[n.slug] = n;
+  }
+  return {
+    notesBySlug,
+    tree: [],
+    backlinksBySlug: {},
+    outgoingLinksBySlug: {},
+    unlinkedMentionsBySlug: {},
+    tagTree: [],
+    graph: { nodes: [], links: [] },
+    assetsByName: {},
+  };
+}
+
+describe("search engine", () => {
+  it("parses tag:#, path:, quoted phrases, and free-text terms", () => {
+    expect(parseSearchQuery('tag:#dev path:projects "exact phrase" nextjs')).toEqual({
+      tagFilters: ["dev"],
+      pathFilters: ["projects"],
+      terms: ["exact phrase", "nextjs"],
+    });
+  });
+
+  it("matches tag hierarchies, applies AND across terms, ranks title above body, and ignores comments", () => {
+    const index = makeIndex([
+      makeNote("projects/web", "General guide for building apps.", {
+        title: "NextJS Architecture",
+        tags: ["dev/nextjs"],
+      }),
+      makeNote(
+        "notes/body-match",
+        "Here we mention nextjs twice: nextjs is great. %% secretPhrase %%",
+        {
+          title: "Random Note",
+          tags: ["dev"],
+        }
+      ),
+      makeNote("notes/devops", "Devops note mentioning nextjs.", {
+        title: "DevOps",
+        tags: ["devops"],
+      }),
+    ]);
+
+    const res = searchVault(index, "tag:#dev nextjs");
+    expect(res.totalNotes).toBe(2);
+    expect(res.results.map((r) => r.slug)).toEqual([
+      "projects/web",
+      "notes/body-match",
+    ]);
+
+    const bodyResult = res.results[1];
+    expect(bodyResult.matches.length).toBeGreaterThanOrEqual(2);
+    const firstMatch = bodyResult.matches[0];
+    expect(
+      firstMatch.excerpt.slice(firstMatch.matchStart, firstMatch.matchEnd).toLowerCase()
+    ).toBe("nextjs");
+
+    const commentSearch = searchVault(index, "secretPhrase");
+    expect(commentSearch.totalNotes).toBe(0);
+  });
+
+  it("supports tag-only or path-only filter queries and returns empty for blank query", () => {
+    const index = makeIndex([
+      makeNote("projects/one", "Body one", { tags: ["alpha"] }),
+      makeNote("other/two", "Body two", { tags: ["beta"] }),
+    ]);
+
+    expect(searchVault(index, "   ").results).toEqual([]);
+    const tagOnly = searchVault(index, "tag:alpha path:projects");
+    expect(tagOnly.totalNotes).toBe(1);
+    expect(tagOnly.results[0].slug).toBe("projects/one");
+  });
+});
