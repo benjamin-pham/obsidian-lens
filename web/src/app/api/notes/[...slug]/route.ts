@@ -1,0 +1,79 @@
+import { NextResponse } from "next/server";
+import { parseNoteMarkdown } from "@/lib/obsidian/parser";
+import type { NoteApiResponse } from "@/lib/obsidian/types";
+import {
+  buildVaultIndex,
+  getBacklinksForSlug,
+  getNoteBySlug,
+} from "@/lib/obsidian/vault";
+
+function decodeSlugSegments(segments?: string[]): string {
+  if (!segments || segments.length === 0) {
+    return "";
+  }
+  return segments
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join("/")
+    .normalize("NFC");
+}
+
+/**
+ * Factory for the `/api/notes/[...slug]` GET handler (accepts custom vaultDir for testing).
+ */
+export function createNoteGetHandler(vaultDir?: string) {
+  return async function GET(
+    _request: Request,
+    context: { params: Promise<{ slug?: string[] }> }
+  ): Promise<Response> {
+    const resolvedParams = await context.params;
+    const slug = decodeSlugSegments(resolvedParams?.slug);
+
+    if (!slug) {
+      return NextResponse.json({ error: "Note not found" }, { status: 404 });
+    }
+
+    const index = await buildVaultIndex(vaultDir);
+    const note = getNoteBySlug(index, slug);
+
+    if (!note) {
+      return NextResponse.json({ error: "Note not found" }, { status: 404 });
+    }
+
+    const { html, headings } = await parseNoteMarkdown(
+      note.rawContent,
+      note.slug,
+      index
+    );
+    const backlinks = getBacklinksForSlug(index, note.slug);
+
+    const payload: NoteApiResponse = {
+      slug: note.slug,
+      title: note.title,
+      tags: note.tags,
+      ...(note.description !== undefined ? { description: note.description } : {}),
+      html,
+      headings,
+      backlinks,
+    };
+
+    const cacheControl =
+      process.env.NODE_ENV === "development"
+        ? "no-store"
+        : "public, max-age=60, stale-while-revalidate=300";
+
+    return NextResponse.json(payload, {
+      status: 200,
+      headers: {
+        "Cache-Control": cacheControl,
+      },
+    });
+  };
+}
+
+export const GET = createNoteGetHandler();
