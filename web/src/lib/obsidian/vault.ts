@@ -14,13 +14,6 @@ import { assembleVaultIndex } from "./vault-assemble";
 import { readAllEntries } from "./vault-scan";
 import { normalizeUnicode, safeDecodeURIComponent } from "./vault-text";
 
-// The vault is user content read at runtime, not part of the app bundle:
-// keep Turbopack from tracing it (or the whole project) into the build output.
-export const DEFAULT_VAULT_DIR = path.resolve(
-  /*turbopackIgnore: true*/ process.cwd(),
-  "../knowledge"
-);
-
 export {
   stripObsidianComments,
   extractInlineTags,
@@ -35,9 +28,14 @@ export function resolveWikiLink(
 }
 
 export async function buildVaultIndex(
-  vaultDir: string = DEFAULT_VAULT_DIR
+  vaultDir: string,
+  vault: string = path.basename(vaultDir)
 ): Promise<VaultIndex> {
-  return assembleVaultIndex(await readAllEntries(path.resolve(/*turbopackIgnore: true*/ vaultDir)));
+  return assembleVaultIndex(
+    await readAllEntries(path.resolve(/*turbopackIgnore: true*/ vaultDir)),
+    null,
+    vault
+  );
 }
 
 /**

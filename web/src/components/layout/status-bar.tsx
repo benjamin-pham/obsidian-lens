@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { Columns2 } from "lucide-react";
 import {
   Tooltip,
@@ -25,6 +26,7 @@ export function StatusBar({
   wordCount,
   charCount,
 }: StatusBarProps) {
+  const vault = useVault();
   const mounted = useMounted();
   const readableLineLength = useWorkspaceStore((s) => s.readableLineLength);
   const toggleReadableLineLength = useWorkspaceStore(
@@ -38,6 +40,7 @@ export function StatusBar({
       aria-label="Workspace status bar"
       className="hidden h-6 shrink-0 items-center justify-end gap-4 border-t border-border bg-sidebar px-3 text-[11px] text-muted-foreground md:flex"
     >
+      <span>{vault}</span>
       <span>{backlinksCount} backlinks</span>
       <span>{wordCount} words</span>
       <span>{charCount} characters</span>

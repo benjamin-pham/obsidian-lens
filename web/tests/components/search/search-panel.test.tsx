@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchPanel } from "@/components/search/search-panel";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -71,6 +72,7 @@ describe("SearchPanel", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/api/v/demo/search?q=n", "/api/v/demo/search?q=next"]);
     expect(signals[0]?.aborted).toBe(true);
     expect(screen.getByText("Guide")).toBeTruthy();
     const mark = screen.getByText("next");
@@ -111,6 +113,6 @@ describe("SearchPanel", () => {
     });
 
     const link = screen.getByRole("link", { name: "Empty Body Note" });
-    expect(link.getAttribute("href")).toBe("/notes/empty-body");
+    expect(link.getAttribute("href")).toBe("/v/demo/notes/empty-body");
   });
 });

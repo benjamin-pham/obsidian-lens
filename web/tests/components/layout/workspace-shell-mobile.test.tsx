@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceShell } from "@/components/layout/workspace-shell";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -70,6 +70,8 @@ describe("WorkspaceShell mobile search drawer", () => {
   it("opens the mobile left drawer on openSearchWithQuery", () => {
     render(
       <WorkspaceShell
+        vault="demo"
+        vaults={[{ name: "demo" }]}
         tree={[]}
         notes={[{ slug: "index", title: "Home", tags: [], aliases: [], excerpt: "" }]}
         tagTree={[]}
@@ -92,6 +94,8 @@ describe("WorkspaceShell mobile search drawer", () => {
   it("opens Global Graph from mobile header and returns to note via Back to note", () => {
     render(
       <WorkspaceShell
+        vault="demo"
+        vaults={[{ name: "demo" }]}
         tree={[]}
         notes={[{ slug: "index", title: "Home", tags: [], aliases: [], excerpt: "" }]}
         tagTree={[]}
@@ -108,5 +112,22 @@ describe("WorkspaceShell mobile search drawer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
+  });
+
+  it("renders the vault switcher in the mobile header", () => {
+    render(
+      <WorkspaceShell
+        vault="demo"
+        vaults={[{ name: "demo" }]}
+        tree={[]}
+        notes={[{ slug: "index", title: "Home", tags: [], aliases: [], excerpt: "" }]}
+        tagTree={[]}
+        graph={{ nodes: [], links: [] }}
+      >
+        <div>Body</div>
+      </WorkspaceShell>
+    );
+    const header = document.querySelector("header") as HTMLElement;
+    expect(within(header).getByRole("button", { name: /demo/ })).toBeTruthy();
   });
 });

@@ -33,6 +33,7 @@ function makeIndex(
     graph: { nodes: [], links: [] },
     assetsByName,
     publishedAssets: new Map<string, string>(),
+    vault: "demo",
   };
 }
 
@@ -154,11 +155,11 @@ describe("parseCanvasFile", () => {
 
     const imgNode = parsed.nodes.find((n) => n.id === "n-img");
     expect(imgNode?.fileKind).toBe("image");
-    expect(imgNode?.assetUrl).toBe("/api/assets/assets/pic.png");
+    expect(imgNode?.assetUrl).toBe("/api/v/demo/assets/assets/pic.png");
 
     const pdfNode = parsed.nodes.find((n) => n.id === "n-pdf");
     expect(pdfNode?.fileKind).toBe("pdf");
-    expect(pdfNode?.assetUrl).toBe("/api/assets/docs/doc.pdf#page=2");
+    expect(pdfNode?.assetUrl).toBe("/api/v/demo/assets/docs/doc.pdf#page=2");
 
     expect(parsed.nodes.find((n) => n.id === "n-link-ok")?.url).toBe(
       "https://obsidian.md"
@@ -377,6 +378,6 @@ describe("parseCanvasFile", () => {
     const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
     expect(byId.g1.background).toBeUndefined();
     expect(byId.g2.background).toBeUndefined();
-    expect(byId.g3.background).toBe("/api/assets/assets/bg.png");
+    expect(byId.g3.background).toBe("/api/v/demo/assets/assets/bg.png");
   });
 });

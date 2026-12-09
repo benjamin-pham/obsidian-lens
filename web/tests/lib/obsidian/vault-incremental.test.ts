@@ -301,7 +301,7 @@ describe("incremental refresh: identical re-reads", () => {
     fs.writeFileSync(path.join(dir, "a.md"), "# A\n[[b]]\n");
     fs.writeFileSync(path.join(dir, "b.md"), "# B\n[[a]]\n");
     fs.writeFileSync(path.join(dir, "c.md"), "# C\n[[b]]\n");
-    svc = createVaultIndexService({ root: dir, watch: false, reconcileIntervalMs: 1e9 });
+    svc = createVaultIndexService({ root: dir, vault: path.basename(dir), watch: false, reconcileIntervalMs: 1e9 });
     const first = await svc.getVaultIndex();
     const tables = linkResolverTablesOf(first);
     expect(tables).toBeDefined();
@@ -322,7 +322,7 @@ describe("incremental refresh: identical re-reads", () => {
     fs.writeFileSync(path.join(dir, "a.md"), "# A\n[[b]]\n");
     fs.mkdirSync(path.join(dir, "f"));
     fs.writeFileSync(path.join(dir, "f", "b.md"), "# B\n");
-    svc = createVaultIndexService({ root: dir, watch: false, reconcileIntervalMs: 1e9 });
+    svc = createVaultIndexService({ root: dir, vault: path.basename(dir), watch: false, reconcileIntervalMs: 1e9 });
     const first = await svc.getVaultIndex();
     const parse = vi.mocked(parseVaultEntry);
     parse.mockClear();

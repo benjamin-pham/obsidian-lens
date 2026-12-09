@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, FileText, Maximize2, Minus, Plus } from "lucide-react";
@@ -15,7 +16,7 @@ import type {
   ResolvedCanvasEdge,
   ResolvedCanvasNode,
 } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 
 export interface CanvasViewerProps {
   canvas: ObsidianCanvas;
@@ -42,6 +43,7 @@ function getHostname(url: string): string {
  * Interactive HTML + SVG Obsidian Canvas (`.canvas`) viewer with Pan, Zoom, and Fit-to-view.
  */
 export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
+  const vault = useVault();
   const viewportRef = useRef<HTMLDivElement>(null);
   const didInitialFitRef = useRef(false);
   const dragRef = useRef<{
@@ -420,7 +422,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                         <FileText className="size-3.5 shrink-0 opacity-70" />
                         {node.noteSlug ? (
                           <Link
-                            href={encodeNoteHref(node.noteSlug)}
+                            href={noteHref(vault, node.noteSlug)}
                             className="truncate hover:underline"
                           >
                             {node.noteTitle ?? node.filePath}

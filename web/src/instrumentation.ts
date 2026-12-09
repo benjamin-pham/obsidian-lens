@@ -9,11 +9,21 @@ export async function register(): Promise<void> {
   }
 
   try {
-    const { getVaultIndex } = await import("@/lib/obsidian/vault-service");
-    // Warm up in the background; register() must not block server startup.
-    getVaultIndex().catch((error: unknown) => {
-      console.error("[vault-index] warm-up failed", error);
-    });
+    const { getVaultIndex, listVaults } = await import("@/lib/obsidian/vault-registry");
+    // Warm every vault up in the background; register() must not block server
+    // startup, and one vault failing must not stop the others.
+    listVaults().then(
+      (vaults) => {
+        for (const { name } of vaults) {
+          getVaultIndex(name).catch((error: unknown) => {
+            console.error(`[vault-index] warm-up failed for vault "${name}"`, error);
+          });
+        }
+      },
+      (error: unknown) => {
+        console.error("[vault-index] warm-up failed: cannot list vaults", error);
+      }
+    );
   } catch (error) {
     console.error("[vault-index] warm-up failed", error);
   }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -34,7 +35,7 @@ import type {
   TagTreeNode,
   UnlinkedMentionItem,
 } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 import {
   useWorkspaceStore,
   type RightPanelTab,
@@ -81,6 +82,7 @@ export function RightSidebar({
   currentSlug,
   onNavigate,
 }: RightSidebarProps) {
+  const vault = useVault();
   const mounted = useMounted();
   const rightPanelTab = useWorkspaceStore((s) => s.rightPanelTab);
   const setRightPanelTab = useWorkspaceStore((s) => s.setRightPanelTab);
@@ -265,7 +267,7 @@ export function RightSidebar({
                     {unlinkedMentions.map((item, idx) => (
                       <li key={`${item.sourceSlug}-${idx}`}>
                         <Link
-                          href={encodeNoteHref(item.sourceSlug)}
+                          href={noteHref(vault, item.sourceSlug)}
                           onClick={onNavigate}
                           className="block rounded-md border border-sidebar-border/60 bg-background/40 p-2 text-xs transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                         >

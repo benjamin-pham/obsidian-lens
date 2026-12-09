@@ -31,7 +31,8 @@ function makeNote(
 
 function makeIndex(
   notes: ObsidianNote[],
-  assetsByName: Record<string, string> = {}
+  assetsByName: Record<string, string> = {},
+  vault = "demo"
 ): VaultIndex {
   const notesBySlug: Record<string, ObsidianNote> = {};
   for (const note of notes) {
@@ -47,8 +48,22 @@ function makeIndex(
     graph: { nodes: [], links: [] },
     assetsByName,
     publishedAssets: new Map<string, string>(),
+    vault,
   };
 }
+
+describe("parseNoteMarkdown vault-scoped URLs", () => {
+  it("percent-encodes the vault name in wiki-link and image URLs", async () => {
+    const index = makeIndex(
+      [makeNote("target", "# T")],
+      { "pic.png": "assets/pic.png" },
+      "Dự án"
+    );
+    const result = await parseNoteMarkdown("[[target]] ![[pic.png]]", "src", index);
+    expect(result.html).toContain('href="/v/D%E1%BB%B1%20%C3%A1n/notes/target"');
+    expect(result.html).toContain('src="/api/v/D%E1%BB%B1%20%C3%A1n/assets/assets/pic.png"');
+  });
+});
 
 describe("parseNoteMarkdown", () => {
   it("renders resolved wikilinks with alias, short name, and heading fragment", async () => {
@@ -65,12 +80,12 @@ describe("parseNoteMarkdown", () => {
       index
     );
 
-    expect(result.html).toContain('<a href="/notes/existing-note">Display</a>');
+    expect(result.html).toContain('<a href="/v/demo/notes/existing-note">Display</a>');
     expect(result.html).toContain(
-      '<a href="/notes/existing-note">existing-note</a>'
+      '<a href="/v/demo/notes/existing-note">existing-note</a>'
     );
     expect(result.html).toContain(
-      '<a href="/notes/concepts/knowledge-graph#architecture">See Arch</a>'
+      '<a href="/v/demo/notes/concepts/knowledge-graph#architecture">See Arch</a>'
     );
   });
 
@@ -182,7 +197,7 @@ describe("parseNoteMarkdown", () => {
     ).toBe(2);
   });
 
-  it("rewrites image embeds to /api/assets/* and ignores embeds inside code blocks", async () => {
+  it("rewrites image embeds to /api/v/demo/assets/* and ignores embeds inside code blocks", async () => {
     const index = makeIndex([], {
       "assets/diagram.png": "assets/diagram.png",
       "diagram.png": "assets/diagram.png",
@@ -204,14 +219,14 @@ describe("parseNoteMarkdown", () => {
       index
     );
 
-    expect(result.html).toContain('src="/api/assets/photo.png"');
-    expect(result.html).toContain('src="/api/assets/assets/diagram.png"');
+    expect(result.html).toContain('src="/api/v/demo/assets/photo.png"');
+    expect(result.html).toContain('src="/api/v/demo/assets/assets/diagram.png"');
     expect(result.html).toContain("<code>![[photo.png]]</code>");
     expect(result.html).not.toContain("obsidian-embed");
     expect(result.html.replace(/<[^>]+>/g, "")).toContain("![[child-note]]");
   });
 
-  it("rewrites standard Markdown relative images to /api/assets/* and leaves external/data/asset URLs untouched", async () => {
+  it("rewrites standard Markdown relative images to /api/v/demo/assets/* and leaves external/data/asset URLs untouched", async () => {
     const index = makeIndex([], {
       "assets/diagram.png": "assets/diagram.png",
     });
@@ -228,7 +243,7 @@ describe("parseNoteMarkdown", () => {
       index
     );
 
-    expect(result.html).toContain('src="/api/assets/assets/diagram.png"');
+    expect(result.html).toContain('src="/api/v/demo/assets/assets/diagram.png"');
     expect(result.html).toContain('src="https://example.com/pic.png"');
     expect(result.html).toContain('src="data:image/png;base64,AAAA"');
   });
@@ -423,12 +438,12 @@ describe("parseNoteMarkdown", () => {
     );
 
     expect(result.html).toContain("obsidian-pdf-embed");
-    expect(result.html).toContain('src="/api/assets/docs/guide.pdf#page=3"');
+    expect(result.html).toContain('src="/api/v/demo/assets/docs/guide.pdf#page=3"');
     // Same-origin PDF embeds stay unsandboxed so Chromium's PDF viewer loads.
-    expect(result.html).toMatch(/<iframe src="\/api\/assets\/docs\/guide\.pdf#page=3"[^>]*>/);
+    expect(result.html).toMatch(/<iframe src="\/api\/v\/demo\/assets\/docs\/guide\.pdf#page=3"[^>]*>/);
     expect(result.html).not.toContain("sandbox");
-    expect(result.html).toContain('<video controls preload="metadata" src="/api/assets/media/demo.mp4"');
-    expect(result.html).toContain('<audio controls preload="metadata" src="/api/assets/media/voice.mp3"');
+    expect(result.html).toContain('<video controls preload="metadata" src="/api/v/demo/assets/media/demo.mp4"');
+    expect(result.html).toContain('<audio controls preload="metadata" src="/api/v/demo/assets/media/voice.mp3"');
   });
 
   it("attaches block-id anchors, strips ^block-id text, and resolves block wikilinks", async () => {
@@ -454,7 +469,7 @@ describe("parseNoteMarkdown", () => {
       "source",
       index
     );
-    expect(sourceResult.html).toContain('href="/notes/target#block-my-block-1"');
+    expect(sourceResult.html).toContain('href="/v/demo/notes/target#block-my-block-1"');
     expect(sourceResult.html).toContain('href="#block-local-id"');
   });
 
@@ -573,7 +588,7 @@ describe("parseNoteMarkdown", () => {
       index
     );
     expect(result.html).toContain(
-      '<a href="/notes/Projects/Flow.canvas">My Board</a>'
+      '<a href="/v/demo/notes/Projects/Flow.canvas">My Board</a>'
     );
   });
 });

@@ -30,6 +30,7 @@ function makeIndex(notes: ObsidianNote[]): VaultIndex {
     graph: { nodes: [], links: [] },
     assetsByName: { "doc.pdf": "doc.pdf" },
     publishedAssets: new Map<string, string>(),
+    vault: "demo",
   };
 }
 
@@ -120,7 +121,7 @@ describe("note HTML sanitization", () => {
     expect(html).toMatch(/<details class="callout-tip"[^>]*data-callout="tip"/);
     expect(html).toMatch(/<svg[^>]*viewBox="0 0 24 24"/);
     expect(html).toContain("--shiki-light:");
-    expect(html).toContain('<iframe src="/api/assets/doc.pdf"');
+    expect(html).toContain('<iframe src="/api/v/demo/assets/doc.pdf"');
     expect(html).toContain('<iframe src="https://www.youtube.com/embed/abc"');
     expect(html).toContain("allowfullscreen");
     expect(html).toMatch(/<details open><summary>S<\/summary><kbd>K<\/kbd>/);
@@ -187,10 +188,11 @@ describe("F2 hardening", () => {
 
   it("leaves same-origin /api/assets PDF iframes unsandboxed (Chromium PDF viewer)", () => {
     for (const src of [
-      "/api/assets/a.pdf",
-      "/api/assets/docs/Guide.PDF",
-      "/api/assets/docs/guide.pdf#page=3",
-      "/api/assets/my%20doc.pdf?x=1",
+      "/api/v/demo/assets/a.pdf",
+      "/api/v/demo/assets/docs/Guide.PDF",
+      "/api/v/demo/assets/docs/guide.pdf#page=3",
+      "/api/v/demo/assets/my%20doc.pdf?x=1",
+      "/api/v/D%E1%BB%B1/assets/a.PDF?x",
     ]) {
       const html = sanitizeRenderedHtml(`<iframe src="${src}" sandbox="allow-top-navigation"></iframe>`);
       expect(html, src).toContain("<iframe");
@@ -201,17 +203,22 @@ describe("F2 hardening", () => {
 
   it("keeps the local sandbox on non-PDF or non-asset same-origin iframes", () => {
     for (const src of [
-      "/api/assets/a.png",
-      "/api/assets/a.pdf.html",
-      "/api/assets/x.html#a.pdf",
-      "/api/assets/x.html?f=a.pdf",
+      "/api/v/demo/assets/a.png",
+      "/api/v/demo/assets/a.pdf.html",
+      "/api/v/demo/assets/x.html#a.pdf",
+      "/api/v/demo/assets/x.html?f=a.pdf",
       "/notes/a.pdf",
       "/api/search?q=a.pdf",
-      "/api/assets/../notes/a.pdf",
-      "/api/assets/%2e%2e/notes/a.pdf",
-      "/api/assets/./a.pdf",
-      "/api/assets//a.pdf",
-      "/API/assets/a.pdf",
+      "/api/v/demo/assets/../notes/a.pdf",
+      "/api/v/demo/assets/%2e%2e/notes/a.pdf",
+      "/api/v/demo/assets/./a.pdf",
+      "/api/v/demo/assets//a.pdf",
+      "/API/v/demo/assets/a.pdf",
+      "/api/assets/a.pdf",
+      "/api/v/../assets/a.pdf",
+      "/api/v/%2E%2E/assets/a.pdf",
+      "/api/v//assets/a.pdf",
+      "/api/v/demo/notes/a.pdf",
     ]) {
       const html = sanitizeRenderedHtml(`<iframe src="${src}"></iframe>`);
       expect(html, src).toContain('sandbox="allow-scripts allow-popups allow-presentation"');
@@ -222,9 +229,9 @@ describe("F2 hardening", () => {
 
   it("does not sandbox the Markdown PDF embed", () => {
     const html = sanitizeRenderedHtml(
-      '<div class="obsidian-media-embed obsidian-pdf-embed"><iframe src="/api/assets/docs/guide.pdf#page=3" title="guide" loading="lazy"></iframe></div>'
+      '<div class="obsidian-media-embed obsidian-pdf-embed"><iframe src="/api/v/demo/assets/docs/guide.pdf#page=3" title="guide" loading="lazy"></iframe></div>'
     );
-    expect(html).toContain('src="/api/assets/docs/guide.pdf#page=3"');
+    expect(html).toContain('src="/api/v/demo/assets/docs/guide.pdf#page=3"');
     expect(html).not.toContain("sandbox");
   });
 

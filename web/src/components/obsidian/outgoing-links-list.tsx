@@ -1,9 +1,10 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import Link from "next/link";
 import { ArrowUpRight, FileWarning } from "lucide-react";
 import type { OutgoingLinkItem } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 
 export interface OutgoingLinksListProps {
   outgoingLinks: OutgoingLinkItem[];
@@ -17,6 +18,7 @@ export function OutgoingLinksList({
   outgoingLinks,
   onNavigate,
 }: OutgoingLinksListProps) {
+  const vault = useVault();
   const resolved = outgoingLinks.filter((item) => item.resolved && item.targetSlug);
   const unresolved = outgoingLinks.filter((item) => !item.resolved);
 
@@ -41,7 +43,7 @@ export function OutgoingLinksList({
             {resolved.map((item) => (
               <li key={item.targetSlug}>
                 <Link
-                  href={encodeNoteHref(item.targetSlug!)}
+                  href={noteHref(vault, item.targetSlug!)}
                   onClick={onNavigate}
                   className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 >

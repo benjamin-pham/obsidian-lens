@@ -1,10 +1,11 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import Link from "next/link";
 import { Bookmark, FileText, X } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { NoteSummary } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { cn } from "cn";
@@ -23,6 +24,7 @@ export function BookmarksPanel({
   currentSlug,
   onNavigate,
 }: BookmarksPanelProps) {
+  const vault = useVault();
   const mounted = useMounted();
   const bookmarkedSlugs = useWorkspaceStore((s) => s.bookmarkedSlugs);
   const toggleBookmark = useWorkspaceStore((s) => s.toggleBookmark);
@@ -59,7 +61,7 @@ export function BookmarksPanel({
                   )}
                 >
                   <Link
-                    href={encodeNoteHref(note.slug)}
+                    href={noteHref(vault, note.slug)}
                     onClick={onNavigate}
                     className="flex min-w-0 flex-1 items-center gap-1.5"
                   >

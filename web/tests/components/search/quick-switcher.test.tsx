@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -87,7 +88,7 @@ describe("QuickSwitcher", () => {
     );
 
     fireEvent.click(screen.getByText("Alpha"));
-    expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo/notes/alpha");
     expect(useWorkspaceStore.getState().openTabs).toEqual([]);
   });
 });

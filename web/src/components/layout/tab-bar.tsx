@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -23,7 +24,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { NoteSummary } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref, vaultHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
 import {
   useWorkspaceStore,
@@ -42,6 +43,7 @@ export interface TabBarProps {
  * Back/Forward history, Obsidian-style connected tabs, and Open Tabs dropdown.
  */
 export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
+  const vault = useVault();
   const router = useRouter();
   const mounted = useMounted();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -85,27 +87,27 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
   const handleBack = () => {
     const prevSlug = goBack();
     if (prevSlug) {
-      router.push(encodeNoteHref(prevSlug));
+      router.push(noteHref(vault, prevSlug));
     }
   };
 
   const handleForward = () => {
     const nextSlug = goForward();
     if (nextSlug) {
-      router.push(encodeNoteHref(nextSlug));
+      router.push(noteHref(vault, nextSlug));
     }
   };
 
   const handleClose = (slug: string) => {
     const nextSlug = closeTab(slug, currentSlug, validSlugs);
     if (nextSlug) {
-      router.push(encodeNoteHref(nextSlug));
+      router.push(noteHref(vault, nextSlug));
     } else {
       const hasRemainingNoteTabs = useWorkspaceStore
         .getState()
         .openTabs.some((t) => validSlugs.has(t.slug));
       if (!hasRemainingNoteTabs) {
-        router.push("/");
+        router.push(vaultHref(vault));
       }
     }
   };
@@ -113,13 +115,13 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
   const handleCloseAll = () => {
     const nextSlug = closeAllTabs(currentSlug, validSlugs);
     if (nextSlug) {
-      router.push(encodeNoteHref(nextSlug));
+      router.push(noteHref(vault, nextSlug));
     } else {
       const hasRemainingNoteTabs = useWorkspaceStore
         .getState()
         .openTabs.some((t) => validSlugs.has(t.slug));
       if (!hasRemainingNoteTabs) {
-        router.push("/");
+        router.push(vaultHref(vault));
       }
     }
   };
@@ -230,7 +232,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
                   <TooltipTrigger
                     render={
                       <Link
-                        href={encodeNoteHref(tab.slug)}
+                        href={noteHref(vault, tab.slug)}
                         className="min-w-0 flex-1 truncate py-1"
                       >
                         {tab.title}
@@ -334,7 +336,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
                   return (
                     <Menu.Item
                       key={tab.slug}
-                      onClick={() => router.push(encodeNoteHref(tab.slug))}
+                      onClick={() => router.push(noteHref(vault, tab.slug))}
                       aria-current={isActive ? "page" : undefined}
                       className={cn(
                         "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground",

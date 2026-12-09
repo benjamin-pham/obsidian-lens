@@ -45,7 +45,7 @@ describe("assembleVaultIndex", () => {
       const e = parseVaultEntry(rel, isText ? fs.readFileSync(path.join(tmpDir, rel), "utf8") : null);
       if (e) entries.push(e);
     }
-    const index = assembleVaultIndex(entries.reverse());
+    const index = assembleVaultIndex(entries.reverse(), null, "golden");
     expect(snapshotForGolden(index)).toEqual(JSON.parse(fs.readFileSync(GOLDEN_PATH, "utf8")));
   });
 
@@ -206,7 +206,7 @@ describe("publishedAssets", () => {
     );
     const index = await buildVaultIndex(dir);
     const parsed = await parseCanvasFile(index.canvasesBySlug["sub/board.canvas"], index);
-    const srcs = [...(parsed.nodes[0].html ?? "").matchAll(/src="\/api\/assets\/([^"]+)"/g)].map((m) =>
+    const srcs = [...(parsed.nodes[0].html ?? "").matchAll(/src="\/api\/v\/[^/"]+\/assets\/([^"]+)"/g)].map((m) =>
       decodeURIComponent(m[1])
     );
     expect(srcs).toHaveLength(1);

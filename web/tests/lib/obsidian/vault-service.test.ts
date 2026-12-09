@@ -75,6 +75,7 @@ describe("VaultIndexService", () => {
   function make(opts: Partial<VaultIndexServiceOptions> = {}): VaultIndexService {
     const svc = createVaultIndexService({
       root,
+      vault: path.basename(root),
       watch: false,
       reconcileIntervalMs: 0,
       ...opts,

@@ -1,12 +1,13 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { fetchNotePreview } from "@/lib/obsidian/note-preview-cache";
 import type { NoteApiResponse } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref, noteLinkSelector, parseNoteHref } from "@/lib/obsidian/url";
 
 export interface HoverPreviewProps {
   containerRef: React.RefObject<HTMLElement | null>;
@@ -25,31 +26,6 @@ const OPEN_DELAY_MS = 300;
 const CLOSE_DELAY_MS = 150;
 const POPOVER_WIDTH = 400;
 const POPOVER_HEIGHT = 340;
-
-function parseInternalNoteHref(
-  rawHref: string
-): { slug: string; hash: string } | null {
-  if (!rawHref.startsWith("/notes/")) return null;
-  const withoutPrefix = rawHref.slice("/notes/".length);
-  const hashIdx = withoutPrefix.indexOf("#");
-  const rawSlug = hashIdx === -1 ? withoutPrefix : withoutPrefix.slice(0, hashIdx);
-  const hash = hashIdx === -1 ? "" : withoutPrefix.slice(hashIdx + 1);
-  if (!rawSlug) return null;
-
-  const decodedSlug = rawSlug
-    .split("/")
-    .map((seg) => {
-      try {
-        return decodeURIComponent(seg);
-      } catch {
-        return seg;
-      }
-    })
-    .join("/")
-    .normalize("NFC");
-
-  return { slug: decodedSlug, hash };
-}
 
 function computePopoverPosition(rect: DOMRect): { top: number; left: number } {
   const margin = 12;
@@ -78,6 +54,7 @@ export function HoverPreview({
   containerRef,
   onInternalLinkClick,
 }: HoverPreviewProps) {
+  const vault = useVault();
   const [target, setTarget] = useState<PreviewTarget | null>(null);
   const [result, setResult] = useState<{
     slug: string;
@@ -123,18 +100,17 @@ export function HoverPreview({
   useEffect(() => {
     const root = containerRef.current;
     if (!root) return;
+    const selector = noteLinkSelector(vault);
 
     const handlePointerOver = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
-      const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>(
-        'a[href^="/notes/"]'
-      );
+      const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>(selector);
       if (!anchor || anchor.getAttribute("data-unresolved") === "true") {
         return;
       }
 
       const rawHref = anchor.getAttribute("href") ?? "";
-      const parsed = parseInternalNoteHref(rawHref);
+      const parsed = parseNoteHref(vault, rawHref);
       if (!parsed || parsed.slug.toLowerCase().endsWith(".canvas")) return;
 
       clearTimers();
@@ -144,16 +120,14 @@ export function HoverPreview({
         setTarget({
           href: rawHref,
           slug: parsed.slug,
-          hash: parsed.hash,
+          hash: parsed.hash ?? "",
           ...pos,
         });
       }, OPEN_DELAY_MS);
     };
 
     const handlePointerOut = (event: PointerEvent) => {
-      const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>(
-        'a[href^="/notes/"]'
-      );
+      const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>(selector);
       if (!anchor) return;
       const related = event.relatedTarget as Node | null;
       if (related && anchor.contains(related)) return;
@@ -168,7 +142,7 @@ export function HoverPreview({
       clearTimers();
       abortRef.current?.abort();
     };
-  }, [containerRef]);
+  }, [containerRef, vault]);
 
   useEffect(() => {
     if (!target) return;
@@ -177,7 +151,7 @@ export function HoverPreview({
     const controller = new AbortController();
     abortRef.current = controller;
 
-    fetchNotePreview(target.slug, controller.signal)
+    fetchNotePreview(vault, target.slug, controller.signal)
       .then((res) => {
         if (controller.signal.aborted) return;
         setResult({ slug: target.slug, data: res });
@@ -188,7 +162,7 @@ export function HoverPreview({
       });
 
     return () => controller.abort();
-  }, [target]);
+  }, [target, vault]);
 
   useEffect(() => {
     if (!data || !target?.hash || !bodyRef.current) return;
@@ -217,7 +191,7 @@ export function HoverPreview({
           {data?.title ?? target.slug}
         </span>
         <Link
-          href={encodeNoteHref(target.slug) + (target.hash ? `#${target.hash}` : "")}
+          href={noteHref(vault, target.slug) + (target.hash ? `#${target.hash}` : "")}
           onClick={(e) => {
             setTarget(null);
             if (

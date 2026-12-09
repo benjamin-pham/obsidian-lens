@@ -612,6 +612,7 @@
     "diagram.png": "diagram.png",
     "readme.txt": "assets/readme.txt"
   },
+  "vault": "golden",
   "mentions": {
     "archive/alpha": [
       {

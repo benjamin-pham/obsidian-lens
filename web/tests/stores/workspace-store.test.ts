@@ -4,11 +4,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDefaultGraphSettings } from "@/lib/obsidian/graph-settings";
 import {
+  EMPTY_ACTIVE_NOTE_CONTEXT,
   GLOBAL_GRAPH_TAB_SLUG,
   useWorkspaceStore,
 } from "@/stores/workspace-store";
 
-const STORAGE_KEY = "knowledge-workspace";
+const STORAGE_KEY = "knowledge-workspace-v2";
+const LEGACY_STORAGE_KEY = "knowledge-workspace";
 
 describe("useWorkspaceStore", () => {
   beforeEach(() => {
@@ -32,6 +34,9 @@ describe("useWorkspaceStore", () => {
       globalGraphActive: false,
       globalGraphSettings: createDefaultGraphSettings("global"),
       localGraphSettings: createDefaultGraphSettings("local"),
+      currentVault: null,
+      vaultSnapshots: {},
+      activeNoteContext: EMPTY_ACTIVE_NOTE_CONTEXT,
     });
   });
 
@@ -127,6 +132,8 @@ describe("useWorkspaceStore", () => {
       propertiesCollapsed: false,
       globalGraphSettings: createDefaultGraphSettings("global"),
       localGraphSettings: createDefaultGraphSettings("local"),
+      currentVault: null,
+      vaultSnapshots: {},
     });
     expect(partialized).not.toHaveProperty("commandOpen");
     expect(partialized).not.toHaveProperty("commandInitialQuery");
@@ -154,6 +161,8 @@ describe("useWorkspaceStore", () => {
       propertiesCollapsed: false,
       globalGraphSettings: createDefaultGraphSettings("global"),
       localGraphSettings: createDefaultGraphSettings("local"),
+      currentVault: null,
+      vaultSnapshots: {},
     });
     expect(parsed.state).not.toHaveProperty("commandOpen");
     expect(parsed.state).not.toHaveProperty("commandInitialQuery");
@@ -188,12 +197,12 @@ describe("useWorkspaceStore", () => {
     expect(state.globalGraphActive).toBe(false);
   });
 
-  it("writes persisted state with schema version 1", () => {
+  it("writes persisted state with schema version 2", () => {
     useWorkspaceStore.getState().toggleLeftSidebar();
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
       version: number;
     };
-    expect(parsed.version).toBe(1);
+    expect(parsed.version).toBe(2);
   });
 
   it("discards corrupted persisted fields instead of crashing", async () => {
@@ -469,5 +478,243 @@ describe("useWorkspaceStore", () => {
       state?: Record<string, unknown>;
     };
     expect(persisted.state?.activeNoteContext).toBeUndefined();
+  });
+});
+
+describe("useWorkspaceStore per-vault state", () => {
+  const store = () => useWorkspaceStore.getState();
+
+  beforeEach(() => {
+    localStorage.clear();
+    useWorkspaceStore.setState({
+      leftSidebarOpen: true,
+      rightSidebarOpen: true,
+      leftPanelTab: "files",
+      rightPanelTab: "outline",
+      expandedFolders: [],
+      bookmarkedSlugs: [],
+      openTabs: [],
+      isEmptyWorkspace: false,
+      historyStack: [],
+      historyIndex: -1,
+      readableLineLength: true,
+      propertiesCollapsed: false,
+      commandOpen: false,
+      commandInitialQuery: "",
+      searchQuery: "",
+      globalGraphActive: false,
+      globalGraphSettings: createDefaultGraphSettings("global"),
+      localGraphSettings: createDefaultGraphSettings("local"),
+      currentVault: null,
+      vaultSnapshots: {},
+      activeNoteContext: EMPTY_ACTIVE_NOTE_CONTEXT,
+    });
+  });
+
+  it("saves and restores tabs, history, folders, bookmarks and graph settings per vault", () => {
+    store().switchVault("x");
+    expect(store().currentVault).toBe("x");
+    store().syncActiveNote("a.md", "A");
+    store().toggleFolder("Docs");
+    store().toggleBookmark("a.md");
+    store().updateGraphSettings("global", (prev) => ({
+      ...prev,
+      filters: { ...prev.filters, showTags: !prev.filters.showTags },
+    }));
+    const xGlobal = store().globalGraphSettings;
+    expect(xGlobal).not.toEqual(createDefaultGraphSettings("global"));
+
+    store().switchVault("y");
+    expect(store().currentVault).toBe("y");
+    expect(store().openTabs).toEqual([]);
+    expect(store().isEmptyWorkspace).toBe(false);
+    expect(store().historyStack).toEqual([]);
+    expect(store().historyIndex).toBe(-1);
+    expect(store().expandedFolders).toEqual([]);
+    expect(store().bookmarkedSlugs).toEqual([]);
+    expect(store().globalGraphSettings).toEqual(createDefaultGraphSettings("global"));
+    expect(store().localGraphSettings).toEqual(createDefaultGraphSettings("local"));
+
+    store().syncActiveNote("b.md", "B");
+    store().switchVault("x");
+    expect(store().openTabs).toEqual([{ slug: "a.md", title: "A" }]);
+    expect(store().historyStack).toEqual(["a.md"]);
+    expect(store().historyIndex).toBe(0);
+    expect(store().expandedFolders).toEqual(["Docs"]);
+    expect(store().bookmarkedSlugs).toEqual(["a.md"]);
+    expect(store().globalGraphSettings).toEqual(xGlobal);
+
+    store().switchVault("y");
+    expect(store().openTabs).toEqual([{ slug: "b.md", title: "B" }]);
+    expect(store().bookmarkedSlugs).toEqual([]);
+  });
+
+  it("restores isEmptyWorkspace per vault", () => {
+    store().switchVault("x");
+    store().syncActiveNote("a.md", "A");
+    store().closeTab("a.md", "a.md");
+    expect(store().isEmptyWorkspace).toBe(true);
+    store().switchVault("y");
+    expect(store().isEmptyWorkspace).toBe(false);
+    store().switchVault("x");
+    expect(store().isEmptyWorkspace).toBe(true);
+  });
+
+  it("keeps shared fields across vault switches", () => {
+    store().switchVault("x");
+    store().toggleReadableLineLength();
+    store().setLeftSidebarOpen(false);
+    store().setRightPanelTab("tags");
+    store().setLeftPanelTab("bookmarks");
+    store().togglePropertiesCollapsed();
+    store().toggleRightSidebar();
+
+    store().switchVault("y");
+    expect(store().readableLineLength).toBe(false);
+    expect(store().leftSidebarOpen).toBe(false);
+    expect(store().rightPanelTab).toBe("tags");
+    expect(store().leftPanelTab).toBe("bookmarks");
+    expect(store().propertiesCollapsed).toBe(true);
+    expect(store().rightSidebarOpen).toBe(false);
+  });
+
+  it("is a no-op when switching to the current vault", () => {
+    store().switchVault("x");
+    store().syncActiveNote("a.md", "A");
+    store().setCommandOpen(true);
+    const before = useWorkspaceStore.getState();
+    store().switchVault("x");
+    expect(useWorkspaceStore.getState()).toBe(before);
+    expect(store().commandOpen).toBe(true);
+  });
+
+  it("resets the active note context and closes command/search after a switch", () => {
+    store().switchVault("x");
+    store().setActiveNoteContext({
+      ...EMPTY_ACTIVE_NOTE_CONTEXT,
+      currentNote: { slug: "a.md", title: "A" } as never,
+    });
+    store().openQuickSwitcherWithQuery("abc");
+    store().setSearchQuery("needle");
+    store().setGlobalGraphActive(true);
+
+    store().switchVault("y");
+    expect(store().activeNoteContext).toEqual(EMPTY_ACTIVE_NOTE_CONTEXT);
+    expect(store().commandOpen).toBe(false);
+    expect(store().commandInitialQuery).toBe("");
+    expect(store().searchQuery).toBe("");
+    expect(store().globalGraphActive).toBe(false);
+  });
+
+  it("persists vaultSnapshots under knowledge-workspace-v2", () => {
+    store().switchVault("x");
+    store().syncActiveNote("a.md", "A");
+    store().switchVault("y");
+
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      state: { currentVault: string; vaultSnapshots: Record<string, { openTabs: unknown }> };
+      version: number;
+    };
+    expect(parsed.version).toBe(2);
+    expect(parsed.state.currentVault).toBe("y");
+    expect(parsed.state.vaultSnapshots.x.openTabs).toEqual([{ slug: "a.md", title: "A" }]);
+    expect(localStorage.getItem(LEGACY_STORAGE_KEY)).toBeNull();
+  });
+
+  it("removes the legacy knowledge-workspace item after hydration without migrating it", async () => {
+    localStorage.setItem(
+      LEGACY_STORAGE_KEY,
+      JSON.stringify({
+        state: { openTabs: [{ slug: "legacy", title: "Legacy" }], readableLineLength: false },
+        version: 1,
+      }),
+    );
+    await useWorkspaceStore.persist.rehydrate();
+    expect(localStorage.getItem(LEGACY_STORAGE_KEY)).toBeNull();
+    expect(store().openTabs).toEqual([]);
+    expect(store().readableLineLength).toBe(true);
+  });
+
+  it("rehydrates snapshots and normalises corrupt snapshot fields to defaults", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          currentVault: "x",
+          openTabs: [{ slug: "a.md", title: "A" }],
+          vaultSnapshots: {
+            y: {
+              openTabs: "garbage",
+              historyStack: ["b.md", 3, "c.md"],
+              historyIndex: 99,
+              expandedFolders: "Docs",
+              bookmarkedSlugs: ["b.md", null],
+              isEmptyWorkspace: "no",
+              globalGraphSettings: "bad",
+              localGraphSettings: 7,
+            },
+            z: "garbage",
+            w: { openTabs: [{ slug: "w.md", title: "W" }] },
+          },
+        },
+        version: 2,
+      }),
+    );
+    await useWorkspaceStore.persist.rehydrate();
+    expect(store().currentVault).toBe("x");
+    expect(store().openTabs).toEqual([{ slug: "a.md", title: "A" }]);
+
+    store().switchVault("y");
+    expect(store().openTabs).toEqual([]);
+    expect(store().historyStack).toEqual(["b.md", "c.md"]);
+    expect(store().historyIndex).toBe(1);
+    expect(store().expandedFolders).toEqual([]);
+    expect(store().bookmarkedSlugs).toEqual(["b.md"]);
+    expect(store().isEmptyWorkspace).toBe(false);
+    expect(store().globalGraphSettings).toEqual(createDefaultGraphSettings("global"));
+    expect(store().localGraphSettings).toEqual(createDefaultGraphSettings("local"));
+
+    store().switchVault("z");
+    expect(store().openTabs).toEqual([]);
+    store().switchVault("w");
+    expect(store().openTabs).toEqual([{ slug: "w.md", title: "W" }]);
+  });
+
+  it("ignores a non-string persisted currentVault", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ state: { currentVault: 5, vaultSnapshots: [] }, version: 2 }),
+    );
+    await useWorkspaceStore.persist.rehydrate();
+    expect(store().currentVault).toBeNull();
+    expect(store().vaultSnapshots).toEqual({});
+  });
+
+  it("pruneVaultSnapshots drops snapshots of vaults that no longer exist", () => {
+    store().switchVault("x");
+    store().syncActiveNote("a.md", "A");
+    store().switchVault("y");
+    store().syncActiveNote("b.md", "B");
+    store().switchVault("z");
+    expect(Object.keys(store().vaultSnapshots).sort()).toEqual(["x", "y"]);
+
+    store().pruneVaultSnapshots(["x", "z"]);
+    expect(Object.keys(store().vaultSnapshots)).toEqual(["x"]);
+
+    const before = useWorkspaceStore.getState();
+    store().pruneVaultSnapshots(["x", "z"]);
+    expect(useWorkspaceStore.getState()).toBe(before);
+
+    store().switchVault("y");
+    expect(store().openTabs).toEqual([]);
+  });
+
+  it("pruneVaultSnapshots compares vault names in NFC", () => {
+    const nfd = "Sổ tay".normalize("NFD");
+    store().switchVault(nfd);
+    store().syncActiveNote("a.md", "A");
+    store().switchVault("x");
+    store().pruneVaultSnapshots(["Sổ tay".normalize("NFC")]);
+    expect(Object.keys(store().vaultSnapshots)).toEqual([nfd]);
   });
 });

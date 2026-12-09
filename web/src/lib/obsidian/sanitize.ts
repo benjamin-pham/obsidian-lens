@@ -99,31 +99,33 @@ export function isAllowedIframeSrc(src: unknown): boolean {
   return /^https:\/\//i.test(value);
 }
 
-const ASSET_PREFIX = "/api/assets/";
+const VAULT_ASSET_PREFIX = "/api/v/";
+
+function isSafeDecodedSegment(segment: string): boolean {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    return false;
+  }
+  return decoded.length > 0 && decoded !== "." && decoded !== ".." && !/[\/\\]/.test(decoded);
+}
 
 /**
- * True for a same-origin `/api/assets/…pdf` iframe src (case-insensitive
- * extension, query/hash ignored). Such frames stay unsandboxed because
- * Chromium refuses to run its PDF viewer in a sandboxed frame. Dot segments
- * (raw or percent-encoded) and empty segments are rejected so the browser
+ * True for a same-origin `/api/v/<vault>/assets/…pdf` iframe src
+ * (case-insensitive extension, query/hash ignored). Such frames stay
+ * unsandboxed because Chromium refuses to run its PDF viewer in a sandboxed
+ * frame. Dot segments (raw or percent-encoded), empty segments and encoded
+ * separators in the vault or asset segments are rejected so the browser
  * cannot normalize the src to a different same-origin page.
  */
 export function isSameOriginPdfAssetSrc(src: unknown): boolean {
   if (!isAllowedIframeSrc(src)) return false;
   const pathname = (src as string).trim().split(/[?#]/, 1)[0];
-  if (!pathname.startsWith(ASSET_PREFIX) || !/\.pdf$/i.test(pathname)) return false;
-  return pathname
-    .slice(ASSET_PREFIX.length)
-    .split("/")
-    .every((segment) => {
-      let decoded: string;
-      try {
-        decoded = decodeURIComponent(segment);
-      } catch {
-        return false;
-      }
-      return decoded.length > 0 && decoded !== "." && decoded !== ".." && !/[\/\\]/.test(decoded);
-    });
+  if (!pathname.startsWith(VAULT_ASSET_PREFIX) || !/\.pdf$/i.test(pathname)) return false;
+  const [vault, assets, ...rest] = pathname.slice(VAULT_ASSET_PREFIX.length).split("/");
+  if (assets !== "assets" || rest.length === 0) return false;
+  return isSafeDecodedSegment(vault) && rest.every(isSafeDecodedSegment);
 }
 
 const IFRAME_SANDBOX_HTTPS = ["allow-scripts", "allow-same-origin", "allow-popups", "allow-presentation"];

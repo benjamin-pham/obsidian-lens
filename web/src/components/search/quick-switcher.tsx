@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileText, LayoutDashboard } from "lucide-react";
@@ -13,7 +14,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import type { NoteSummary } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface QuickSwitcherProps {
@@ -24,6 +25,7 @@ export interface QuickSwitcherProps {
  * Ctrl/Cmd + K command palette for fuzzy jumping to any note in the vault.
  */
 export function QuickSwitcher({ notes }: QuickSwitcherProps) {
+  const vault = useVault();
   const router = useRouter();
   const commandOpen = useWorkspaceStore((s) => s.commandOpen);
   const commandInitialQuery = useWorkspaceStore((s) => s.commandInitialQuery);
@@ -69,7 +71,7 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
   const handleSelect = (slug: string) => {
     setDraft(null);
     setCommandOpen(false);
-    router.push(encodeNoteHref(slug));
+    router.push(noteHref(vault, slug));
   };
 
   return (

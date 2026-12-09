@@ -78,6 +78,14 @@ export interface WorkspaceState {
   globalGraphSettings: GraphSettings;
   localGraphSettings: GraphSettings;
   activeNoteContext: ActiveNoteContext;
+  /** Vault whose per-vault fields are currently loaded in the flat state (null before the first switch). */
+  currentVault: string | null;
+  /** Saved per-vault fields of every other vault, keyed by vault name. */
+  vaultSnapshots: Record<string, VaultWorkspace>;
+  /** Saves the current vault's per-vault fields and loads `name`'s (or defaults). */
+  switchVault: (name: string) => void;
+  /** Drops snapshots of vaults not in `names` (compared in NFC). */
+  pruneVaultSnapshots: (names: string[]) => void;
   setActiveNoteContext: (context: ActiveNoteContext) => void;
   toggleLeftSidebar: () => void;
   setLeftSidebarOpen: (open: boolean) => void;
@@ -110,7 +118,23 @@ export interface WorkspaceState {
   resetGraphSettings: (mode: GraphMode) => void;
 }
 
-const WORKSPACE_STORAGE_VERSION = 1;
+/** Fields saved and restored per vault by `switchVault`; every other persisted field is shared. */
+export type VaultWorkspace = Pick<
+  WorkspaceState,
+  | "openTabs"
+  | "historyStack"
+  | "historyIndex"
+  | "expandedFolders"
+  | "bookmarkedSlugs"
+  | "isEmptyWorkspace"
+  | "globalGraphSettings"
+  | "localGraphSettings"
+>;
+
+const WORKSPACE_STORAGE_KEY = "knowledge-workspace-v2";
+/** Pre-multi-vault key: removed on load, not migrated (its tabs have no vault). */
+const LEGACY_WORKSPACE_STORAGE_KEY = "knowledge-workspace";
+const WORKSPACE_STORAGE_VERSION = 2;
 const LEFT_PANEL_TABS: readonly LeftPanelTab[] = ["files", "search", "bookmarks"];
 const RIGHT_PANEL_TABS: readonly RightPanelTab[] = [
   "outline",
@@ -134,6 +158,8 @@ type PersistedWorkspace = Pick<
   | "propertiesCollapsed"
   | "globalGraphSettings"
   | "localGraphSettings"
+  | "currentVault"
+  | "vaultSnapshots"
 >;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -199,7 +225,96 @@ export function normalizePersistedWorkspace(
     propertiesCollapsed: pickBoolean(data.propertiesCollapsed, current.propertiesCollapsed),
     globalGraphSettings: normalizeGraphSettings(data.globalGraphSettings, "global"),
     localGraphSettings: normalizeGraphSettings(data.localGraphSettings, "local"),
+    currentVault:
+      typeof data.currentVault === "string" && data.currentVault
+        ? data.currentVault
+        : current.currentVault,
+    vaultSnapshots: normalizeVaultSnapshots(data.vaultSnapshots),
   };
+}
+
+function createDefaultVaultWorkspace(): VaultWorkspace {
+  return {
+    openTabs: [],
+    historyStack: [],
+    historyIndex: -1,
+    expandedFolders: [],
+    bookmarkedSlugs: [],
+    isEmptyWorkspace: false,
+    globalGraphSettings: createDefaultGraphSettings("global"),
+    localGraphSettings: createDefaultGraphSettings("local"),
+  };
+}
+
+const DEFAULT_SHARED_WORKSPACE: Omit<PersistedWorkspace, keyof VaultWorkspace> = {
+  leftSidebarOpen: true,
+  rightSidebarOpen: true,
+  leftPanelTab: "files",
+  rightPanelTab: "outline",
+  readableLineLength: true,
+  propertiesCollapsed: false,
+  currentVault: null,
+  vaultSnapshots: {},
+};
+
+/**
+ * Validates one untrusted vault snapshot with the same per-field normalisers as the
+ * top-level payload; malformed fields fall back to defaults.
+ */
+function normalizeVaultWorkspace(value: unknown): VaultWorkspace {
+  const defaults = createDefaultVaultWorkspace();
+  const normalized = normalizePersistedWorkspace(
+    isRecord(value) ? { ...value, vaultSnapshots: undefined } : {},
+    { ...DEFAULT_SHARED_WORKSPACE, ...defaults },
+  );
+  const data = isRecord(value) ? value : {};
+  const historyStack = pickStringArray(data.historyStack).slice(-MAX_HISTORY_LENGTH);
+  const historyIndex =
+    typeof data.historyIndex === "number" && Number.isInteger(data.historyIndex)
+      ? Math.min(Math.max(data.historyIndex, -1), historyStack.length - 1)
+      : historyStack.length - 1;
+  return {
+    openTabs: normalized.openTabs,
+    historyStack,
+    historyIndex,
+    expandedFolders: normalized.expandedFolders,
+    bookmarkedSlugs: normalized.bookmarkedSlugs,
+    isEmptyWorkspace: normalized.isEmptyWorkspace,
+    globalGraphSettings: normalized.globalGraphSettings,
+    localGraphSettings: normalized.localGraphSettings,
+  };
+}
+
+function normalizeVaultSnapshots(value: unknown): Record<string, VaultWorkspace> {
+  if (!isRecord(value)) return {};
+  const snapshots: Record<string, VaultWorkspace> = {};
+  for (const [name, snapshot] of Object.entries(value)) {
+    if (name) snapshots[name] = normalizeVaultWorkspace(snapshot);
+  }
+  return snapshots;
+}
+
+function pickVaultWorkspace(state: WorkspaceState): VaultWorkspace {
+  return {
+    openTabs: state.openTabs,
+    historyStack: state.historyStack,
+    historyIndex: state.historyIndex,
+    expandedFolders: state.expandedFolders,
+    bookmarkedSlugs: state.bookmarkedSlugs,
+    isEmptyWorkspace: state.isEmptyWorkspace,
+    globalGraphSettings: state.globalGraphSettings,
+    localGraphSettings: state.localGraphSettings,
+  };
+}
+
+function removeLegacyWorkspaceStorage() {
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.removeItem(LEGACY_WORKSPACE_STORAGE_KEY);
+    }
+  } catch {
+    // Storage may be unavailable (privacy mode); nothing to clean up then.
+  }
 }
 
 const noopStorage: StateStorage = {
@@ -234,6 +349,37 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       globalGraphSettings: createDefaultGraphSettings("global"),
       localGraphSettings: createDefaultGraphSettings("local"),
       activeNoteContext: EMPTY_ACTIVE_NOTE_CONTEXT,
+      currentVault: null,
+      vaultSnapshots: {},
+      switchVault: (name) =>
+        set((state) => {
+          if (name === state.currentVault) return state;
+          const vaultSnapshots = { ...state.vaultSnapshots };
+          if (state.currentVault !== null) {
+            vaultSnapshots[state.currentVault] = pickVaultWorkspace(state);
+          }
+          const saved = vaultSnapshots[name];
+          // The loaded vault lives in the flat fields; its snapshot would only go stale.
+          delete vaultSnapshots[name];
+          return {
+            ...(saved ? normalizeVaultWorkspace(saved) : createDefaultVaultWorkspace()),
+            currentVault: name,
+            vaultSnapshots,
+            activeNoteContext: EMPTY_ACTIVE_NOTE_CONTEXT,
+            commandOpen: false,
+            commandInitialQuery: "",
+            searchQuery: "",
+            globalGraphActive: false,
+          };
+        }),
+      pruneVaultSnapshots: (names) =>
+        set((state) => {
+          const keep = new Set(names.map((n) => n.normalize("NFC")));
+          const entries = Object.entries(state.vaultSnapshots);
+          const kept = entries.filter(([name]) => keep.has(name.normalize("NFC")));
+          if (kept.length === entries.length) return state;
+          return { vaultSnapshots: Object.fromEntries(kept) };
+        }),
       setActiveNoteContext: (activeNoteContext) => set({ activeNoteContext }),
       toggleLeftSidebar: () =>
         set((state) => ({ leftSidebarOpen: !state.leftSidebarOpen })),
@@ -433,7 +579,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }),
     }),
     {
-      name: "knowledge-workspace",
+      name: WORKSPACE_STORAGE_KEY,
       storage: createJSONStorage(() =>
         typeof window !== "undefined" && window.localStorage
           ? window.localStorage
@@ -452,10 +598,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         propertiesCollapsed: state.propertiesCollapsed,
         globalGraphSettings: state.globalGraphSettings,
         localGraphSettings: state.localGraphSettings,
+        currentVault: state.currentVault,
+        vaultSnapshots: state.vaultSnapshots,
       }),
       version: WORKSPACE_STORAGE_VERSION,
-      // v0 → v1 changed no shape; `merge` validates every field, so older payloads pass through.
+      // `merge` validates every field, so any payload under this key passes through.
       migrate: (persistedState) => persistedState as PersistedWorkspace,
+      onRehydrateStorage: () => () => removeLegacyWorkspaceStorage(),
       merge: (persistedState, currentState) => ({
         ...currentState,
         ...normalizePersistedWorkspace(persistedState, currentState),

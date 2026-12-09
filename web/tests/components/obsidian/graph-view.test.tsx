@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GraphEngineCallbacks } from "@/components/obsidian/graph-engine";
 import { GraphView } from "@/components/obsidian/graph-view";
@@ -93,7 +94,7 @@ describe("GraphView", () => {
       { ...sampleGraph.nodes[0], kind: "note", degree: 1 },
       { ctrlOrMeta: false, middleButton: false }
     );
-    expect(pushMock).toHaveBeenCalledWith("/notes/a");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo/notes/a");
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
 
     // Click on .canvas -> navigates normally
@@ -102,7 +103,7 @@ describe("GraphView", () => {
       { ...sampleGraph.nodes[1], kind: "canvas", degree: 1 },
       { ctrlOrMeta: true, middleButton: false }
     );
-    expect(pushMock).toHaveBeenCalledWith("/notes/b.canvas");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo/notes/b.canvas");
 
     // Click on virtual tag node -> opens search, does NOT navigate or split
     pushMock.mockReset();

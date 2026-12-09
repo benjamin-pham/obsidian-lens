@@ -38,13 +38,13 @@ describe("note-preview-cache", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    const first = await fetchNotePreview("alpha");
-    const second = await fetchNotePreview("alpha");
+    const first = await fetchNotePreview("demo", "alpha");
+    const second = await fetchNotePreview("demo", "alpha");
 
     expect(first.title).toBe("Title alpha");
     expect(second.title).toBe("Title alpha");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/notes/alpha", {
+    expect(fetchMock).toHaveBeenCalledWith("/api/v/demo/notes/alpha", {
       signal: undefined,
     });
   });
@@ -54,12 +54,12 @@ describe("note-preview-cache", () => {
     try {
       const fetchMock = vi.fn(async () => new Response(JSON.stringify(makeResponsePayload("ttl")), { status: 200 }));
       vi.stubGlobal("fetch", fetchMock);
-      await fetchNotePreview("ttl");
+      await fetchNotePreview("demo", "ttl");
       vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
-      await fetchNotePreview("ttl");
+      await fetchNotePreview("demo", "ttl");
       expect(fetchMock).toHaveBeenCalledTimes(1);
       vi.advanceTimersByTime(1001);
-      await fetchNotePreview("ttl");
+      await fetchNotePreview("demo", "ttl");
       expect(fetchMock).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
@@ -68,7 +68,7 @@ describe("note-preview-cache", () => {
 
   it("evicts the least-recently-used entry when exceeding 50 items", async () => {
     const fetchMock = vi.fn(async (url: string) => {
-      const slug = decodeURIComponent(url.replace("/api/notes/", ""));
+      const slug = decodeURIComponent(url.replace("/api/v/demo/notes/", ""));
       return new Response(JSON.stringify(makeResponsePayload(slug)), {
         status: 200,
       });
@@ -76,16 +76,16 @@ describe("note-preview-cache", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     for (let i = 0; i < 51; i++) {
-      await fetchNotePreview(`note-${i}`);
+      await fetchNotePreview("demo", `note-${i}`);
     }
     expect(fetchMock).toHaveBeenCalledTimes(51);
 
     // note-50 is still cached
-    await fetchNotePreview("note-50");
+    await fetchNotePreview("demo", "note-50");
     expect(fetchMock).toHaveBeenCalledTimes(51);
 
     // note-0 was evicted
-    await fetchNotePreview("note-0");
+    await fetchNotePreview("demo", "note-0");
     expect(fetchMock).toHaveBeenCalledTimes(52);
   });
 
@@ -100,10 +100,23 @@ describe("note-preview-cache", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(fetchNotePreview("beta", controller.signal)).rejects.toThrow();
+    await expect(fetchNotePreview("demo", "beta", controller.signal)).rejects.toThrow();
 
-    const recovered = await fetchNotePreview("beta");
+    const recovered = await fetchNotePreview("demo", "beta");
     expect(recovered.slug).toBe("beta");
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("keys the cache by vault so the same slug in two vaults fetches twice", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify(makeResponsePayload("x")), { status: 200 })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await fetchNotePreview("a", "x");
+    await fetchNotePreview("b", "x");
+    await fetchNotePreview("a", "x");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenNthCalledWith(1, "/api/v/a/notes/x", { signal: undefined });
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "/api/v/b/notes/x", { signal: undefined });
   });
 });

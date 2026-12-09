@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen, act, cleanup } from "@testing-library/react";
+import { fireEvent, screen, act, cleanup } from "@testing-library/react";
+import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoteReader } from "@/components/obsidian/note-reader";
 import { fetchNotePreview } from "@/lib/obsidian/note-preview-cache";
@@ -12,7 +13,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 vi.mock("@/lib/obsidian/note-preview-cache", () => ({
-  fetchNotePreview: vi.fn(async (slug: string) => ({
+  fetchNotePreview: vi.fn(async (_vault: string, slug: string) => ({
     slug,
     title: `Preview ${slug}`,
     tags: [],
@@ -59,7 +60,7 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
       <NoteReader
         note={makeTestNote("one", "One")}
         notes={notes}
-        html='<p><a href="/notes/two">Two</a></p>'
+        html='<p><a href="/v/demo/notes/two">Two</a></p>'
         backlinks={[]}
       />
     );
@@ -68,7 +69,7 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
       <NoteReader
         note={makeTestNote("two", "Two")}
         notes={notes}
-        html='<p><a href="/notes/three">Three</a></p>'
+        html='<p><a href="/v/demo/notes/three">Three</a></p>'
         backlinks={[]}
       />
     );
@@ -83,6 +84,7 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
     });
 
     expect(screen.getByText("Preview body for three")).toBeTruthy();
+    expect(fetchNotePreview).toHaveBeenCalledWith("demo", "three", expect.anything());
   });
 
   it("does not trigger HoverPreview fetch on .canvas links", async () => {
@@ -90,7 +92,7 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
       <NoteReader
         note={makeTestNote("one", "One")}
         notes={[]}
-        html='<p><a href="/notes/Board.canvas">Board</a></p>'
+        html='<p><a href="/v/demo/notes/Board.canvas">Board</a></p>'
         backlinks={[]}
       />
     );
@@ -117,5 +119,26 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
     );
     const container = screen.getByText("Body text").closest(".obsidian-prose");
     expect(container?.classList.contains("vault-content")).toBe(true);
+  });
+
+  it("ignores links that point into another vault", async () => {
+    render(
+      <NoteReader
+        note={makeTestNote("one", "One")}
+        notes={[]}
+        html='<p><a href="/v/other/notes/x">Elsewhere</a></p>'
+        backlinks={[]}
+      />
+    );
+
+    fireEvent.pointerOver(screen.getByRole("link", { name: "Elsewhere" }), {
+      pointerType: "mouse",
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(350);
+      await Promise.resolve();
+    });
+
+    expect(fetchNotePreview).not.toHaveBeenCalled();
   });
 });

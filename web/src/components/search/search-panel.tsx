@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, FileText, Search, X } from "lucide-react";
@@ -11,7 +12,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { SearchApiResponse, SearchMatch } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref, searchApiHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface SearchPanelProps {
@@ -39,6 +40,7 @@ function renderHighlightedExcerpt(match: SearchMatch) {
  * and collapsible highlighted match results.
  */
 export function SearchPanel({ onNavigate }: SearchPanelProps) {
+  const vault = useVault();
   const searchQuery = useWorkspaceStore((s) => s.searchQuery);
   const setSearchQuery = useWorkspaceStore((s) => s.setSearchQuery);
   const leftPanelTab = useWorkspaceStore((s) => s.leftPanelTab);
@@ -71,7 +73,7 @@ export function SearchPanel({ onNavigate }: SearchPanelProps) {
 
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      fetch(`/api/search?q=${encodeURIComponent(trimmed)}`, {
+      fetch(searchApiHref(vault, trimmed), {
         signal: controller.signal,
       })
         .then(async (res) => {
@@ -92,7 +94,7 @@ export function SearchPanel({ onNavigate }: SearchPanelProps) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [trimmed]);
+  }, [trimmed, vault]);
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -177,7 +179,7 @@ export function SearchPanel({ onNavigate }: SearchPanelProps) {
                             <ChevronDown className="size-3 shrink-0 opacity-70" />
                           </CollapsibleTrigger>
                           <Link
-                            href={encodeNoteHref(item.slug)}
+                            href={noteHref(vault, item.slug)}
                             onClick={onNavigate}
                             className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-foreground hover:text-primary"
                           >
@@ -195,7 +197,7 @@ export function SearchPanel({ onNavigate }: SearchPanelProps) {
                           {item.matches.map((m, idx) => (
                             <Link
                               key={`${item.slug}-${idx}`}
-                              href={encodeNoteHref(item.slug)}
+                              href={noteHref(vault, item.slug)}
                               onClick={onNavigate}
                               className="block rounded px-1.5 py-1 text-[11px] leading-relaxed text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                             >

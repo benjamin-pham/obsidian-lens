@@ -41,15 +41,16 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
-        // Everything except /api/assets/*: Next applies config headers first and
-        // a route's own headers cannot replace them, so the page CSP here would
-        // override the asset route's per-type CSP (the SVG sandbox).
-        source: "/((?!api/assets/).*)",
+        // Everything except /api/v/<vault>/assets/*: Next applies config headers
+        // first and a route's own headers cannot replace them, so the page CSP
+        // here would override the asset route's per-type CSP (the SVG sandbox).
+        // <vault> is exactly one path segment.
+        source: "/((?!api/v/[^/]+/assets/).*)",
         headers: [{ key: "Content-Security-Policy", value: buildCsp() }, ...STATIC_SECURITY_HEADERS],
       },
       {
         // Assets: no CSP here; the route sets it per content type.
-        source: "/api/assets/:path*",
+        source: "/api/v/:vault/assets/:path*",
         headers: STATIC_SECURITY_HEADERS,
       },
     ];

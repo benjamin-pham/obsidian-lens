@@ -188,10 +188,12 @@ export interface VaultIndex {
   graph: GraphData;
   assetsByName: Record<string, string>;
   /**
-   * Assets referenced by published notes/canvases, the only ones /api/assets
+   * Assets referenced by published notes/canvases, the only ones /api/v/<vault>/assets
    * serves: NFC vault-relative path -> on-disk relative path to open.
    */
   publishedAssets: Map<string, string>;
+  /** Vault this index belongs to; threaded into every rendered URL. */
+  vault: string;
 }
 
 export interface HeadingItem {

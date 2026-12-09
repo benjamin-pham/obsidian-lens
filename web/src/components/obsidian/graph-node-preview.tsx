@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink } from "lucide-react";
@@ -51,6 +52,7 @@ export function GraphNodePreview({
   onNavigate,
   onClose,
 }: GraphNodePreviewProps) {
+  const vault = useVault();
   const [state, setState] = useState<{
     slug: string;
     data?: NoteApiResponse;
@@ -61,7 +63,7 @@ export function GraphNodePreview({
     let active = true;
     const controller = new AbortController();
 
-    fetchNotePreview(slug, controller.signal)
+    fetchNotePreview(vault, slug, controller.signal)
       .then((data) => {
         if (active) setState({ slug, data });
       })
@@ -75,7 +77,7 @@ export function GraphNodePreview({
       active = false;
       controller.abort();
     };
-  }, [slug]);
+  }, [vault, slug]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

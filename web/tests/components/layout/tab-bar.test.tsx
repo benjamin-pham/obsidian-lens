@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TabBar } from "@/components/layout/tab-bar";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -54,7 +55,7 @@ describe("TabBar", () => {
     expect((forwardBtn as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(backBtn);
-    expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo/notes/alpha");
     pushMock.mockClear();
 
     // Pin alpha -> hides its close button
@@ -64,8 +65,8 @@ describe("TabBar", () => {
 
     // Close active beta -> navigates to valid neighbor alpha (NOT deleted-note)
     fireEvent.click(screen.getByRole("button", { name: "Close Beta" }));
-    expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
-    expect(pushMock).not.toHaveBeenCalledWith("/notes/deleted-note");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo/notes/alpha");
+    expect(pushMock).not.toHaveBeenCalledWith("/v/demo/notes/deleted-note");
   });
 
   it("renders no tabs and disables Open tabs dropdown when all tabs are closed", () => {
@@ -105,7 +106,7 @@ describe("TabBar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close Alpha" }));
     expect(useWorkspaceStore.getState().openTabs).toEqual([]);
-    expect(pushMock).toHaveBeenCalledWith("/");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo");
   });
 
   it("toggles left and right sidebars from the center header", () => {
@@ -178,7 +179,7 @@ describe("TabBar", () => {
     expect(alphaMenuItem.getAttribute("aria-current")).toBeNull();
 
     fireEvent.click(alphaMenuItem);
-    expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo/notes/alpha");
 
     // Re-open dropdown and click Close all -> keeps pinned Alpha, closes Beta
     fireEvent.click(dropdownTrigger);
@@ -186,14 +187,14 @@ describe("TabBar", () => {
     expect(useWorkspaceStore.getState().openTabs).toEqual([
       { slug: "alpha", title: "Alpha", pinned: true },
     ]);
-    expect(pushMock).toHaveBeenCalledWith("/notes/alpha");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo/notes/alpha");
 
     // Unpin Alpha, re-open dropdown and click Close all -> empties openTabs, closes menu & navigates to /
     fireEvent.click(screen.getByRole("button", { name: "Unpin Alpha" }));
     fireEvent.click(dropdownTrigger);
     fireEvent.click(screen.getByRole("menuitem", { name: /Close all/i }));
     expect(useWorkspaceStore.getState().openTabs).toEqual([]);
-    expect(pushMock).toHaveBeenCalledWith("/");
+    expect(pushMock).toHaveBeenCalledWith("/v/demo");
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });

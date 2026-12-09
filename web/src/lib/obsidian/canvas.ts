@@ -15,6 +15,7 @@ import type {
   ResolvedCanvasNode,
   VaultIndex,
 } from "./types";
+import { assetHref } from "./url";
 import { resolveWikiLink } from "./vault";
 
 const IMAGE_EXTS = new Set([
@@ -30,14 +31,6 @@ const IMAGE_EXTS = new Set([
 ]);
 const VIDEO_EXTS = new Set([".mp4", ".webm"]);
 const AUDIO_EXTS = new Set([".mp3", ".wav", ".ogg"]);
-
-function encodePathSegments(pathValue: string): string {
-  return pathValue
-    .split("/")
-    .filter((segment) => segment.length > 0)
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
 
 function isValidSide(val: unknown): val is CanvasSide {
   return val === "top" || val === "right" || val === "bottom" || val === "left";
@@ -159,7 +152,7 @@ export async function parseCanvasFile(
           base.filePath = filePath;
           const fragment =
             base.fileKind === "pdf" && subpath.startsWith("#") ? subpath : "";
-          base.assetUrl = `/api/assets/${encodePathSegments(resolved)}${fragment}`;
+          base.assetUrl = assetHref(index.vault, resolved, fragment);
         }
       }
       foregroundNodes.push(base);
@@ -171,7 +164,7 @@ export async function parseCanvasFile(
       if (typeof n.background === "string" && n.background.trim()) {
         const bgResolved = resolveAssetPath(n.background.trim(), canvas.slug, index);
         if (knownAssets.has(bgResolved)) {
-          base.background = `/api/assets/${encodePathSegments(bgResolved)}`;
+          base.background = assetHref(index.vault, bgResolved);
         }
       }
       if (

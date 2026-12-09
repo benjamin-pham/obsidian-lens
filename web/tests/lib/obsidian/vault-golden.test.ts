@@ -21,7 +21,7 @@ describe("vault index golden snapshot", () => {
 
   it("matches the golden rich-vault index", async () => {
     writeRichVault(tmpDir);
-    const index = await buildVaultIndex(tmpDir);
+    const index = await buildVaultIndex(tmpDir, "golden");
     const snapshot = snapshotForGolden(index);
 
     if (process.env.UPDATE_GOLDEN === "1") {

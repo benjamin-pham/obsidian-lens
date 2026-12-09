@@ -48,6 +48,7 @@ function makeIndex(notes: ObsidianNote[]): VaultIndex {
     graph: { nodes: [], links: [] },
     assetsByName: {},
     publishedAssets: new Map<string, string>(),
+    vault: "demo",
   };
 }
 

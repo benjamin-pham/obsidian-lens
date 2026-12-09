@@ -82,6 +82,8 @@ describe("WorkspaceShell empty tab state", () => {
   it("renders EmptyTabState instead of note content and resets StatusBar when openTabs is empty", () => {
     render(
       <WorkspaceShell
+        vault="demo"
+        vaults={[{ name: "demo" }]}
         tree={[]}
         notes={[
           { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },
@@ -111,6 +113,8 @@ describe("WorkspaceShell empty tab state", () => {
   it("opens Quick Switcher from EmptyTabState", () => {
     render(
       <WorkspaceShell
+        vault="demo"
+        vaults={[{ name: "demo" }]}
         tree={[]}
         notes={[
           { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },
@@ -134,6 +138,8 @@ describe("WorkspaceShell empty tab state", () => {
 
     render(
       <WorkspaceShell
+        vault="demo"
+        vaults={[{ name: "demo" }]}
         tree={[]}
         notes={[
           { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },

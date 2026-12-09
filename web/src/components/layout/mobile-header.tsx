@@ -2,6 +2,7 @@
 
 import { useTheme } from "next-themes";
 import { GitFork, Menu, Moon, PanelRight, Search, Sun } from "lucide-react";
+import { VaultSwitcher } from "@/components/layout/vault-switcher";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
@@ -37,6 +38,8 @@ export function MobileHeader({
       >
         <Menu className="size-4" />
       </Button>
+
+      <VaultSwitcher className="max-w-28 shrink-0" />
 
       <span className="min-w-0 flex-1 truncate text-center text-sm font-medium">
         {currentTitle}

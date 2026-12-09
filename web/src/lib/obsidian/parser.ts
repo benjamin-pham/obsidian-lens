@@ -13,6 +13,7 @@ import type { HeadingItem, ObsidianNote, ParsedNote, VaultIndex } from "./types"
 import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
 
 import { sanitizeRenderedHtml } from "./sanitize";
+import { assetHref, noteHref } from "./url";
 export type { HeadingItem, ParsedNote } from "./types";
 
 const MAX_EMBED_DEPTH = 2;
@@ -299,14 +300,6 @@ function slugifyHeading(text: string): string {
   return normalized;
 }
 
-function encodePathSegments(pathValue: string): string {
-  return pathValue
-    .split("/")
-    .filter((segment) => segment.length > 0)
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-}
-
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -561,7 +554,7 @@ async function resolveEmbedReplacement(
     const hashIndex = rawTarget.indexOf("#");
     const fragment = hashIndex !== -1 ? rawTarget.slice(hashIndex) : "";
     const resolvedAsset = resolveAssetPath(rawTarget, currentSlug, index);
-    const assetUrl = `/api/assets/${encodePathSegments(resolvedAsset)}${fragment}`;
+    const assetUrl = assetHref(index.vault, resolvedAsset, fragment);
     const isDimensionAlias =
       typeof rawAlias === "string" && /^\d+(x\d+)?$/i.test(rawAlias);
     const altBase =
@@ -745,7 +738,7 @@ async function resolveEmbedReplacement(
       : `${targetNote.title} › ${heading}`;
   }
 
-  const sourceHref = `/notes/${encodePathSegments(targetNote.slug)}${embedHash}`;
+  const sourceHref = noteHref(index.vault, targetNote.slug, embedHash.slice(1));
   const headerHtml = `<div class="obsidian-embed-header"><a href="${escapeHtml(sourceHref)}">${escapeHtml(headerLabel)}</a></div>`;
   const wrapperAttrs = {
     class: "obsidian-embed",
@@ -974,7 +967,7 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
 
         const canvas = resolveCanvasLink(rawTarget, index);
       if (canvas) {
-        const href = `/notes/${encodePathSegments(canvas.slug)}`;
+        const href = noteHref(index.vault, canvas.slug);
         data.alias = display;
         data.permalink = canvas.slug;
         data.exists = true;
@@ -1003,10 +996,10 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
             ? `#block-${heading.slice(1).trim()}`
             : `#${slugifyHeading(heading)}`
           : "";
-        const href = `/notes/${encodePathSegments(note.slug)}${hash}`;
+        const href = noteHref(index.vault, note.slug, hash.slice(1));
         const canvas = resolveCanvasLink(rawTarget, index);
       if (canvas) {
-        const href = `/notes/${encodePathSegments(canvas.slug)}`;
+        const href = noteHref(index.vault, canvas.slug);
         data.alias = display;
         data.permalink = canvas.slug;
         data.exists = true;
@@ -1027,7 +1020,7 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
 
       const canvas = resolveCanvasLink(rawTarget, index);
       if (canvas) {
-        const href = `/notes/${encodePathSegments(canvas.slug)}`;
+        const href = noteHref(index.vault, canvas.slug);
         data.alias = display;
         data.permalink = canvas.slug;
         data.exists = true;
@@ -1082,12 +1075,12 @@ function rehypeRewriteRelativeImages(currentSlug: string, index: VaultIndex) {
       const trimmed = rawSrc.trim();
       if (
         trimmed.length === 0 ||
-        /^(https?:\/\/|data:|\/api\/assets\/|#)/i.test(trimmed)
+        /^(https?:\/\/|data:|\/api\/v\/[^/]+\/assets\/|#)/i.test(trimmed)
       ) {
         return;
       }
       const resolvedAsset = resolveAssetPath(trimmed, currentSlug, index);
-      node.properties.src = `/api/assets/${encodePathSegments(resolvedAsset)}`;
+      node.properties.src = assetHref(index.vault, resolvedAsset);
     });
   };
 }
@@ -1431,8 +1424,7 @@ export async function parseNoteMarkdown(
         const canvas = resolveCanvasLink(name, index);
         return canvas ? [canvas.slug] : [name.trim()];
       },
-      hrefTemplate: (permalink: string) =>
-        `/notes/${encodePathSegments(permalink)}`,
+      hrefTemplate: (permalink: string) => noteHref(index.vault, permalink),
     })
     .use(() => remarkEnhanceWikiLinks(index))
     .use(remarkObsidianCallout)

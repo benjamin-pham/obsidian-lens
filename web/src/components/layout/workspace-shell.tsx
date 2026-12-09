@@ -12,6 +12,7 @@ import { RightSidebar } from "@/components/layout/right-sidebar";
 import { StatusBar } from "@/components/layout/status-bar";
 import { TabBar } from "@/components/layout/tab-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
+import { VaultProvider } from "@/components/obsidian/vault-context";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import {
   Dialog,
@@ -39,6 +40,7 @@ import type {
   TagTreeNode,
   TreeNode,
 } from "@/lib/obsidian/types";
+import type { VaultInfo } from "@/lib/obsidian/vault-registry";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 
@@ -59,6 +61,10 @@ function getDesktopServerSnapshot() {
 }
 
 export interface WorkspaceShellProps {
+  /** Canonical (NFC) name of the vault being browsed. */
+  vault: string;
+  /** Every vault in `knowledge/`. */
+  vaults: VaultInfo[];
   tree: TreeNode[];
   notes: NoteSummary[];
   tagTree: TagTreeNode[];
@@ -71,14 +77,23 @@ export interface WorkspaceShellProps {
  * - < 768px: MobileHeader + left/right Sheet drawers
  * - >= 768px: Ribbon + 3-column ResizablePanelGroup
  * - Global Graph tab + Ctrl/Cmd+K QuickSwitcher + EmptyTabState
+ * Everything renders inside `VaultProvider`, so descendants can `useVault()`.
  */
-export function WorkspaceShell({
+export function WorkspaceShell({ vault, vaults, ...props }: WorkspaceShellProps) {
+  return (
+    <VaultProvider vault={vault} vaults={vaults}>
+      <WorkspaceShellContent {...props} />
+    </VaultProvider>
+  );
+}
+
+function WorkspaceShellContent({
   tree,
   notes,
   tagTree,
   graph,
   children,
-}: WorkspaceShellProps) {
+}: Omit<WorkspaceShellProps, "vault" | "vaults">) {
   const mounted = useMounted();
   const isDesktop = useSyncExternalStore(
     subscribeDesktop,

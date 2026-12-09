@@ -17,17 +17,34 @@ import {
   getOutgoingLinksForSlug,
   getUnlinkedMentionsForSlug,
 } from "@/lib/obsidian/vault";
-import { getVaultIndex } from "@/lib/obsidian/vault-service";
+import { decodeVaultParam } from "@/lib/obsidian/vault-api";
+import { getVaultIndex, VaultNotFoundError } from "@/lib/obsidian/vault-registry";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 
 // The vault index is live data served from memory, so prerendering would
 // otherwise complete with it and freeze note pages at build time. Wait for a
 // request, as the filesystem reads of the old full rebuild did implicitly.
-export const getCachedVaultIndex = cache(async () => {
+// An unknown vault name renders the 404 page.
+export const getCachedVaultIndex = cache(async (vault: string): Promise<VaultIndex> => {
   await connection();
-  return getVaultIndex();
+  try {
+    return await getVaultIndex(vault);
+  } catch (error) {
+    if (error instanceof VaultNotFoundError) notFound();
+    throw error;
+  }
 });
+
+/**
+ * The `[vault]` route param as a canonical (NFC) vault name; a malformed
+ * percent-escape renders the 404 page. Existence is checked by the registry.
+ */
+export function vaultFromParam(raw: string): string {
+  const vault = decodeVaultParam(raw);
+  if (vault === null) notFound();
+  return vault;
+}
 
 const EMPTY_VAULT_NOTE: ObsidianNote = {
   slug: "",
@@ -117,18 +134,21 @@ function toCanvasNoteDescriptor(canvas: ObsidianCanvas): ObsidianNote {
 }
 
 export interface VaultNotePageProps {
-  /** Undefined for `/`, or decoded slug string (empty string for `/notes`). */
+  /** Canonical (decoded, NFC) vault name. */
+  vault: string;
+  /** Undefined for `/v/<vault>`, or decoded slug string (empty string for `/v/<vault>/notes`). */
   noteSlug?: string;
-  /** True when `/` is loaded while the user has closed all workspace tabs. */
+  /** True when `/v/<vault>` is loaded while the user has closed all workspace tabs. */
   emptyWorkspace?: boolean;
 }
 
 /**
- * Shared Server Component for `/` and `/notes/[[...slug]]`.
+ * Shared Server Component for `/v/<vault>` and `/v/<vault>/notes/[[...slug]]`.
  * Indexes the vault, resolves the requested or home note, parses markdown,
  * and renders its content alongside `ActiveNoteSync`.
  */
 export async function VaultNotePage({
+  vault,
   noteSlug,
   emptyWorkspace = false,
 }: VaultNotePageProps) {
@@ -137,7 +157,7 @@ export async function VaultNotePage({
     return <EmptyTabState />;
   }
 
-  const index = await getCachedVaultIndex();
+  const index = await getCachedVaultIndex(vault);
   const notes = toNoteSummaries(index);
 
   const note = isHomeRequest

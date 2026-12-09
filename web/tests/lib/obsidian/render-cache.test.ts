@@ -14,6 +14,44 @@ const fakeNote = (slug: string) => ({ slug, rawContent: `# ${slug}` }) as Obsidi
 const fakeCanvas = (slug: string) => ({ slug, rawJson: "{}" }) as ObsidianCanvas;
 
 describe("render-cache", () => {
+  it("renders each vault's own html with its own URL prefix", async () => {
+    const mk = (vault: string, body: string) => {
+      const note = {
+        slug: "x",
+        filePath: "x.md",
+        title: "x",
+        tags: [],
+        aliases: [],
+        rawContent: body,
+        excerpt: "",
+        frontmatter: {},
+        wordCount: 1,
+        charCount: 1,
+      } as ObsidianNote;
+      const index = {
+        notesBySlug: { x: note },
+        canvasesBySlug: {},
+        tree: [],
+        backlinksBySlug: {},
+        outgoingLinksBySlug: {},
+        tagTree: [],
+        graph: { nodes: [], links: [] },
+        assetsByName: {},
+        publishedAssets: new Map<string, string>(),
+        vault,
+      } as VaultIndex;
+      return { index, note };
+    };
+    const a = mk("a", "A body [[x]]");
+    const b = mk("b", "B body [[x]]");
+    const ra = await renderNote(a.index, a.note);
+    const rb = await renderNote(b.index, b.note);
+    expect(ra.html).toContain("A body");
+    expect(ra.html).toContain('href="/v/a/notes/x"');
+    expect(rb.html).toContain("B body");
+    expect(rb.html).toContain('href="/v/b/notes/x"');
+  });
+
   afterEach(() => vi.restoreAllMocks());
 
   it("renders a note once per index and again for a new index", async () => {

@@ -3,6 +3,7 @@
 import { Bookmark, FolderTree, Search } from "lucide-react";
 import { BookmarksPanel } from "@/components/layout/bookmarks-panel";
 import { FileExplorer } from "@/components/layout/file-explorer";
+import { VaultSwitcher } from "@/components/layout/vault-switcher";
 import { SearchPanel } from "@/components/search/search-panel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -105,6 +106,10 @@ export function LeftSidebar({
           onNavigate={onNavigate}
         />
       </TabsContent>
+
+      <div className="shrink-0 border-t border-sidebar-border p-2">
+        <VaultSwitcher className="w-full" />
+      </div>
     </Tabs>
   );
 }

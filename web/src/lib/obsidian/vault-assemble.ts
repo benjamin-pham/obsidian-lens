@@ -365,7 +365,8 @@ const sameTagItem = (x: ObsidianNote, y: ObsidianNote) =>
  */
 export function assembleVaultIndex(
   entries: Iterable<VaultEntry>,
-  previous: VaultIndex | null = null
+  previous: VaultIndex | null = null,
+  vault = ""
 ): VaultIndex {
   // compareVaultPaths order, with each path split once instead of per comparison.
   const keyed = Array.from(entries, (entry) => ({ entry, segs: entry.relPath.split("/") }));
@@ -450,6 +451,7 @@ export function assembleVaultIndex(
     graph: { nodes: [], links: [] },
     assetsByName,
     publishedAssets: new Map(),
+    vault,
   };
   // Resolution is memoized per raw target (many links share one).
   const resolver = getAssemblyLinkResolver(index, previous);

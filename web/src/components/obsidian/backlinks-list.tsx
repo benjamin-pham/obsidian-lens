@@ -1,9 +1,10 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import Link from "next/link";
 import { ArrowUpLeft } from "lucide-react";
 import type { BacklinkItem } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 
 export interface BacklinksListProps {
   backlinks: BacklinkItem[];
@@ -19,6 +20,7 @@ export function BacklinksList({
   onNavigate,
   onInternalLinkClick,
 }: BacklinksListProps) {
+  const vault = useVault();
   if (backlinks.length === 0) {
     return (
       <p className="py-3 text-xs text-muted-foreground">
@@ -32,7 +34,7 @@ export function BacklinksList({
       {backlinks.map((item) => (
         <li key={item.sourceSlug}>
           <Link
-            href={encodeNoteHref(item.sourceSlug)}
+            href={noteHref(vault, item.sourceSlug)}
             onClick={(e) => {
               if (onInternalLinkClick && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
                 e.preventDefault();

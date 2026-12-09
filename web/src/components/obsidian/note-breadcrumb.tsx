@@ -1,9 +1,10 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import Link from "next/link";
 import { ChevronRight, Folder } from "lucide-react";
 import type { NoteSummary } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface NoteBreadcrumbProps {
@@ -23,6 +24,7 @@ export function NoteBreadcrumb({
   notes,
   onInternalLinkClick,
 }: NoteBreadcrumbProps) {
+  const vault = useVault();
   const expandFolder = useWorkspaceStore((s) => s.expandFolder);
   const setLeftSidebarOpen = useWorkspaceStore((s) => s.setLeftSidebarOpen);
 
@@ -57,7 +59,7 @@ export function NoteBreadcrumb({
             {idx > 0 && <ChevronRight className="size-3 opacity-60" />}
             {hasIndexNote ? (
               <Link
-                href={encodeNoteHref(folderPath)}
+                href={noteHref(vault, folderPath)}
                 onClick={(e) => {
                   if (
                     onInternalLinkClick &&

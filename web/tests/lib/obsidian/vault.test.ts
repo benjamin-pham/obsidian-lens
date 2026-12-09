@@ -261,7 +261,7 @@ describe("vault indexer & wikilink engine", () => {
     );
     expect(index.backlinksBySlug["Ghi chú"]).toHaveLength(1);
 
-    const realVaultIndex = await buildVaultIndex();
+    const realVaultIndex = await buildVaultIndex(path.resolve(process.cwd(), "../knowledge/demo"));
     expect(Object.keys(realVaultIndex.notesBySlug).length).toBeGreaterThan(0);
     expect(
       Object.keys(realVaultIndex.notesBySlug).some((slug) =>

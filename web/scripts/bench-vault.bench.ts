@@ -99,7 +99,7 @@ it(
   "vault index benchmark (20k notes)",
   async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "vault-bench-"));
-    const svc = createVaultIndexService({ root, watch: true, reconcileIntervalMs: 60_000 });
+    const svc = createVaultIndexService({ root, vault: "bench", watch: true, reconcileIntervalMs: 60_000 });
     try {
       const t0 = performance.now();
       const { aliasCount } = await generateVault(root);

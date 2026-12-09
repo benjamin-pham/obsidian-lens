@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
@@ -18,7 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { TreeNode } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 import { cn } from "cn";
@@ -74,11 +75,12 @@ function TreeItem({
   onToggleFolder,
   onNavigate,
 }: TreeItemProps) {
+  const vault = useVault();
   if (node.type === "file") {
     const isActive = currentSlug === node.slug;
     return (
       <Link
-        href={encodeNoteHref(node.slug)}
+        href={noteHref(vault, node.slug)}
         onClick={() => onNavigate?.()}
         style={{ paddingLeft: `${depth * 12 + 8}px` }}
         className={cn(

@@ -66,6 +66,7 @@ describe("VaultIndexService watcher", () => {
   function make(opts: Partial<VaultIndexServiceOptions> = {}): VaultIndexService {
     const svc = createVaultIndexService({
       root,
+      vault: path.basename(root),
       watch: true,
       reconcileIntervalMs: 60_000,
       ...opts,
@@ -639,55 +640,5 @@ describe("VaultIndexService watcher", () => {
     const { spy } = fakeWatch();
     make({ watch: false });
     expect(spy).not.toHaveBeenCalled();
-  });
-});
-
-describe("default VaultIndexService singleton", () => {
-  type Mod = typeof import("@/lib/obsidian/vault-service");
-
-  afterEach(async () => {
-    const svc = globalThis.__obsidianVaultIndexService;
-    svc?.close();
-    delete globalThis.__obsidianVaultIndexService;
-    if (svc) await settle([svc]);
-    vi.restoreAllMocks();
-  });
-
-  it("singleton stable across module reloads", async () => {
-    const watchSpy = vi.spyOn(fs, "watch");
-    const mod1: Mod = await import("@/lib/obsidian/vault-service");
-    const svc = mod1.getVaultIndexService();
-    expect(mod1.getVaultIndexService()).toBe(svc);
-    expect(globalThis.__obsidianVaultIndexService).toBe(svc);
-    // Node's Linux recursive watcher also calls fs.watch per subdirectory.
-    const recursiveCalls = () =>
-      watchSpy.mock.calls.filter((c) => isRecursive(c[1]));
-    expect(recursiveCalls()).toHaveLength(1);
-    expect(recursiveCalls()[0][0]).toBe(path.resolve(process.cwd(), "../knowledge"));
-
-    vi.resetModules();
-    const mod2: Mod = await import("@/lib/obsidian/vault-service");
-    expect(mod2).not.toBe(mod1);
-    expect(mod2.getVaultIndexService()).toBe(svc);
-    expect(recursiveCalls()).toHaveLength(1);
-
-    // getVaultIndex() delegates to the singleton (stubbed: no vault read).
-    const fake = { notesBySlug: {} } as unknown as VaultIndex;
-    vi.spyOn(svc, "getVaultIndex").mockResolvedValue(fake);
-    expect(await mod2.getVaultIndex()).toBe(fake);
-  });
-
-  it("starts no watcher during `next build` (NEXT_PHASE=phase-production-build)", async () => {
-    // Prerender must not start long-lived watchers/timers: cacheComponents
-    // rejects the Date.now() reads they trigger, and the build must exit.
-    vi.stubEnv("NEXT_PHASE", "phase-production-build");
-    const watchSpy = vi.spyOn(fs, "watch");
-    try {
-      const mod: Mod = await import("@/lib/obsidian/vault-service");
-      mod.getVaultIndexService();
-      expect(watchSpy).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllEnvs();
-    }
   });
 });

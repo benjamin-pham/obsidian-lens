@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, describe, expect, it } from "vitest";
 import { CanvasViewer } from "@/components/obsidian/canvas-viewer";
 import type { ObsidianCanvas, ParsedCanvas } from "@/lib/obsidian/types";
@@ -90,7 +91,7 @@ describe("CanvasViewer", () => {
     expect(screen.getByText("Core Group")).toBeTruthy();
     expect(screen.getByText("Hello Card")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Guide Note" }).getAttribute("href")).toBe(
-      "/notes/guide"
+      "/v/demo/notes/guide"
     );
     expect(screen.getByText("Guide Body")).toBeTruthy();
     expect(screen.getByRole("link", { name: /obsidian\.md/i }).getAttribute("href")).toBe(
@@ -157,7 +158,7 @@ describe("CanvasViewer", () => {
           height: 120,
           filePath: "data.csv",
           fileKind: "other",
-          assetUrl: "/api/assets/data.csv",
+          assetUrl: "/api/v/demo/assets/data.csv",
         },
       ],
       edges: [

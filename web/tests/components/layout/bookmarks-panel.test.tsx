@@ -1,7 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "@/../tests/helpers/render-in-vault";
 import { beforeEach, describe, expect, it } from "vitest";
 import { BookmarksPanel } from "@/components/layout/bookmarks-panel";
 import { useWorkspaceStore } from "@/stores/workspace-store";

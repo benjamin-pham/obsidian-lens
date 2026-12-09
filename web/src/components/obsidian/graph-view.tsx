@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -20,7 +21,7 @@ import {
 } from "@/lib/obsidian/graph-filter";
 import type { GraphMode } from "@/lib/obsidian/graph-settings";
 import type { GraphData } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -43,6 +44,7 @@ export function GraphView({
   currentSlug,
   onNodeClick,
 }: GraphViewProps) {
+  const vault = useVault();
   const router = useRouter();
   const { resolvedTheme } = useTheme();
   const mounted = useMounted();
@@ -109,9 +111,9 @@ export function GraphView({
 
       setGlobalGraphActive(false);
       onNodeClick?.();
-      router.push(encodeNoteHref(node.slug));
+      router.push(noteHref(vault, node.slug));
     },
-    [onNodeClick, openSearchWithQuery, router, setGlobalGraphActive]
+    [onNodeClick, openSearchWithQuery, router, setGlobalGraphActive, vault]
   );
 
   const handleHoverNode = useCallback(
@@ -378,7 +380,7 @@ export function GraphView({
             setPreviewTarget(null);
             setGlobalGraphActive(false);
             onNodeClick?.();
-            router.push(encodeNoteHref(slug));
+            router.push(noteHref(vault, slug));
           }}
           onClose={() => {
             insidePopoverRef.current = false;

@@ -42,7 +42,7 @@ function canvasAssetRefs(rawJson: string): CanvasRef[] {
 /**
  * Assets an indexed note or canvas references, keyed by NFC vault-relative
  * path, valued by the on-disk relative path to open (`assetDiskPaths`, default
- * the key itself). `/api/assets` serves nothing else, so unreferenced
+ * the key itself). `/api/v/<vault>/assets` serves nothing else, so unreferenced
  * attachments (drafts' images, stray files) stay private.
  */
 export function collectPublishedAssets(

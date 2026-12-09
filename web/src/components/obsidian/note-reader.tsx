@@ -1,5 +1,7 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
+import { noteLinkSelector, parseNoteHref } from "@/lib/obsidian/url";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Star } from "lucide-react";
@@ -28,25 +30,6 @@ export interface NoteReaderProps {
   onInternalLinkClick?: (slug: string) => void;
 }
 
-function decodeInternalHrefSlug(rawHref: string): string | null {
-  if (!rawHref.startsWith("/notes/")) return null;
-  const withoutPrefix = rawHref.slice("/notes/".length);
-  const hashIdx = withoutPrefix.indexOf("#");
-  const rawSlug = hashIdx === -1 ? withoutPrefix : withoutPrefix.slice(0, hashIdx);
-  if (!rawSlug) return null;
-  return rawSlug
-    .split("/")
-    .map((seg) => {
-      try {
-        return decodeURIComponent(seg);
-      } catch {
-        return seg;
-      }
-    })
-    .join("/")
-    .normalize("NFC");
-}
-
 interface MermaidHost {
   id: string;
   code: string;
@@ -65,6 +48,7 @@ export function NoteReader({
   backlinks,
   onInternalLinkClick,
 }: NoteReaderProps) {
+  const vault = useVault();
   const proseRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
   const [mermaidHosts, setMermaidHosts] = useState<MermaidHost[]>([]);
@@ -209,15 +193,17 @@ export function NoteReader({
       }
     }
 
-    const internalAnchor = target.closest<HTMLAnchorElement>('a[href^="/notes/"]');
+    const internalAnchor = target.closest<HTMLAnchorElement>(noteLinkSelector(vault));
     if (
       internalAnchor &&
       internalAnchor.getAttribute("data-unresolved") !== "true"
     ) {
-      const parsedSlug = decodeInternalHrefSlug(
+      const parsed = parseNoteHref(
+        vault,
         internalAnchor.getAttribute("href") ?? ""
       );
-      if (!parsedSlug) return;
+      if (!parsed) return;
+      const parsedSlug = parsed.slug;
 
       if (onInternalLinkClick && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
         event.preventDefault();

@@ -1,5 +1,6 @@
 "use client";
 
+import { useVault } from "@/components/obsidian/vault-context";
 import Link from "next/link";
 import {
   Calendar,
@@ -17,7 +18,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import type { NoteSummary } from "@/lib/obsidian/types";
-import { encodeNoteHref } from "@/lib/obsidian/url";
+import { noteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { cn } from "cn";
@@ -76,6 +77,7 @@ export function NoteProperties({
   notes,
   onInternalLinkClick,
 }: NotePropertiesProps) {
+  const vault = useVault();
   const mounted = useMounted();
   const propertiesCollapsed = useWorkspaceStore((s) => s.propertiesCollapsed);
   const togglePropertiesCollapsed = useWorkspaceStore(
@@ -128,7 +130,7 @@ export function NoteProperties({
     if (wiki) {
       return (
         <Link
-          href={encodeNoteHref(wiki.slug)}
+          href={noteHref(vault, wiki.slug)}
           onClick={(e) => {
             if (onInternalLinkClick && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
               e.preventDefault();

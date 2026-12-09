@@ -1,36 +1,30 @@
 import type { NoteApiResponse } from "./types";
+import { apiNoteHref } from "./url";
 
 const MAX_CACHE_SIZE = 50;
 const PREVIEW_TTL_MS = 5 * 60 * 1000;
 const previewCache = new Map<string, { data: NoteApiResponse; fetchedAt: number }>();
 
-function encodeApiNotePath(slug: string): string {
-  const encoded = slug
-    .split("/")
-    .filter((segment) => segment.length > 0)
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
-  return `/api/notes/${encoded}`;
-}
-
 /**
- * Fetches parsed note data from `/api/notes/[...slug]` with an in-memory LRU cache (max 50).
+ * Fetches parsed note data from `/api/v/[vault]/notes/[...slug]` with an in-memory LRU cache (max 50).
  */
 export async function fetchNotePreview(
+  vault: string,
   slug: string,
   signal?: AbortSignal
 ): Promise<NoteApiResponse> {
   const normalizedSlug = slug.normalize("NFC");
-  const cached = previewCache.get(normalizedSlug);
+  const key = `${vault}\0${normalizedSlug}`;
+  const cached = previewCache.get(key);
   if (cached && Date.now() - cached.fetchedAt <= PREVIEW_TTL_MS) {
     // Refresh recency for LRU
-    previewCache.delete(normalizedSlug);
-    previewCache.set(normalizedSlug, cached);
+    previewCache.delete(key);
+    previewCache.set(key, cached);
     return cached.data;
   }
-  if (cached) previewCache.delete(normalizedSlug);
+  if (cached) previewCache.delete(key);
 
-  const response = await fetch(encodeApiNotePath(normalizedSlug), { signal });
+  const response = await fetch(apiNoteHref(vault, normalizedSlug), { signal });
   if (!response.ok) {
     throw new Error(`Failed to fetch note preview (${response.status})`);
   }
@@ -42,7 +36,7 @@ export async function fetchNotePreview(
       previewCache.delete(oldestKey);
     }
   }
-  previewCache.set(normalizedSlug, { data, fetchedAt: Date.now() });
+  previewCache.set(key, { data, fetchedAt: Date.now() });
   return data;
 }
 

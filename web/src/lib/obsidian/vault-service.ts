@@ -10,11 +10,12 @@ import {
   scanVaultFiles,
   type ScannedFile,
 } from "./vault-scan";
-import { DEFAULT_VAULT_DIR } from "./vault";
 import { normalizeUnicode } from "./vault-text";
 
 export interface VaultIndexServiceOptions {
   root: string;
+  /** Vault name stamped on every assembled index (drives rendered URLs). */
+  vault: string;
   /** Minimum gap between background reconciliation scans. Default 5000. */
   reconcileIntervalMs?: number;
   /**
@@ -26,7 +27,7 @@ export interface VaultIndexServiceOptions {
    * Test seam; defaults to assembleVaultIndex. `previous` is the current
    * snapshot (null on cold start), for reuse between snapshots.
    */
-  assemble?: (entries: Iterable<VaultEntry>, previous: VaultIndex | null) => VaultIndex;
+  assemble?: (entries: Iterable<VaultEntry>, previous: VaultIndex | null, vault: string) => VaultIndex;
   /**
    * Test seam for the clock (reconciliation interval, refresh failure backoff,
    * watcher health before its restart backoff resets). Only elapsed time is
@@ -282,7 +283,7 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
   const assembleFrom = (records: Map<string, CacheRecord>): VaultIndex => {
     const entries: VaultEntry[] = [];
     for (const rec of records.values()) if (rec.entry) entries.push(rec.entry);
-    return assemble(entries, snapshot);
+    return assemble(entries, snapshot, options.vault);
   };
 
   const publish = (next: VaultIndex, nextCache: Map<string, CacheRecord>) => {
@@ -756,31 +757,4 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
       }
     },
   };
-}
-
-declare global {
-  // A global `var` is the only way to type a globalThis property.
-  var __obsidianVaultIndexService: VaultIndexService | undefined;
-}
-
-/**
- * The process-wide service for DEFAULT_VAULT_DIR. Kept on globalThis so it
- * survives module reloads (dev HMR, vi.resetModules) without a second watcher.
- * Because it survives HMR on purpose, `next dev` keeps using the parser/entry
- * modules it was created with: edits to them need a dev server restart.
- */
-export function getVaultIndexService(): VaultIndexService {
-  // During `next build` the vault is a fixed input: no watcher. Starting one in
-  // a prerender worker trips cacheComponents' Date.now() guard (Node's
-  // recursive watcher reads the clock) and serves no later request anyway.
-  const building = process.env.NEXT_PHASE === "phase-production-build";
-  globalThis.__obsidianVaultIndexService ??= createVaultIndexService({
-    root: DEFAULT_VAULT_DIR,
-    watch: !building,
-  });
-  return globalThis.__obsidianVaultIndexService;
-}
-
-export function getVaultIndex(): Promise<VaultIndex> {
-  return getVaultIndexService().getVaultIndex();
 }
