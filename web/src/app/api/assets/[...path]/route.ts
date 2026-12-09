@@ -24,7 +24,6 @@ const MIME_TYPES: Record<string, string> = {
   ".pdf": "application/pdf",
   ".json": "application/json",
   ".txt": "text/plain; charset=utf-8",
-  ".md": "text/markdown; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
 };
 
@@ -162,6 +161,11 @@ export function resolveSafeAssetPath(
   return resolved;
 }
 
+/** Note and canvas sources are rendered by the app, never served raw (drafts, %%comments%%). */
+const BLOCKED_SOURCE_EXTENSIONS = new Set([".md", ".canvas"]);
+
+const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
 function getMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   return MIME_TYPES[ext] ?? "application/octet-stream";
@@ -178,6 +182,11 @@ export async function GET(
     return new Response("Forbidden", { status: 403 });
   }
 
+  const extension = path.extname(resolvedPath).toLowerCase();
+  if (BLOCKED_SOURCE_EXTENSIONS.has(extension)) {
+    return new Response("Not Found", { status: 404 });
+  }
+
   let stat: fs.Stats;
   try {
     stat = await fs.promises.stat(/*turbopackIgnore: true*/ resolvedPath);
@@ -192,13 +201,15 @@ export async function GET(
   const stream = fs.createReadStream(/*turbopackIgnore: true*/ resolvedPath);
   const body = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
 
-  return new Response(body, {
-    status: 200,
-    headers: {
-      "Content-Type": getMimeType(resolvedPath),
-      "Content-Length": String(stat.size),
-      "Cache-Control": "public, max-age=60",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": getMimeType(resolvedPath),
+    "Content-Length": String(stat.size),
+    "Cache-Control": "public, max-age=60",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (extension === ".svg") {
+    headers["Content-Security-Policy"] = SVG_CSP;
+  }
+
+  return new Response(body, { status: 200, headers });
 }

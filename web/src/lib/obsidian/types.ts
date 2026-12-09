@@ -170,13 +170,20 @@ export interface GraphData {
   links: GraphLink[];
 }
 
+/**
+ * One published vault snapshot. Snapshots are IMMUTABLE: never mutate a
+ * snapshot or anything reachable from it (sort copies, not the arrays).
+ * Consecutive snapshots SHARE unchanged sub-objects (note objects, `tree`,
+ * `tagTree`, outgoing-link arrays, link/backlink items, graph links), so an
+ * in-place change would silently alter older and newer snapshots too.
+ * Nothing is frozen; this is a convention (see assembleVaultIndex).
+ */
 export interface VaultIndex {
   notesBySlug: Record<string, ObsidianNote>;
   canvasesBySlug: Record<string, ObsidianCanvas>;
   tree: TreeNode[];
   backlinksBySlug: Record<string, BacklinkItem[]>;
   outgoingLinksBySlug: Record<string, OutgoingLinkItem[]>;
-  unlinkedMentionsBySlug: Record<string, UnlinkedMentionItem[]>;
   tagTree: TagTreeNode[];
   graph: GraphData;
   assetsByName: Record<string, string>;

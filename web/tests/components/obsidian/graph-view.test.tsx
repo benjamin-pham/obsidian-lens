@@ -23,6 +23,7 @@ const zoomToFitMock = vi.fn();
 const zoomByMock = vi.fn();
 const toggleAnimateMock = vi.fn();
 const setDataMock = vi.fn();
+const engineInstances: Array<{ setData: ReturnType<typeof vi.fn> }> = [];
 
 vi.mock("@/components/obsidian/graph-engine", () => {
   return {
@@ -34,10 +35,11 @@ vi.mock("@/components/obsidian/graph-engine", () => {
         callbacks: GraphEngineCallbacks = {}
       ) {
         capturedCallbacks = callbacks;
+        engineInstances.push(this);
       }
       init = vi.fn().mockResolvedValue(undefined);
       resize = vi.fn();
-      setData = setDataMock;
+      setData = vi.fn((...args: unknown[]) => setDataMock(...args));
       setDisplay = vi.fn();
       setForces = vi.fn();
       setTheme = vi.fn();
@@ -70,6 +72,7 @@ describe("GraphView", () => {
     zoomByMock.mockReset();
     toggleAnimateMock.mockReset();
     setDataMock.mockReset();
+    engineInstances.length = 0;
     fetchNotePreviewMock.mockReset();
     capturedCallbacks = {};
     useWorkspaceStore.setState({
@@ -116,7 +119,7 @@ describe("GraphView", () => {
       },
       { ctrlOrMeta: false, middleButton: false }
     );
-    expect(useWorkspaceStore.getState().searchQuery).toBe("#dev");
+    expect(useWorkspaceStore.getState().searchQuery).toBe("tag:dev");
     expect(pushMock).not.toHaveBeenCalled();
   });
 
@@ -170,5 +173,22 @@ describe("GraphView", () => {
     expect(preview.closest('[data-slot="dialog-content"]')).not.toBeNull();
 
     vi.useRealTimers();
+  });
+
+  it("feeds graph data to the new engine after reloading a lost WebGL context", () => {
+    render(<GraphView graph={sampleGraph} mode="global" currentSlug="a" />);
+    expect(engineInstances).toHaveLength(1);
+
+    act(() => {
+      capturedCallbacks.onContextLost?.();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reload graph" }));
+
+    expect(engineInstances).toHaveLength(2);
+    const reloaded = engineInstances[1];
+    expect(reloaded.setData).toHaveBeenCalledTimes(1);
+    const [data, slug] = reloaded.setData.mock.calls[0] as [{ nodes: unknown[] }, string];
+    expect(data.nodes.length).toBeGreaterThan(0);
+    expect(slug).toBe("a");
   });
 });

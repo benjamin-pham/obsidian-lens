@@ -38,7 +38,6 @@ function makeIndex(
     tree: [],
     backlinksBySlug: {},
     outgoingLinksBySlug: {},
-    unlinkedMentionsBySlug: {},
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName,
@@ -121,7 +120,8 @@ describe("parseNoteMarkdown", () => {
 
     expect(result.html).toContain("{ }");
     expect(result.html).toContain("{expression}");
-    expect(result.html).toContain("<tag>");
+    // Unknown raw HTML elements are unwrapped by the sanitizer (Obsidian/DOMPurify behaviour).
+    expect(result.html).toContain("and  in prose.");
     expect(result.html).toContain("katex");
   });
 

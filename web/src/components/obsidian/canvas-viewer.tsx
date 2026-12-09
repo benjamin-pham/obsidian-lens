@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, FileText, Maximize2, Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -147,7 +147,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
     event.currentTarget.releasePointerCapture?.(event.pointerId);
   };
 
-  const handleWheel = (event: React.WheelEvent<HTMLDivElement>) => {
+  const handleWheel = (event: WheelEvent) => {
     if (event.deltaY === 0) return;
 
     const target = event.target as HTMLElement | null;
@@ -212,6 +212,18 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
     });
   };
 
+  // React's onWheel is passive, so preventDefault() there cannot stop browser page zoom
+  // (Ctrl/Cmd+wheel, trackpad pinch). Attach a native non-passive listener instead.
+  const onNativeWheel = useEffectEvent(handleWheel);
+  const hasViewport = !parsed.invalidJson && parsed.nodes.length > 0;
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const listener = (event: WheelEvent) => onNativeWheel(event);
+    el.addEventListener("wheel", listener, { passive: false });
+    return () => el.removeEventListener("wheel", listener);
+  }, [hasViewport]);
+
   if (parsed.invalidJson) {
     return (
       <div className="flex h-full items-center justify-center p-8 text-center">
@@ -247,7 +259,6 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
-      onWheel={handleWheel}
       style={{
         backgroundImage:
           "radial-gradient(circle, color-mix(in oklch, var(--color-foreground) 14%, transparent) 1px, transparent 1px)",

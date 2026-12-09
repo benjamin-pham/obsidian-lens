@@ -239,5 +239,28 @@ describe("secure vault asset API route", () => {
       );
       expect(dirRes.status).toBe(404);
     });
+    it("returns 404 for note and canvas sources so drafts and comments never leak", async () => {
+      writeBinaryFixture(fakeVaultDir, "private/draft.md", "---\ndraft: true\n---\nsecret %%hidden%%");
+      writeBinaryFixture(fakeVaultDir, "Board.CANVAS", '{"nodes":[],"edges":[]}');
+      writeBinaryFixture(fakeVaultDir, "Notes/Upper.MD", "secret");
+
+      for (const segments of [["private", "draft.md"], ["Board.CANVAS"], ["Notes", "Upper.MD"]]) {
+        const res = await GET(new Request(`http://localhost/api/assets/${segments.join("/")}`), {
+          params: Promise.resolve({ path: segments }),
+        });
+        expect(res.status).toBe(404);
+      }
+    });
+
+    it("serves SVG with a sandboxing Content-Security-Policy", async () => {
+      writeBinaryFixture(fakeVaultDir, "vector/evil.svg", '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+      const res = await GET(new Request("http://localhost/api/assets/vector/evil.svg"), {
+        params: Promise.resolve({ path: ["vector", "evil.svg"] }),
+      });
+      expect(res.status).toBe(200);
+      const csp = res.headers.get("Content-Security-Policy") ?? "";
+      expect(csp).toContain("sandbox");
+      expect(csp).toContain("default-src 'none'");
+    });
   });
 });

@@ -12,6 +12,7 @@ import { unified } from "unified";
 import type { HeadingItem, ParsedNote, VaultIndex } from "./types";
 import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
 
+import { sanitizeRenderedHtml } from "./sanitize";
 export type { HeadingItem, ParsedNote } from "./types";
 
 const MAX_EMBED_DEPTH = 2;
@@ -1190,7 +1191,7 @@ export async function parseNoteMarkdown(
   }
 
   return {
-    html,
+    html: sanitizeRenderedHtml(html),
     headings,
   };
 }

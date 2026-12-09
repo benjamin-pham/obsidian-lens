@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { searchVault } from "@/lib/obsidian/search";
 import { buildVaultIndex } from "@/lib/obsidian/vault";
+import { getVaultIndex } from "@/lib/obsidian/vault-service";
 
 /**
  * Factory for the `/api/search?q=...` GET handler (accepts custom vaultDir for testing).
@@ -22,7 +23,7 @@ export function createSearchGetHandler(vaultDir?: string) {
       );
     }
 
-    const index = await buildVaultIndex(vaultDir);
+    const index = vaultDir ? await buildVaultIndex(vaultDir) : await getVaultIndex();
     const payload = searchVault(index, query);
 
     const cacheControl =

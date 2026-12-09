@@ -188,6 +188,70 @@ describe("useWorkspaceStore", () => {
     expect(state.globalGraphActive).toBe(false);
   });
 
+  it("writes persisted state with schema version 1", () => {
+    useWorkspaceStore.getState().toggleLeftSidebar();
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as {
+      version: number;
+    };
+    expect(parsed.version).toBe(1);
+  });
+
+  it("discards corrupted persisted fields instead of crashing", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        state: {
+          leftSidebarOpen: "yes",
+          rightSidebarOpen: false,
+          leftPanelTab: "nonsense",
+          rightPanelTab: 42,
+          expandedFolders: "Docs",
+          bookmarkedSlugs: ["a", 3, null, "b"],
+          openTabs: [
+            null,
+            { slug: 5 },
+            { slug: "note-a", title: "Note A", pinned: true },
+            { slug: "note-b" },
+            { slug: GLOBAL_GRAPH_TAB_SLUG, title: "Graph", kind: "graph" },
+            "garbage",
+          ],
+          isEmptyWorkspace: "no",
+          readableLineLength: null,
+          propertiesCollapsed: true,
+          commandOpen: true,
+          historyStack: "x",
+        },
+        version: 0,
+      }),
+    );
+
+    await useWorkspaceStore.persist.rehydrate();
+
+    const state = useWorkspaceStore.getState();
+    expect(state.leftSidebarOpen).toBe(true);
+    expect(state.rightSidebarOpen).toBe(false);
+    expect(state.leftPanelTab).toBe("files");
+    expect(state.rightPanelTab).toBe("outline");
+    expect(state.expandedFolders).toEqual([]);
+    expect(state.bookmarkedSlugs).toEqual(["a", "b"]);
+    expect(state.openTabs).toEqual([
+      { slug: "note-a", title: "Note A", pinned: true },
+      { slug: "note-b", title: "note-b" },
+    ]);
+    expect(state.isEmptyWorkspace).toBe(false);
+    expect(state.readableLineLength).toBe(true);
+    expect(state.propertiesCollapsed).toBe(true);
+    expect(state.commandOpen).toBe(false);
+    expect(state.historyStack).toEqual([]);
+  });
+
+  it("ignores a persisted payload that is not an object", async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ state: "broken", version: 0 }));
+    await useWorkspaceStore.persist.rehydrate();
+    expect(useWorkspaceStore.getState().openTabs).toEqual([]);
+    expect(useWorkspaceStore.getState().leftPanelTab).toBe("files");
+  });
+
   it("supports SSR/Node environments when window is undefined", async () => {
     vi.resetModules();
     vi.stubGlobal("window", undefined);

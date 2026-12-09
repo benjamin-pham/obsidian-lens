@@ -12,16 +12,23 @@ import type {
   VaultIndex,
 } from "@/lib/obsidian/types";
 import {
-  buildVaultIndex,
   getBacklinksForSlug,
   getCanvasBySlug,
   getNoteBySlug,
   getOutgoingLinksForSlug,
   getUnlinkedMentionsForSlug,
 } from "@/lib/obsidian/vault";
+import { getVaultIndex } from "@/lib/obsidian/vault-service";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 
-export const getCachedVaultIndex = cache(async () => buildVaultIndex());
+// The vault index is live data served from memory, so prerendering would
+// otherwise complete with it and freeze note pages at build time. Wait for a
+// request, as the filesystem reads of the old full rebuild did implicitly.
+export const getCachedVaultIndex = cache(async () => {
+  await connection();
+  return getVaultIndex();
+});
 
 const EMPTY_VAULT_NOTE: ObsidianNote = {
   slug: "",

@@ -110,6 +110,98 @@ export interface WorkspaceState {
   resetGraphSettings: (mode: GraphMode) => void;
 }
 
+const WORKSPACE_STORAGE_VERSION = 1;
+const LEFT_PANEL_TABS: readonly LeftPanelTab[] = ["files", "search", "bookmarks"];
+const RIGHT_PANEL_TABS: readonly RightPanelTab[] = [
+  "outline",
+  "graph",
+  "backlinks",
+  "outgoing",
+  "tags",
+];
+
+type PersistedWorkspace = Pick<
+  WorkspaceState,
+  | "leftSidebarOpen"
+  | "rightSidebarOpen"
+  | "leftPanelTab"
+  | "rightPanelTab"
+  | "expandedFolders"
+  | "bookmarkedSlugs"
+  | "openTabs"
+  | "isEmptyWorkspace"
+  | "readableLineLength"
+  | "propertiesCollapsed"
+  | "globalGraphSettings"
+  | "localGraphSettings"
+>;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function pickBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function pickOneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === "string" && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback;
+}
+
+function pickStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+function normalizeTab(value: unknown): WorkspaceTab | null {
+  if (!isRecord(value) || typeof value.slug !== "string" || value.slug.length === 0) {
+    return null;
+  }
+  if (value.slug === GLOBAL_GRAPH_TAB_SLUG) return null;
+  const tab: WorkspaceTab = {
+    slug: value.slug,
+    title: typeof value.title === "string" && value.title ? value.title : value.slug,
+  };
+  if (value.pinned === true) tab.pinned = true;
+  if (value.kind === "note" || value.kind === "graph") tab.kind = value.kind;
+  return tab;
+}
+
+/**
+ * Validates untrusted persisted workspace data field by field; anything malformed
+ * falls back to the current (default) value so a corrupted localStorage entry cannot crash the UI.
+ */
+export function normalizePersistedWorkspace(
+  persisted: unknown,
+  current: PersistedWorkspace
+): PersistedWorkspace {
+  const data = isRecord(persisted) ? persisted : {};
+  const openTabs = Array.isArray(data.openTabs)
+    ? data.openTabs
+        .map(normalizeTab)
+        .filter((tab): tab is WorkspaceTab => tab !== null)
+        .slice(0, MAX_OPEN_TABS)
+    : current.openTabs;
+
+  return {
+    leftSidebarOpen: pickBoolean(data.leftSidebarOpen, current.leftSidebarOpen),
+    rightSidebarOpen: pickBoolean(data.rightSidebarOpen, current.rightSidebarOpen),
+    leftPanelTab: pickOneOf(data.leftPanelTab, LEFT_PANEL_TABS, current.leftPanelTab),
+    rightPanelTab: pickOneOf(data.rightPanelTab, RIGHT_PANEL_TABS, current.rightPanelTab),
+    expandedFolders: pickStringArray(data.expandedFolders),
+    bookmarkedSlugs: pickStringArray(data.bookmarkedSlugs),
+    openTabs,
+    isEmptyWorkspace: pickBoolean(data.isEmptyWorkspace, current.isEmptyWorkspace),
+    readableLineLength: pickBoolean(data.readableLineLength, current.readableLineLength),
+    propertiesCollapsed: pickBoolean(data.propertiesCollapsed, current.propertiesCollapsed),
+    globalGraphSettings: normalizeGraphSettings(data.globalGraphSettings, "global"),
+    localGraphSettings: normalizeGraphSettings(data.localGraphSettings, "local"),
+  };
+}
+
 const noopStorage: StateStorage = {
   getItem: () => null,
   setItem: () => {},
@@ -361,24 +453,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         globalGraphSettings: state.globalGraphSettings,
         localGraphSettings: state.localGraphSettings,
       }),
-      merge: (persistedState, currentState) => {
-        const persisted = (persistedState ?? {}) as Partial<WorkspaceState>;
-        return {
-          ...currentState,
-          ...persisted,
-          openTabs: Array.isArray(persisted.openTabs)
-            ? persisted.openTabs.filter((t) => t.slug !== GLOBAL_GRAPH_TAB_SLUG)
-            : currentState.openTabs,
-          globalGraphSettings: normalizeGraphSettings(
-            persisted.globalGraphSettings,
-            "global"
-          ),
-          localGraphSettings: normalizeGraphSettings(
-            persisted.localGraphSettings,
-            "local"
-          ),
-        };
-      },
+      version: WORKSPACE_STORAGE_VERSION,
+      // v0 → v1 changed no shape; `merge` validates every field, so older payloads pass through.
+      migrate: (persistedState) => persistedState as PersistedWorkspace,
+      merge: (persistedState, currentState) => ({
+        ...currentState,
+        ...normalizePersistedWorkspace(persistedState, currentState),
+      }),
     },
   ),
 );

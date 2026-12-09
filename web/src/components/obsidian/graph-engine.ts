@@ -279,6 +279,7 @@ export class GraphEngine {
         return true;
       })
       .on("zoom", (event) => {
+        if (this.destroyed) return;
         this.transform = event.transform;
         this.applyTransformToViewport();
       });
@@ -841,6 +842,9 @@ export class GraphEngine {
       if (this.onContextLostBound) {
         canvas.removeEventListener("webglcontextlost", this.onContextLostBound);
       }
+      // Stop in-flight zoom transitions (e.g. zoomToFit) and detach d3-zoom listeners.
+      select(canvas).interrupt().on(".zoom", null);
+      this.zoomBehavior = null;
       this.app.ticker.remove(this.onTick);
       this.app.destroy(true, { children: true });
       this.app = null;

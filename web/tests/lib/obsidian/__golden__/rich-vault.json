@@ -1,0 +1,723 @@
+{
+  "notesBySlug": {
+    "archive/alpha": {
+      "slug": "archive/alpha",
+      "filePath": "archive/alpha.md",
+      "title": "alpha",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# Alpha Archive\n\nOld alpha.\n",
+      "excerpt": "Alpha Archive Old alpha.",
+      "frontmatter": {},
+      "wordCount": 4,
+      "charCount": 25
+    },
+    "links/hub": {
+      "slug": "links/hub",
+      "filePath": "links/hub.md",
+      "title": "Link Hub",
+      "tags": [
+        "hub/links",
+        "inline/nested-tag"
+      ],
+      "aliases": [],
+      "rawContent": "# Link Hub\n\n## Section One\n\nSuffix path: [[projects/alpha]] and [[archive/alpha]].\nWith extension: [[beta.md]].\nHeading link: [[beta#Beta]].\nSelf heading: [[#Section One]].\nAlias link: [[Anh Ba]] and [[Trần Đại Nghĩa|the engineer]].\nUnresolved: [[does-not-exist]] and [[ghost#Heading]].\nFolder index: [[projects]].\nCanvas: [[board]].\nBasename ambiguity: [[alpha]].\n\nComment %%[[hidden-link]] Nguyễn Văn A hidden%% visible.\n\n%%\nmulti-line comment with [[beta]]\n%%\n\n```\n[[fenced-link]] and Link Hub inside fence\n```\n\nInline `[[inline-code-link]]` and `Link Hub` in code. #inline/nested-tag\n",
+      "excerpt": "Link Hub Section One Suffix path: projects/alpha and archive/alpha. With extension: beta.md. Heading link: beta Beta. Self heading: Section One. Alias link: Anh Ba and the enginee…",
+      "frontmatter": {
+        "title": "Link Hub",
+        "tags": [
+          "hub/links"
+        ]
+      },
+      "wordCount": 63,
+      "charCount": 488
+    },
+    "mentions/hidden": {
+      "slug": "mentions/hidden",
+      "filePath": "mentions/hidden.md",
+      "title": "hidden",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# Hidden Mentions\n\n```\nQuasar inside a fence\n```\n\nInline `Quasar` in code.\n\nComment %%Quasar hidden%% here.\n\nPlain Quasar mention outside.\n",
+      "excerpt": "Hidden Mentions Inline Quasar in code. Comment here. Plain Quasar mention outside.",
+      "frontmatter": {},
+      "wordCount": 16,
+      "charCount": 111
+    },
+    "mentions/repeat": {
+      "slug": "mentions/repeat",
+      "filePath": "mentions/repeat.md",
+      "title": "repeat",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# Repeat\n\nBeta one.\n\nBeta two.\n\nBeta three.\n\nBeta four.\n\nBeta five.\n\nAlso Link Hub appears once, and Anh Ba as a multi-word alias.\nTrần Đại Nghĩa likewise.\n",
+      "excerpt": "Repeat Beta one. Beta two. Beta three. Beta four. Beta five. Also Link Hub appears once, and Anh Ba as a multi-word alias. Trần Đại Nghĩa likewise.",
+      "frontmatter": {},
+      "wordCount": 27,
+      "charCount": 142
+    },
+    "people/nguyen-van-a": {
+      "slug": "people/nguyen-van-a",
+      "filePath": "people/nguyen-van-a.md",
+      "title": "Nguyễn Văn A",
+      "tags": [
+        "people/team/backend",
+        "vault",
+        "work/project/alpha"
+      ],
+      "aliases": [
+        "Anh Ba",
+        "Trần Đại Nghĩa"
+      ],
+      "rawContent": "# Nguyễn Văn A\n\nKỹ sư backend. Inline tag #work/project/alpha và #vault.\n",
+      "excerpt": "Nguyễn Văn A Kỹ sư backend. Inline tag work/project/alpha và vault.",
+      "frontmatter": {
+        "title": "Nguyễn Văn A",
+        "aliases": [
+          "Anh Ba",
+          "Trần Đại Nghĩa"
+        ],
+        "tags": [
+          "people/team/backend",
+          "vault"
+        ]
+      },
+      "wordCount": 13,
+      "charCount": 70
+    },
+    "projects/alpha": {
+      "slug": "projects/alpha",
+      "filePath": "projects/alpha.md",
+      "title": "alpha",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# Alpha\n\nProject alpha in projects. Mentions Nguyễn Văn A.\n",
+      "excerpt": "Alpha Project alpha in projects. Mentions Nguyễn Văn A.",
+      "frontmatter": {},
+      "wordCount": 9,
+      "charCount": 56
+    },
+    "projects/beta": {
+      "slug": "projects/beta",
+      "filePath": "projects/beta.md",
+      "title": "beta",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# Beta\n\nBeta project body.\n",
+      "excerpt": "Beta Beta project body.",
+      "frontmatter": {},
+      "wordCount": 4,
+      "charCount": 24
+    },
+    "projects": {
+      "slug": "projects",
+      "filePath": "projects/index.md",
+      "title": "Projects Hub",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# Projects\n\nSee [[alpha]] and [[projects/beta]].\n",
+      "excerpt": "Projects See alpha and projects/beta.",
+      "frontmatter": {
+        "title": "Projects Hub"
+      },
+      "wordCount": 6,
+      "charCount": 46
+    },
+    "terms/go": {
+      "slug": "terms/go",
+      "filePath": "terms/go.md",
+      "title": "Go",
+      "tags": [],
+      "aliases": [
+        "QA"
+      ],
+      "rawContent": "# Go\n\nShort term note.\n",
+      "excerpt": "Go Short term note.",
+      "frontmatter": {
+        "title": "Go",
+        "aliases": [
+          "QA"
+        ]
+      },
+      "wordCount": 4,
+      "charCount": 20
+    },
+    "terms/user-of-go": {
+      "slug": "terms/user-of-go",
+      "filePath": "terms/user-of-go.md",
+      "title": "user-of-go",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# User of Go\n\nWe write Go and run QA every day. Go go Go.\n",
+      "excerpt": "User of Go We write Go and run QA every day. Go go Go.",
+      "frontmatter": {},
+      "wordCount": 14,
+      "charCount": 55
+    },
+    "topics/quasar": {
+      "slug": "topics/quasar",
+      "filePath": "topics/quasar.md",
+      "title": "quasar",
+      "tags": [],
+      "aliases": [],
+      "rawContent": "# Quasar\n\nA topic note.\n",
+      "excerpt": "Quasar A topic note.",
+      "frontmatter": {},
+      "wordCount": 4,
+      "charCount": 21
+    }
+  },
+  "canvasesBySlug": {
+    "board.canvas": {
+      "slug": "board.canvas",
+      "filePath": "board.canvas",
+      "title": "board",
+      "rawJson": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"file\",\"file\":\"projects/alpha.md\",\"x\":0,\"y\":0,\"width\":200,\"height\":100},{\"id\":\"n2\",\"type\":\"text\",\"text\":\"Hello canvas\",\"x\":300,\"y\":0,\"width\":200,\"height\":100}],\"edges\":[{\"id\":\"e1\",\"fromNode\":\"n1\",\"toNode\":\"n2\"}]}"
+    }
+  },
+  "tree": [
+    {
+      "name": "archive",
+      "slug": "archive",
+      "type": "folder",
+      "children": [
+        {
+          "name": "alpha",
+          "slug": "archive/alpha",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "links",
+      "slug": "links",
+      "type": "folder",
+      "children": [
+        {
+          "name": "Link Hub",
+          "slug": "links/hub",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "mentions",
+      "slug": "mentions",
+      "type": "folder",
+      "children": [
+        {
+          "name": "hidden",
+          "slug": "mentions/hidden",
+          "type": "file"
+        },
+        {
+          "name": "repeat",
+          "slug": "mentions/repeat",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "people",
+      "slug": "people",
+      "type": "folder",
+      "children": [
+        {
+          "name": "Nguyễn Văn A",
+          "slug": "people/nguyen-van-a",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "projects",
+      "slug": "projects",
+      "type": "folder",
+      "children": [
+        {
+          "name": "alpha",
+          "slug": "projects/alpha",
+          "type": "file"
+        },
+        {
+          "name": "beta",
+          "slug": "projects/beta",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "terms",
+      "slug": "terms",
+      "type": "folder",
+      "children": [
+        {
+          "name": "Go",
+          "slug": "terms/go",
+          "type": "file"
+        },
+        {
+          "name": "user-of-go",
+          "slug": "terms/user-of-go",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "topics",
+      "slug": "topics",
+      "type": "folder",
+      "children": [
+        {
+          "name": "quasar",
+          "slug": "topics/quasar",
+          "type": "file"
+        }
+      ]
+    },
+    {
+      "name": "board",
+      "slug": "board.canvas",
+      "type": "file",
+      "kind": "canvas"
+    }
+  ],
+  "backlinksBySlug": {
+    "projects/alpha": [
+      {
+        "sourceSlug": "links/hub",
+        "sourceTitle": "Link Hub",
+        "excerpt": "Suffix path: [[projects/alpha]] and [[archive/alpha]]."
+      }
+    ],
+    "archive/alpha": [
+      {
+        "sourceSlug": "links/hub",
+        "sourceTitle": "Link Hub",
+        "excerpt": "Suffix path: [[projects/alpha]] and [[archive/alpha]]."
+      },
+      {
+        "sourceSlug": "projects",
+        "sourceTitle": "Projects Hub",
+        "excerpt": "See [[alpha]] and [[projects/beta]]."
+      }
+    ],
+    "projects/beta": [
+      {
+        "sourceSlug": "links/hub",
+        "sourceTitle": "Link Hub",
+        "excerpt": "With extension: [[beta.md]]."
+      },
+      {
+        "sourceSlug": "projects",
+        "sourceTitle": "Projects Hub",
+        "excerpt": "See [[alpha]] and [[projects/beta]]."
+      }
+    ],
+    "people/nguyen-van-a": [
+      {
+        "sourceSlug": "links/hub",
+        "sourceTitle": "Link Hub",
+        "excerpt": "Alias link: [[Anh Ba]] and [[Trần Đại Nghĩa|the engineer]]."
+      }
+    ],
+    "projects": [
+      {
+        "sourceSlug": "links/hub",
+        "sourceTitle": "Link Hub",
+        "excerpt": "Folder index: [[projects]]."
+      }
+    ]
+  },
+  "outgoingLinksBySlug": {
+    "links/hub": [
+      {
+        "rawTarget": "projects/alpha",
+        "targetTitle": "alpha",
+        "targetSlug": "projects/alpha",
+        "resolved": true
+      },
+      {
+        "rawTarget": "archive/alpha",
+        "targetTitle": "alpha",
+        "targetSlug": "archive/alpha",
+        "resolved": true
+      },
+      {
+        "rawTarget": "beta.md",
+        "targetTitle": "beta",
+        "targetSlug": "projects/beta",
+        "resolved": true
+      },
+      {
+        "rawTarget": "Anh Ba",
+        "targetTitle": "Nguyễn Văn A",
+        "targetSlug": "people/nguyen-van-a",
+        "resolved": true
+      },
+      {
+        "rawTarget": "does-not-exist",
+        "targetTitle": "does-not-exist",
+        "resolved": false
+      },
+      {
+        "rawTarget": "ghost",
+        "targetTitle": "ghost",
+        "resolved": false
+      },
+      {
+        "rawTarget": "projects",
+        "targetTitle": "Projects Hub",
+        "targetSlug": "projects",
+        "resolved": true
+      },
+      {
+        "rawTarget": "board",
+        "targetTitle": "board",
+        "resolved": false
+      },
+      {
+        "rawTarget": "hidden-link",
+        "targetTitle": "hidden-link",
+        "resolved": false
+      }
+    ],
+    "projects": [
+      {
+        "rawTarget": "alpha",
+        "targetTitle": "alpha",
+        "targetSlug": "archive/alpha",
+        "resolved": true
+      },
+      {
+        "rawTarget": "projects/beta",
+        "targetTitle": "beta",
+        "targetSlug": "projects/beta",
+        "resolved": true
+      }
+    ]
+  },
+  "tagTree": [
+    {
+      "name": "hub",
+      "fullTag": "hub",
+      "count": 1,
+      "children": [
+        {
+          "name": "links",
+          "fullTag": "hub/links",
+          "count": 1,
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "inline",
+      "fullTag": "inline",
+      "count": 1,
+      "children": [
+        {
+          "name": "nested-tag",
+          "fullTag": "inline/nested-tag",
+          "count": 1,
+          "children": []
+        }
+      ]
+    },
+    {
+      "name": "people",
+      "fullTag": "people",
+      "count": 1,
+      "children": [
+        {
+          "name": "team",
+          "fullTag": "people/team",
+          "count": 1,
+          "children": [
+            {
+              "name": "backend",
+              "fullTag": "people/team/backend",
+              "count": 1,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "vault",
+      "fullTag": "vault",
+      "count": 1,
+      "children": []
+    },
+    {
+      "name": "work",
+      "fullTag": "work",
+      "count": 1,
+      "children": [
+        {
+          "name": "project",
+          "fullTag": "work/project",
+          "count": 1,
+          "children": [
+            {
+              "name": "alpha",
+              "fullTag": "work/project/alpha",
+              "count": 1,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "archive/alpha",
+        "name": "alpha",
+        "title": "alpha",
+        "slug": "archive/alpha",
+        "tags": [],
+        "folder": "archive",
+        "val": 3
+      },
+      {
+        "id": "links/hub",
+        "name": "Link Hub",
+        "title": "Link Hub",
+        "slug": "links/hub",
+        "tags": [
+          "hub/links",
+          "inline/nested-tag"
+        ],
+        "folder": "links",
+        "val": 6
+      },
+      {
+        "id": "mentions/hidden",
+        "name": "hidden",
+        "title": "hidden",
+        "slug": "mentions/hidden",
+        "tags": [],
+        "folder": "mentions",
+        "val": 1
+      },
+      {
+        "id": "mentions/repeat",
+        "name": "repeat",
+        "title": "repeat",
+        "slug": "mentions/repeat",
+        "tags": [],
+        "folder": "mentions",
+        "val": 1
+      },
+      {
+        "id": "people/nguyen-van-a",
+        "name": "Nguyễn Văn A",
+        "title": "Nguyễn Văn A",
+        "slug": "people/nguyen-van-a",
+        "tags": [
+          "people/team/backend",
+          "vault",
+          "work/project/alpha"
+        ],
+        "folder": "people",
+        "val": 2
+      },
+      {
+        "id": "projects",
+        "name": "Projects Hub",
+        "title": "Projects Hub",
+        "slug": "projects",
+        "tags": [],
+        "folder": "",
+        "val": 4
+      },
+      {
+        "id": "projects/alpha",
+        "name": "alpha",
+        "title": "alpha",
+        "slug": "projects/alpha",
+        "tags": [],
+        "folder": "projects",
+        "val": 2
+      },
+      {
+        "id": "projects/beta",
+        "name": "beta",
+        "title": "beta",
+        "slug": "projects/beta",
+        "tags": [],
+        "folder": "projects",
+        "val": 3
+      },
+      {
+        "id": "terms/go",
+        "name": "Go",
+        "title": "Go",
+        "slug": "terms/go",
+        "tags": [],
+        "folder": "terms",
+        "val": 1
+      },
+      {
+        "id": "terms/user-of-go",
+        "name": "user-of-go",
+        "title": "user-of-go",
+        "slug": "terms/user-of-go",
+        "tags": [],
+        "folder": "terms",
+        "val": 1
+      },
+      {
+        "id": "topics/quasar",
+        "name": "quasar",
+        "title": "quasar",
+        "slug": "topics/quasar",
+        "tags": [],
+        "folder": "topics",
+        "val": 1
+      }
+    ],
+    "links": [
+      {
+        "source": "links/hub",
+        "target": "projects/alpha"
+      },
+      {
+        "source": "links/hub",
+        "target": "archive/alpha"
+      },
+      {
+        "source": "links/hub",
+        "target": "projects/beta"
+      },
+      {
+        "source": "links/hub",
+        "target": "people/nguyen-van-a"
+      },
+      {
+        "source": "links/hub",
+        "target": "projects"
+      },
+      {
+        "source": "projects",
+        "target": "archive/alpha"
+      },
+      {
+        "source": "projects",
+        "target": "projects/beta"
+      }
+    ]
+  },
+  "assetsByName": {
+    "assets/diagram.png": "assets/diagram.png",
+    "assets/readme.txt": "assets/readme.txt",
+    "diagram.png": "diagram.png",
+    "readme.txt": "assets/readme.txt"
+  },
+  "mentions": {
+    "archive/alpha": [
+      {
+        "sourceSlug": "people/nguyen-van-a",
+        "sourceTitle": "Nguyễn Văn A",
+        "matchedTerm": "alpha",
+        "excerpt": "Kỹ sư backend. Inline tag #work/project/alpha và #vault."
+      },
+      {
+        "sourceSlug": "projects/alpha",
+        "sourceTitle": "alpha",
+        "matchedTerm": "Alpha",
+        "excerpt": "# Alpha"
+      },
+      {
+        "sourceSlug": "projects/alpha",
+        "sourceTitle": "alpha",
+        "matchedTerm": "alpha",
+        "excerpt": "Project alpha in projects. Mentions Nguyễn Văn A."
+      }
+    ],
+    "links/hub": [
+      {
+        "sourceSlug": "mentions/repeat",
+        "sourceTitle": "repeat",
+        "matchedTerm": "Link Hub",
+        "excerpt": "Also Link Hub appears once, and Anh Ba as a multi-word alias."
+      }
+    ],
+    "mentions/hidden": [],
+    "mentions/repeat": [],
+    "people/nguyen-van-a": [
+      {
+        "sourceSlug": "mentions/repeat",
+        "sourceTitle": "repeat",
+        "matchedTerm": "Anh Ba",
+        "excerpt": "Also Link Hub appears once, and Anh Ba as a multi-word alias."
+      },
+      {
+        "sourceSlug": "mentions/repeat",
+        "sourceTitle": "repeat",
+        "matchedTerm": "Trần Đại Nghĩa",
+        "excerpt": "Trần Đại Nghĩa likewise."
+      },
+      {
+        "sourceSlug": "projects/alpha",
+        "sourceTitle": "alpha",
+        "matchedTerm": "Nguyễn Văn A",
+        "excerpt": "Project alpha in projects. Mentions Nguyễn Văn A."
+      }
+    ],
+    "projects": [],
+    "projects/alpha": [
+      {
+        "sourceSlug": "archive/alpha",
+        "sourceTitle": "alpha",
+        "matchedTerm": "Alpha",
+        "excerpt": "# Alpha Archive"
+      },
+      {
+        "sourceSlug": "archive/alpha",
+        "sourceTitle": "alpha",
+        "matchedTerm": "alpha",
+        "excerpt": "Old alpha."
+      },
+      {
+        "sourceSlug": "people/nguyen-van-a",
+        "sourceTitle": "Nguyễn Văn A",
+        "matchedTerm": "alpha",
+        "excerpt": "Kỹ sư backend. Inline tag #work/project/alpha và #vault."
+      }
+    ],
+    "projects/beta": [
+      {
+        "sourceSlug": "mentions/repeat",
+        "sourceTitle": "repeat",
+        "matchedTerm": "Beta",
+        "excerpt": "Beta one."
+      },
+      {
+        "sourceSlug": "mentions/repeat",
+        "sourceTitle": "repeat",
+        "matchedTerm": "Beta",
+        "excerpt": "Beta two."
+      },
+      {
+        "sourceSlug": "mentions/repeat",
+        "sourceTitle": "repeat",
+        "matchedTerm": "Beta",
+        "excerpt": "Beta three."
+      }
+    ],
+    "terms/go": [],
+    "terms/user-of-go": [],
+    "topics/quasar": [
+      {
+        "sourceSlug": "mentions/hidden",
+        "sourceTitle": "hidden",
+        "matchedTerm": "Quasar",
+        "excerpt": "Plain Quasar mention outside."
+      }
+    ]
+  }
+}

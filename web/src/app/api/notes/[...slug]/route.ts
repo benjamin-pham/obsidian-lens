@@ -6,6 +6,7 @@ import {
   getBacklinksForSlug,
   getNoteBySlug,
 } from "@/lib/obsidian/vault";
+import { getVaultIndex } from "@/lib/obsidian/vault-service";
 
 function decodeSlugSegments(segments?: string[]): string {
   if (!segments || segments.length === 0) {
@@ -38,7 +39,7 @@ export function createNoteGetHandler(vaultDir?: string) {
       return NextResponse.json({ error: "Note not found" }, { status: 404 });
     }
 
-    const index = await buildVaultIndex(vaultDir);
+    const index = vaultDir ? await buildVaultIndex(vaultDir) : await getVaultIndex();
     const note = getNoteBySlug(index, slug);
 
     if (!note) {

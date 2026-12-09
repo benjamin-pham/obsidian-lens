@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CanvasViewer } from "@/components/obsidian/canvas-viewer";
 import type { ObsidianCanvas, ParsedCanvas } from "@/lib/obsidian/types";
@@ -192,4 +192,30 @@ describe("CanvasViewer", () => {
     });
     expect(resetBtn.textContent).toBe("100%");
   });
+
+  it("prevents browser page zoom on Ctrl+wheel and zooms the canvas instead", () => {
+    const parsed: ParsedCanvas = {
+      bounds: { minX: 0, minY: 0, maxX: 200, maxY: 100, width: 200, height: 100 },
+      nodes: [{ id: "t", type: "text", x: 0, y: 0, width: 200, height: 100, html: "<p>hi</p>" }],
+      edges: [],
+    };
+    render(<CanvasViewer canvas={sampleCanvas} parsed={parsed} />);
+    const resetBtn = screen.getByRole("button", { name: "Reset zoom" });
+    fireEvent.click(resetBtn);
+    const viewport = resetBtn.closest("div")!.parentElement!;
+
+    const event = new WheelEvent("wheel", {
+      deltaY: -100,
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      viewport.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(resetBtn.textContent).toBe("110%");
+  });
 });
+

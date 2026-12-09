@@ -6,18 +6,18 @@ import {
   getCachedVaultIndex,
   resolveHomeNote,
 } from "@/components/obsidian/vault-page";
-import {
-  buildVaultIndex,
-  getCanvasBySlug,
-  getNoteBySlug,
-} from "@/lib/obsidian/vault";
+import { getCanvasBySlug, getNoteBySlug } from "@/lib/obsidian/vault";
+import { getVaultIndex } from "@/lib/obsidian/vault-service";
 
 interface NotePageProps {
   params: Promise<{ slug?: string[] }>;
 }
 
 export async function generateStaticParams() {
-  const index = await buildVaultIndex();
+  // `next dev` calls this on every navigation: read the shared (warm) snapshot
+  // instead of rebuilding the whole vault. During `next build` the service
+  // starts no watcher.
+  const index = await getVaultIndex();
   const slugs = [
     ...Object.keys(index.notesBySlug),
     ...Object.keys(index.canvasesBySlug ?? {}),

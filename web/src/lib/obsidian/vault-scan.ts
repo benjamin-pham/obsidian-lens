@@ -1,0 +1,185 @@
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { parseVaultEntry, type VaultEntry } from "./vault-entry";
+import { normalizeUnicode } from "./vault-text";
+
+export interface ScannedFile {
+  /** On-disk relative POSIX path, raw (may be NFD). Always read through this. */
+  diskPath: string;
+  /** NFC-normalized relative POSIX path used for slugs and keys. */
+  relPath: string;
+  mtimeMs: number;
+  size: number;
+}
+
+const READ_CONCURRENCY = 32;
+
+function errCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException | null)?.code;
+}
+
+export async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+  const worker = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const i = next++;
+      try {
+        results[i] = await fn(items[i]);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker);
+  await Promise.all(workers);
+  return results;
+}
+
+/**
+ * Iterative walk (no recursion depth limits). Skips dot-prefixed names and
+ * symlinks. A missing root or `under` yields []; other errors on the root
+ * (e.g. ENOTDIR) propagate. Directories vanishing mid-walk are skipped.
+ */
+export async function scanVaultFiles(root: string, under?: string): Promise<ScannedFile[]> {
+  const resolvedRoot = path.resolve(root);
+  const startSegments = under ? under.split("/") : [];
+  // Never escape the root or enter hidden dirs: reject ".", "..", dot-prefixed and empty segments.
+  if (startSegments.some((seg) => seg === "" || seg.startsWith("."))) return [];
+  const files: ScannedFile[] = [];
+  const stack: string[][] = [startSegments];
+  let first = true;
+
+  while (stack.length > 0) {
+    const segments = stack.pop()!;
+    const dirPath = path.join(resolvedRoot, ...segments);
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    } catch (error) {
+      if (errCode(error) === "ENOENT") {
+        if (first) return [];
+        continue;
+      }
+      throw error;
+    }
+    first = false;
+
+    const fileNames: string[] = [];
+    for (const entry of entries) {
+      if (entry.name.startsWith(".") || entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) stack.push([...segments, entry.name]);
+      else if (entry.isFile()) fileNames.push(entry.name);
+    }
+
+    const scanned = await mapWithConcurrency(fileNames, READ_CONCURRENCY, async (name) => {
+      try {
+        const st = await fs.promises.stat(path.join(dirPath, name));
+        if (!st.isFile()) return null;
+        const diskPath = [...segments, name].join("/");
+        const file: ScannedFile = {
+          diskPath,
+          relPath: normalizeUnicode(diskPath),
+          mtimeMs: st.mtimeMs,
+          size: st.size,
+        };
+        return file;
+      } catch (error) {
+        if (errCode(error) === "ENOENT") return null;
+        throw error;
+      }
+    });
+    for (const f of scanned) if (f) files.push(f);
+  }
+
+  return files;
+}
+
+const warnedKeys = new Set<string>();
+// Bounded: a long-running server with churning mtimes would otherwise grow
+// this set forever. Clearing at worst repeats a warning.
+const MAX_WARNED_KEYS = 1000;
+
+function warnOnce(file: ScannedFile, error: unknown): void {
+  // Key is relPath + the mtimeMs seen at scan time.
+  const key = `${file.relPath}\0${file.mtimeMs}`;
+  if (warnedKeys.has(key)) return;
+  if (warnedKeys.size >= MAX_WARNED_KEYS) warnedKeys.clear();
+  warnedKeys.add(key);
+  console.warn(
+    `[vault] skipping unreadable file ${file.relPath}: ${error instanceof Error ? error.message : String(error)}`
+  );
+}
+
+export interface ReadEntryResult {
+  /** null when the file vanished, or on a read/parse error. */
+  entry: VaultEntry | null;
+  /** Hash of the content the entry was parsed from (notes and canvases only). */
+  contentHash?: string;
+}
+
+/**
+ * Identity of a file's content for the re-read shortcut. SHA-1 is plenty for
+ * telling apart successive versions of one file and much cheaper than SHA-256
+ * on hosts without SHA extensions; it is not a security boundary here.
+ */
+function hashContent(content: string): string {
+  // createHash, not crypto.hash: the latter needs Node >= 20.12 / 21.7.
+  return createHash("sha1").update(content).digest("base64");
+}
+
+/**
+ * Reads and parses one file. When `previous` was parsed from byte-identical
+ * content of the same path, its entry is returned instead of parsing again
+ * (parsing is deterministic, so the result is the same).
+ * Errors: null entry, warned once per relPath+mtimeMs; ENOENT is silent.
+ */
+export async function readVaultEntryReusing(
+  root: string,
+  file: ScannedFile,
+  previous?: ReadEntryResult
+): Promise<ReadEntryResult> {
+  try {
+    const lower = file.relPath.toLowerCase();
+    if (!lower.endsWith(".md") && !lower.endsWith(".canvas")) {
+      return { entry: parseVaultEntry(file.relPath, null) };
+    }
+    const fullPath = path.join(path.resolve(root), ...file.diskPath.split("/"));
+    const content = await fs.promises.readFile(fullPath, "utf8");
+    const contentHash = hashContent(content);
+    if (
+      previous?.entry &&
+      previous.contentHash === contentHash &&
+      previous.entry.relPath === file.relPath
+    ) {
+      return { entry: previous.entry, contentHash };
+    }
+    return { entry: parseVaultEntry(file.relPath, content), contentHash };
+  } catch (error) {
+    if (errCode(error) !== "ENOENT") warnOnce(file, error);
+    return { entry: null };
+  }
+}
+
+/** null when the file vanished, or on a read/parse error (warned once per relPath+mtimeMs). */
+export async function readVaultEntry(
+  root: string,
+  file: ScannedFile
+): Promise<VaultEntry | null> {
+  return (await readVaultEntryReusing(root, file)).entry;
+}
+
+export async function readAllEntries(root: string): Promise<VaultEntry[]> {
+  const files = await scanVaultFiles(root);
+  const entries = await mapWithConcurrency(files, READ_CONCURRENCY, (f) =>
+    readVaultEntry(root, f)
+  );
+  return entries.filter((e): e is VaultEntry => e !== null);
+}

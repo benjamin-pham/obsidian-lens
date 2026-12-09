@@ -382,7 +382,7 @@ describe("vault indexer & wikilink engine", () => {
     expect(alphaNode?.folder).toBe("projects");
   });
 
-  it("computes unlinkedMentionsBySlug with word boundaries while ignoring wikilinks, code, comments, and short terms", async () => {
+  it("computes unlinked mentions with word boundaries while ignoring wikilinks, code, comments, and short terms", async () => {
     writeFixtureFile(
       tmpDir,
       "react.md",
@@ -469,4 +469,19 @@ describe("vault indexer & wikilink engine", () => {
       },
     ]);
   });
+
+  it("treats a missing vault directory as an empty vault", async () => {
+    const index = await buildVaultIndex(path.join(tmpDir, "does-not-exist"));
+    expect(index.notesBySlug).toEqual({});
+    expect(index.canvasesBySlug).toEqual({});
+    expect(index.tree).toEqual([]);
+    expect(index.graph).toEqual({ nodes: [], links: [] });
+  });
+
+  it("still fails loudly when the vault path is not a directory", async () => {
+    const filePath = path.join(tmpDir, "not-a-dir.md");
+    fs.writeFileSync(filePath, "# x");
+    await expect(buildVaultIndex(filePath)).rejects.toThrow();
+  });
 });
+

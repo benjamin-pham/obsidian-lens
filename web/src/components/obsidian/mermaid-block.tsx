@@ -32,7 +32,7 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
         mermaid.initialize({
           startOnLoad: false,
           theme,
-          securityLevel: "loose",
+          securityLevel: "strict",
         });
 
         const { svg: renderedSvg } = await mermaid.render(diagramId, code);

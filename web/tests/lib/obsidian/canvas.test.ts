@@ -29,7 +29,6 @@ function makeIndex(
     tree: [],
     backlinksBySlug: {},
     outgoingLinksBySlug: {},
-    unlinkedMentionsBySlug: {},
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName,

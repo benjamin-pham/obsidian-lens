@@ -33,7 +33,6 @@ function makeIndex(notes: ObsidianNote[]): VaultIndex {
     tree: [],
     backlinksBySlug: {},
     outgoingLinksBySlug: {},
-    unlinkedMentionsBySlug: {},
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName: {},

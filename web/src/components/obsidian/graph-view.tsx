@@ -99,7 +99,8 @@ export function GraphView({
   const handleClickNode = useCallback(
     (node: PreparedGraphNode) => {
       if (node.kind === "tag") {
-        openSearchWithQuery(node.title);
+        const tagName = node.tags[0] ?? node.title.replace(/^#/, "");
+        openSearchWithQuery(`tag:${tagName}`);
         onNodeClick?.();
         return;
       }
@@ -203,7 +204,7 @@ export function GraphView({
       settingsRef.current,
       isDarkRef.current,
       {
-        onClickNode: (node, mods) => handleClickNodeRef.current(node, mods),
+        onClickNode: (node) => handleClickNodeRef.current(node),
         onHoverNode: (node, pos) => handleHoverNodeRef.current(node, pos),
         onAnimateStateChange: (next) => setAnimating(next),
         onContextLost: () => setContextLost(true),
@@ -231,10 +232,11 @@ export function GraphView({
     };
   }, [clearPreviewTimer, mounted, reloadNonce]);
 
-  // Sync data & settings into engine without recreating WebGL context
+  // Sync data & settings into engine without recreating WebGL context.
+  // `reloadNonce` re-feeds data to the engine recreated after a lost WebGL context.
   useEffect(() => {
     engineRef.current?.setData(preparedData, currentSlug);
-  }, [preparedData, currentSlug]);
+  }, [preparedData, currentSlug, reloadNonce]);
 
   useEffect(() => {
     engineRef.current?.setDisplay(settings.display);
