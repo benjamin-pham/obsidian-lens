@@ -1,11 +1,18 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Menu } from "@base-ui/react/menu";
 import {
   ArrowLeft,
   ArrowRight,
-  Columns2,
+  Bookmark,
+  Check,
+  ChevronDown,
+  FileText,
+  PanelLeft,
+  PanelRight,
   Pin,
   X,
 } from "lucide-react";
@@ -31,23 +38,35 @@ export interface TabBarProps {
 }
 
 /**
- * Obsidian-style desktop Tab Bar with Back/Forward history, Pin/Unpin, Close,
- * middle-click close, and Split Right toggle.
+ * Obsidian-style desktop Tab Bar with Left/Right sidebar toggles at the outer edges,
+ * Back/Forward history, Obsidian-style connected tabs, and Open Tabs dropdown.
  */
 export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
   const router = useRouter();
   const mounted = useMounted();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const activeTabRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    activeTabRef.current?.scrollIntoView?.({
+      inline: "nearest",
+      block: "nearest",
+    });
+  }, [currentSlug]);
+
+  const leftSidebarOpen = useWorkspaceStore((s) => s.leftSidebarOpen);
+  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
+  const toggleLeftSidebar = useWorkspaceStore((s) => s.toggleLeftSidebar);
+  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
   const openTabs = useWorkspaceStore((s) => s.openTabs);
   const historyStack = useWorkspaceStore((s) => s.historyStack);
   const historyIndex = useWorkspaceStore((s) => s.historyIndex);
-  const splitNoteSlug = useWorkspaceStore((s) => s.splitNoteSlug);
   const closeTab = useWorkspaceStore((s) => s.closeTab);
+  const closeAllTabs = useWorkspaceStore((s) => s.closeAllTabs);
+  const bookmarkTabs = useWorkspaceStore((s) => s.bookmarkTabs);
   const togglePinTab = useWorkspaceStore((s) => s.togglePinTab);
   const goBack = useWorkspaceStore((s) => s.goBack);
   const goForward = useWorkspaceStore((s) => s.goForward);
-  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
-  const closeSplitNote = useWorkspaceStore((s) => s.closeSplitNote);
 
   const validSlugs = new Set(notes.map((n) => n.slug));
   const rawTabs: WorkspaceTab[] = mounted
@@ -60,10 +79,8 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
       ? [{ slug: currentSlug, title: currentTitle }]
       : [];
 
-  const isCanvas = currentSlug.toLowerCase().endsWith(".canvas");
   const canGoBack = mounted && historyIndex > 0;
   const canGoForward = mounted && historyIndex < historyStack.length - 1;
-  const isSplitOpen = mounted && splitNoteSlug !== null;
 
   const handleBack = () => {
     const prevSlug = goBack();
@@ -93,11 +110,17 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
     }
   };
 
-  const handleSplitToggle = () => {
-    if (isSplitOpen) {
-      closeSplitNote();
-    } else if (currentSlug && !isCanvas) {
-      openSplitNote(currentSlug);
+  const handleCloseAll = () => {
+    const nextSlug = closeAllTabs(currentSlug, validSlugs);
+    if (nextSlug) {
+      router.push(encodeNoteHref(nextSlug));
+    } else {
+      const hasRemainingNoteTabs = useWorkspaceStore
+        .getState()
+        .openTabs.some((t) => validSlugs.has(t.slug));
+      if (!hasRemainingNoteTabs) {
+        router.push("/");
+      }
     }
   };
 
@@ -105,9 +128,32 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
     <div
       role="region"
       aria-label="Workspace tabs"
-      className="hidden h-9 shrink-0 items-center gap-1 border-b border-border bg-sidebar/60 px-2 md:flex"
+      className="hidden h-11 shrink-0 items-center gap-1 border-b border-border bg-sidebar px-1.5 md:flex"
     >
       <div className="flex shrink-0 items-center gap-0.5">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={toggleLeftSidebar}
+                aria-label="Toggle left sidebar"
+                aria-pressed={mounted ? leftSidebarOpen : undefined}
+                className={cn(
+                  mounted &&
+                    leftSidebarOpen &&
+                    "bg-sidebar-accent text-sidebar-accent-foreground"
+                )}
+              />
+            }
+          >
+            <PanelLeft className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Toggle left sidebar</TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger
             render={
@@ -145,85 +191,206 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
         </Tooltip>
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1">
-        {displayTabs.map((tab) => {
+      <div className="-mb-px flex h-[calc(100%+1px)] min-w-0 flex-1 items-end overflow-x-auto overflow-y-hidden pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {displayTabs.map((tab, idx) => {
           const isActive = tab.slug === currentSlug;
+          const prevActive =
+            idx > 0 && displayTabs[idx - 1].slug === currentSlug;
+
           return (
             <div
               key={tab.slug}
-              onAuxClick={(e) => {
-                if (e.button === 1 && !tab.pinned) {
-                  e.preventDefault();
-                  handleClose(tab.slug);
-                }
-              }}
               className={cn(
-                "group flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs transition-colors",
-                isActive
-                  ? "border-border bg-background font-medium text-foreground shadow-xs"
-                  : "border-transparent text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                "@container flex h-full max-w-[180px] flex-1 items-end",
+                isActive ? "min-w-[110px]" : "min-w-[44px]"
               )}
             >
-              <Link
-                href={encodeNoteHref(tab.slug)}
-                className="max-w-[160px] truncate"
-              >
-                {tab.title}
-              </Link>
-
-              <button
-                type="button"
-                onClick={() => togglePinTab(tab.slug)}
-                aria-label={tab.pinned ? `Unpin ${tab.title}` : `Pin ${tab.title}`}
+              {idx > 0 && !isActive && !prevActive && (
+                <span
+                  aria-hidden="true"
+                  className="mb-2 h-4 w-px shrink-0 bg-foreground/20"
+                />
+              )}
+              <div
+                ref={isActive ? activeTabRef : undefined}
+                onAuxClick={(e) => {
+                  if (e.button === 1 && !tab.pinned) {
+                    e.preventDefault();
+                    handleClose(tab.slug);
+                  }
+                }}
                 className={cn(
-                  "rounded p-0.5 transition-opacity hover:text-foreground",
-                  tab.pinned
-                    ? "text-primary opacity-100"
-                    : "opacity-0 group-hover:opacity-70 focus:opacity-100"
+                  "group relative flex w-full min-w-0 items-center gap-1 px-1.5 text-xs transition-colors @[110px]:px-2.5",
+                  isActive
+                    ? "z-10 h-full rounded-t-lg border border-b-0 border-border bg-background font-medium text-foreground"
+                    : "mb-[5px] h-[calc(100%-5px)] rounded-md text-muted-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
                 )}
               >
-                <Pin className="size-3" />
-              </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <Link
+                        href={encodeNoteHref(tab.slug)}
+                        className="min-w-0 flex-1 truncate py-1"
+                      >
+                        {tab.title}
+                      </Link>
+                    }
+                  />
+                  <TooltipContent side="bottom">{tab.title}</TooltipContent>
+                </Tooltip>
 
-              {!tab.pinned && (
                 <button
                   type="button"
-                  onClick={() => handleClose(tab.slug)}
-                  aria-label={`Close ${tab.title}`}
-                  className="rounded p-0.5 opacity-60 transition-opacity hover:text-foreground group-hover:opacity-100"
+                  onClick={() => togglePinTab(tab.slug)}
+                  aria-label={
+                    tab.pinned ? `Unpin ${tab.title}` : `Pin ${tab.title}`
+                  }
+                  className={cn(
+                    "shrink-0 rounded p-0.5 transition-opacity hover:text-foreground",
+                    tab.pinned
+                      ? "text-primary opacity-100"
+                      : "opacity-0 group-hover:opacity-70 focus:opacity-100",
+                    !isActive && !tab.pinned && "@max-[110px]:hidden"
+                  )}
                 >
-                  <X className="size-3" />
+                  <Pin className="size-3" />
                 </button>
-              )}
+
+                {!tab.pinned && (
+                  <button
+                    type="button"
+                    onClick={() => handleClose(tab.slug)}
+                    aria-label={`Close ${tab.title}`}
+                    className={cn(
+                      "shrink-0 rounded p-0.5 transition-opacity hover:text-foreground group-hover:opacity-100 focus:opacity-100",
+                      isActive ? "opacity-60" : "opacity-0 @max-[110px]:hidden"
+                    )}
+                  >
+                    <X className="size-3" />
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}
       </div>
 
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={handleSplitToggle}
-              disabled={!isSplitOpen && (isCanvas || displayTabs.length === 0)}
-              aria-label={isSplitOpen ? "Close split view" : "Split right"}
-              aria-pressed={isSplitOpen}
-              className={cn(
-                "shrink-0",
-                isSplitOpen && "bg-sidebar-accent text-sidebar-accent-foreground"
-              )}
-            />
-          }
+      <div className="flex shrink-0 items-center gap-0.5">
+        <Menu.Root
+          open={menuOpen && displayTabs.length > 0}
+          onOpenChange={setMenuOpen}
         >
-          <Columns2 className="size-3.5" />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {isSplitOpen ? "Close split view" : "Split right"}
-        </TooltipContent>
-      </Tooltip>
+          <Menu.Trigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                disabled={displayTabs.length === 0}
+                aria-label="Open tabs"
+              />
+            }
+          >
+            <ChevronDown className="size-3.5" />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner sideOffset={6} align="end" className="z-50">
+              <Menu.Popup className="max-h-80 min-w-[200px] max-w-[280px] overflow-y-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md outline-none">
+                <Menu.Item
+                  onClick={() =>
+                    bookmarkTabs(displayTabs.map((tab) => tab.slug))
+                  }
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground"
+                >
+                  <Bookmark
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">
+                    Bookmark {displayTabs.length}{" "}
+                    {displayTabs.length === 1 ? "tab" : "tabs"}...
+                  </span>
+                </Menu.Item>
+
+                <Menu.Separator className="my-1 h-px bg-border" />
+
+                <Menu.Item
+                  onClick={handleCloseAll}
+                  disabled={!displayTabs.some((tab) => !tab.pinned)}
+                  className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50"
+                >
+                  <X
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <span>Close all</span>
+                </Menu.Item>
+
+                <Menu.Separator className="my-1 h-px bg-border" />
+
+                {displayTabs.map((tab) => {
+                  const isActive = tab.slug === currentSlug;
+                  return (
+                    <Menu.Item
+                      key={tab.slug}
+                      onClick={() => router.push(encodeNoteHref(tab.slug))}
+                      aria-current={isActive ? "page" : undefined}
+                      className={cn(
+                        "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-xs outline-none hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground",
+                        isActive && "font-medium"
+                      )}
+                    >
+                      <FileText
+                        className="size-3.5 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate">
+                        {tab.title}
+                      </span>
+                      {tab.pinned && (
+                        <Pin
+                          className="size-3 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                      )}
+                      {isActive && (
+                        <Check
+                          className="size-3.5 shrink-0 text-foreground"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </Menu.Item>
+                  );
+                })}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={toggleRightSidebar}
+                aria-label="Toggle right sidebar"
+                aria-pressed={mounted ? rightSidebarOpen : undefined}
+                className={cn(
+                  mounted &&
+                    rightSidebarOpen &&
+                    "bg-sidebar-accent text-sidebar-accent-foreground"
+                )}
+              />
+            }
+          >
+            <PanelRight className="size-4" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Toggle right sidebar</TooltipContent>
+        </Tooltip>
+      </div>
     </div>
   );
 }

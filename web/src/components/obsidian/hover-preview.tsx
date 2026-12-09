@@ -8,8 +8,6 @@ import { fetchNotePreview } from "@/lib/obsidian/note-preview-cache";
 import type { NoteApiResponse } from "@/lib/obsidian/types";
 import { encodeNoteHref } from "@/lib/obsidian/url";
 
-import { useWorkspaceStore } from "@/stores/workspace-store";
-
 export interface HoverPreviewProps {
   containerRef: React.RefObject<HTMLElement | null>;
   onInternalLinkClick?: (slug: string) => void;
@@ -80,7 +78,6 @@ export function HoverPreview({
   containerRef,
   onInternalLinkClick,
 }: HoverPreviewProps) {
-  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
   const [target, setTarget] = useState<PreviewTarget | null>(null);
   const [result, setResult] = useState<{
     slug: string;
@@ -223,11 +220,6 @@ export function HoverPreview({
           href={encodeNoteHref(target.slug) + (target.hash ? `#${target.hash}` : "")}
           onClick={(e) => {
             setTarget(null);
-            if (e.altKey) {
-              e.preventDefault();
-              openSplitNote(target.slug);
-              return;
-            }
             if (
               onInternalLinkClick &&
               !e.metaKey &&

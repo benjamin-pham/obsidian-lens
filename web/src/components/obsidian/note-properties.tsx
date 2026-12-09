@@ -84,7 +84,6 @@ export function NoteProperties({
   const openSearchWithQuery = useWorkspaceStore(
     (s) => s.openSearchWithQuery
   );
-  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
 
   const visibleEntries = Object.entries(frontmatter).filter(
     ([key, value]) => key !== "draft" && value !== undefined && value !== null
@@ -131,11 +130,6 @@ export function NoteProperties({
         <Link
           href={encodeNoteHref(wiki.slug)}
           onClick={(e) => {
-            if (e.altKey && !wiki.slug.toLowerCase().endsWith(".canvas")) {
-              e.preventDefault();
-              openSplitNote(wiki.slug);
-              return;
-            }
             if (onInternalLinkClick && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
               e.preventDefault();
               onInternalLinkClick(wiki.slug);

@@ -74,7 +74,6 @@ describe("GraphView", () => {
     capturedCallbacks = {};
     useWorkspaceStore.setState({
       globalGraphActive: true,
-      splitNoteSlug: null,
       searchQuery: "",
       globalGraphSettings: createDefaultGraphSettings("global"),
       localGraphSettings: createDefaultGraphSettings("local"),
@@ -83,7 +82,7 @@ describe("GraphView", () => {
 
   afterEach(cleanup);
 
-  it("navigates on note click, opens split pane on Ctrl+Click for notes only, and searches on tag click", () => {
+  it("navigates on note or canvas click and searches on tag click", () => {
     render(<GraphView graph={sampleGraph} mode="global" currentSlug="a" />);
 
     // Regular click on note
@@ -94,22 +93,12 @@ describe("GraphView", () => {
     expect(pushMock).toHaveBeenCalledWith("/notes/a");
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
 
-    // Ctrl+Click on note -> split pane, no navigation
+    // Click on .canvas -> navigates normally
     pushMock.mockReset();
-    capturedCallbacks.onClickNode?.(
-      { ...sampleGraph.nodes[0], kind: "note", degree: 1 },
-      { ctrlOrMeta: true, middleButton: false }
-    );
-    expect(useWorkspaceStore.getState().splitNoteSlug).toBe("a");
-    expect(pushMock).not.toHaveBeenCalled();
-
-    // Ctrl+Click on .canvas -> navigates normally, does NOT call openSplitNote
-    useWorkspaceStore.setState({ splitNoteSlug: null });
     capturedCallbacks.onClickNode?.(
       { ...sampleGraph.nodes[1], kind: "canvas", degree: 1 },
       { ctrlOrMeta: true, middleButton: false }
     );
-    expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
     expect(pushMock).toHaveBeenCalledWith("/notes/b.canvas");
 
     // Click on virtual tag node -> opens search, does NOT navigate or split

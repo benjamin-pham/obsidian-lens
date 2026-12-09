@@ -22,7 +22,6 @@ describe("useWorkspaceStore", () => {
       bookmarkedSlugs: [],
       openTabs: [],
       isEmptyWorkspace: false,
-      splitNoteSlug: null,
       historyStack: [],
       historyIndex: -1,
       readableLineLength: true,
@@ -124,7 +123,6 @@ describe("useWorkspaceStore", () => {
       bookmarkedSlugs: [],
       openTabs: [],
       isEmptyWorkspace: false,
-      splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
       globalGraphSettings: createDefaultGraphSettings("global"),
@@ -152,7 +150,6 @@ describe("useWorkspaceStore", () => {
       bookmarkedSlugs: [],
       openTabs: [],
       isEmptyWorkspace: false,
-      splitNoteSlug: null,
       readableLineLength: true,
       propertiesCollapsed: false,
       globalGraphSettings: createDefaultGraphSettings("global"),
@@ -260,7 +257,7 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().searchQuery).toBe("tag:#dev");
   });
 
-  it("manages openTabs (max 20 with unpinned eviction), pinning, closeTab, closeOtherTabs, history, and splitNoteSlug", () => {
+  it("manages openTabs (max 20 with unpinned eviction), pinning, closeTab, closeOtherTabs, and history", () => {
     const store = useWorkspaceStore.getState();
     store.syncActiveNote("a", "Note A");
     store.syncActiveNote("b", "Note B");
@@ -314,12 +311,6 @@ describe("useWorkspaceStore", () => {
     expect(slugs).toHaveLength(20);
     expect(slugs).toContain("c"); // pinned preserved
     expect(slugs).not.toContain("a"); // oldest unpinned evicted
-
-    // Split pane
-    useWorkspaceStore.getState().openSplitNote("b");
-    expect(useWorkspaceStore.getState().splitNoteSlug).toBe("b");
-    useWorkspaceStore.getState().closeSplitNote();
-    expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
   });
 
   it("manages Global Graph modal state without adding a tab and keeps separate global/local settings", () => {
@@ -357,17 +348,15 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().globalGraphSettings.display.showArrows).toBe(false);
   });
 
-  it("clears openTabs, splitNoteSlug, and globalGraphActive when closing the last unpinned tab", () => {
+  it("clears openTabs and globalGraphActive when closing the last unpinned tab", () => {
     useWorkspaceStore.setState({
       openTabs: [{ slug: "alpha", title: "Alpha" }],
-      splitNoteSlug: "beta",
       globalGraphActive: true,
     });
 
     const next = useWorkspaceStore.getState().closeTab("alpha", "alpha");
     expect(next).toBeNull();
     expect(useWorkspaceStore.getState().openTabs).toEqual([]);
-    expect(useWorkspaceStore.getState().splitNoteSlug).toBeNull();
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);
     expect(useWorkspaceStore.getState().isEmptyWorkspace).toBe(true);
   });

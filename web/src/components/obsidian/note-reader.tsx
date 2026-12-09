@@ -79,7 +79,6 @@ export function NoteReader({
   const openSearchWithQuery = useWorkspaceStore(
     (s) => s.openSearchWithQuery
   );
-  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
 
   const isReadable = mounted ? readableLineLength : true;
   const isBookmarked = mounted && bookmarkedSlugs.includes(note.slug);
@@ -219,12 +218,6 @@ export function NoteReader({
         internalAnchor.getAttribute("href") ?? ""
       );
       if (!parsedSlug) return;
-
-      if (event.altKey && !parsedSlug.toLowerCase().endsWith(".canvas")) {
-        event.preventDefault();
-        openSplitNote(parsedSlug);
-        return;
-      }
 
       if (onInternalLinkClick && !event.metaKey && !event.ctrlKey && !event.shiftKey) {
         event.preventDefault();

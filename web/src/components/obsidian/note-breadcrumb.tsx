@@ -25,7 +25,6 @@ export function NoteBreadcrumb({
 }: NoteBreadcrumbProps) {
   const expandFolder = useWorkspaceStore((s) => s.expandFolder);
   const setLeftSidebarOpen = useWorkspaceStore((s) => s.setLeftSidebarOpen);
-  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
 
   if (!filePath) return null;
 
@@ -60,11 +59,6 @@ export function NoteBreadcrumb({
               <Link
                 href={encodeNoteHref(folderPath)}
                 onClick={(e) => {
-                  if (e.altKey) {
-                    e.preventDefault();
-                    openSplitNote(folderPath);
-                    return;
-                  }
                   if (
                     onInternalLinkClick &&
                     !e.metaKey &&

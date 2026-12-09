@@ -4,7 +4,6 @@ import Link from "next/link";
 import { ArrowUpLeft } from "lucide-react";
 import type { BacklinkItem } from "@/lib/obsidian/types";
 import { encodeNoteHref } from "@/lib/obsidian/url";
-import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface BacklinksListProps {
   backlinks: BacklinkItem[];
@@ -20,8 +19,6 @@ export function BacklinksList({
   onNavigate,
   onInternalLinkClick,
 }: BacklinksListProps) {
-  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
-
   if (backlinks.length === 0) {
     return (
       <p className="py-3 text-xs text-muted-foreground">
@@ -37,11 +34,6 @@ export function BacklinksList({
           <Link
             href={encodeNoteHref(item.sourceSlug)}
             onClick={(e) => {
-              if (e.altKey) {
-                e.preventDefault();
-                openSplitNote(item.sourceSlug);
-                return;
-              }
               if (onInternalLinkClick && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
                 e.preventDefault();
                 onInternalLinkClick(item.sourceSlug);

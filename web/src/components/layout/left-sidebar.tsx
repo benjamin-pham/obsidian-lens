@@ -45,7 +45,7 @@ export function LeftSidebar({
       onValueChange={(value) => setLeftPanelTab(value as LeftPanelTab)}
       className="flex h-full flex-col bg-sidebar text-sidebar-foreground"
     >
-      <div className="border-b border-sidebar-border px-2 py-1.5">
+      <div className="flex h-11 shrink-0 items-center border-b border-sidebar-border px-2">
         <TabsList className="w-full">
           <Tooltip>
             <TooltipTrigger

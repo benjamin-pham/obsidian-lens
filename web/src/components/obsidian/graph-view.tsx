@@ -11,10 +11,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  GraphEngine,
-  type GraphClickModifiers,
-} from "@/components/obsidian/graph-engine";
+import { GraphEngine } from "@/components/obsidian/graph-engine";
 import { GraphNodePreview } from "@/components/obsidian/graph-node-preview";
 import { GraphSettingsPanel } from "@/components/obsidian/graph-settings-panel";
 import {
@@ -56,7 +53,6 @@ export function GraphView({
   const updateGraphSettings = useWorkspaceStore((s) => s.updateGraphSettings);
   const resetGraphSettings = useWorkspaceStore((s) => s.resetGraphSettings);
   const setGlobalGraphActive = useWorkspaceStore((s) => s.setGlobalGraphActive);
-  const openSplitNote = useWorkspaceStore((s) => s.openSplitNote);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
 
   const canvasHostRef = useRef<HTMLDivElement>(null);
@@ -101,7 +97,7 @@ export function GraphView({
   }, []);
 
   const handleClickNode = useCallback(
-    (node: PreparedGraphNode, mods: GraphClickModifiers) => {
+    (node: PreparedGraphNode) => {
       if (node.kind === "tag") {
         openSearchWithQuery(node.title);
         onNodeClick?.();
@@ -110,16 +106,11 @@ export function GraphView({
 
       if (!node.slug) return;
 
-      if (node.kind === "note" && (mods.ctrlOrMeta || mods.middleButton)) {
-        openSplitNote(node.slug);
-        return;
-      }
-
       setGlobalGraphActive(false);
       onNodeClick?.();
       router.push(encodeNoteHref(node.slug));
     },
-    [onNodeClick, openSearchWithQuery, openSplitNote, router, setGlobalGraphActive]
+    [onNodeClick, openSearchWithQuery, router, setGlobalGraphActive]
   );
 
   const handleHoverNode = useCallback(

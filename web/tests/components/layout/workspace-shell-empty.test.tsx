@@ -45,7 +45,6 @@ describe("WorkspaceShell empty tab state", () => {
       leftSidebarOpen: true,
       rightSidebarOpen: true,
       openTabs: [],
-      splitNoteSlug: null,
       globalGraphActive: false,
       commandOpen: false,
       activeNoteContext: {

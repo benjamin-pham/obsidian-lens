@@ -12,7 +12,6 @@ import { RightSidebar } from "@/components/layout/right-sidebar";
 import { StatusBar } from "@/components/layout/status-bar";
 import { TabBar } from "@/components/layout/tab-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
-import { SplitPane } from "@/components/obsidian/split-pane";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import {
   Dialog,
@@ -96,7 +95,6 @@ export function WorkspaceShell({
   const setGlobalGraphActive = useWorkspaceStore((s) => s.setGlobalGraphActive);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
   const searchOpenNonce = useWorkspaceStore((s) => s.searchOpenNonce);
-  const splitNoteSlug = useWorkspaceStore((s) => s.splitNoteSlug);
   const openTabs = useWorkspaceStore((s) => s.openTabs);
   const activeNoteContext = useWorkspaceStore((s) => s.activeNoteContext);
 
@@ -207,38 +205,15 @@ export function WorkspaceShell({
                   currentTitle={activeTitle}
                   notes={notes}
                 />
-                <ResizablePanelGroup
-                  orientation="horizontal"
-                  className="min-h-0 flex-1"
+                <main
+                  id="workspace-main-scroll"
+                  className="min-h-0 flex-1 overflow-y-auto"
                 >
-                  <ResizablePanel
-                    id="primary-reading-pane"
-                    defaultSize="50%"
-                    minSize="30%"
-                  >
-                    <main
-                      id="workspace-main-scroll"
-                      className="h-full overflow-y-auto"
-                    >
-                      {isWorkspaceEmpty && <EmptyTabState />}
-                      <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
-                        {children}
-                      </div>
-                    </main>
-                  </ResizablePanel>
-                  {mounted && splitNoteSlug && (
-                    <>
-                      <ResizableHandle />
-                      <ResizablePanel
-                        id="split-reading-pane"
-                        defaultSize="50%"
-                        minSize="25%"
-                      >
-                        <SplitPane slug={splitNoteSlug} notes={notes} />
-                      </ResizablePanel>
-                    </>
-                  )}
-                </ResizablePanelGroup>
+                  {isWorkspaceEmpty && <EmptyTabState />}
+                  <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
+                    {children}
+                  </div>
+                </main>
               </div>
             </ResizablePanel>
 

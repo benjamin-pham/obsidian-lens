@@ -65,7 +65,6 @@ export interface WorkspaceState {
   expandedFolders: string[];
   bookmarkedSlugs: string[];
   openTabs: WorkspaceTab[];
-  splitNoteSlug: string | null;
   historyStack: string[];
   historyIndex: number;
   readableLineLength: boolean;
@@ -88,6 +87,7 @@ export interface WorkspaceState {
   toggleFolder: (path: string) => void;
   expandFolder: (folderPath: string) => void;
   toggleBookmark: (slug: string) => void;
+  bookmarkTabs: (slugs: string[]) => void;
   toggleReadableLineLength: () => void;
   togglePropertiesCollapsed: () => void;
   setCommandOpen: (open: boolean) => void;
@@ -98,10 +98,9 @@ export interface WorkspaceState {
   closeTab: (slug: string, currentSlug: string, validSlugs?: Set<string>) => string | null;
   togglePinTab: (slug: string) => void;
   closeOtherTabs: (slug: string) => void;
+  closeAllTabs: (currentSlug?: string, validSlugs?: Set<string>) => string | null;
   goBack: () => string | null;
   goForward: () => string | null;
-  openSplitNote: (slug: string) => void;
-  closeSplitNote: () => void;
   openGlobalGraphTab: () => void;
   setGlobalGraphActive: (active: boolean) => void;
   updateGraphSettings: (
@@ -130,7 +129,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       expandedFolders: [],
       bookmarkedSlugs: [],
       openTabs: [],
-      splitNoteSlug: null,
       historyStack: [],
       historyIndex: -1,
       readableLineLength: true,
@@ -176,6 +174,15 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ? state.bookmarkedSlugs.filter((s) => s !== slug)
             : [...state.bookmarkedSlugs, slug],
         })),
+      bookmarkTabs: (slugs) =>
+        set((state) => {
+          const existing = new Set(state.bookmarkedSlugs);
+          const additions = slugs.filter((s) => s && !existing.has(s));
+          if (additions.length === 0) return state;
+          return {
+            bookmarkedSlugs: [...state.bookmarkedSlugs, ...additions],
+          };
+        }),
       toggleReadableLineLength: () =>
         set((state) => ({ readableLineLength: !state.readableLineLength })),
       togglePropertiesCollapsed: () =>
@@ -249,7 +256,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           set({
             openTabs: nextTabs,
             globalGraphActive: false,
-            splitNoteSlug: null,
             isEmptyWorkspace: true,
           });
           return null;
@@ -282,6 +288,26 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set((state) => ({
           openTabs: state.openTabs.filter((t) => t.slug === slug || t.pinned),
         })),
+      closeAllTabs: (currentSlug, validSlugs) => {
+        const state = get();
+        const remaining = state.openTabs.filter((t) => t.pinned);
+        if (remaining.length === 0) {
+          set({
+            openTabs: [],
+            globalGraphActive: false,
+            isEmptyWorkspace: true,
+          });
+          return null;
+        }
+        set({ openTabs: remaining });
+        if (currentSlug && !remaining.some((t) => t.slug === currentSlug)) {
+          const firstValid = remaining.find(
+            (t) => !validSlugs || validSlugs.has(t.slug)
+          );
+          return firstValid?.slug ?? null;
+        }
+        return null;
+      },
       goBack: () => {
         const state = get();
         if (state.historyIndex <= 0) return null;
@@ -296,8 +322,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set({ historyIndex: nextIndex, globalGraphActive: false });
         return state.historyStack[nextIndex] ?? null;
       },
-      openSplitNote: (slug) => set({ splitNoteSlug: slug }),
-      closeSplitNote: () => set({ splitNoteSlug: null }),
       openGlobalGraphTab: () => set({ globalGraphActive: true }),
       setGlobalGraphActive: (active) => set({ globalGraphActive: active }),
       updateGraphSettings: (mode, updater) =>
@@ -332,7 +356,6 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         bookmarkedSlugs: state.bookmarkedSlugs,
         openTabs: state.openTabs,
         isEmptyWorkspace: state.isEmptyWorkspace,
-        splitNoteSlug: state.splitNoteSlug,
         readableLineLength: state.readableLineLength,
         propertiesCollapsed: state.propertiesCollapsed,
         globalGraphSettings: state.globalGraphSettings,
