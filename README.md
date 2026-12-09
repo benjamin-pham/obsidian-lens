@@ -1,6 +1,6 @@
-# Obsidian Demo (Brainspace Web Viewer)
+# Obsidian Demo (Knowledge Web Viewer)
 
-Ứng dụng web (read-only) mô phỏng giao diện và trải nghiệm đọc của Obsidian để duyệt, tìm kiếm và khám phá trực tiếp vault `brainspace/` trên trình duyệt.
+Ứng dụng web (read-only) mô phỏng giao diện và trải nghiệm đọc của Obsidian để duyệt, tìm kiếm và khám phá trực tiếp vault `knowledge/` trên trình duyệt.
 
 ## Tính năng chính
 
@@ -14,7 +14,7 @@
 
 ```text
 .
-├── brainspace/         # Obsidian vault (ghi chú Markdown, .canvas, tài nguyên & .obsidian)
+├── knowledge/          # Obsidian vault (ghi chú Markdown, .canvas, tài nguyên & .obsidian)
 ├── web/                # Ứng dụng Next.js (frontend, API routes & unit/component tests)
 └── docs/superpowers/   # Tài liệu thiết kế (specs) và kế hoạch triển khai (plans)
 ```
@@ -32,7 +32,7 @@
 
 Yêu cầu **Node.js >= 20**.
 
-> **Lưu ý**: Ứng dụng đọc vault tại đường dẫn `../brainspace` tính từ thư mục `web/`, nên hãy chạy mọi lệnh bên trong thư mục `web/`.
+> **Lưu ý**: Ứng dụng đọc vault tại đường dẫn `../knowledge` tính từ thư mục `web/`, nên hãy chạy mọi lệnh bên trong thư mục `web/`.
 
 ```bash
 cd web

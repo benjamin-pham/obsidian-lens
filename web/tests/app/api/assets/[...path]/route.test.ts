@@ -18,9 +18,9 @@ describe("secure vault asset API route", () => {
   let outsideDir: string;
 
   beforeEach(() => {
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "brainspace-asset-route-"));
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "knowledge-asset-route-"));
     fakeWebDir = path.join(tmpRoot, "web");
-    fakeVaultDir = path.join(tmpRoot, "brainspace");
+    fakeVaultDir = path.join(tmpRoot, "knowledge");
     outsideDir = path.join(tmpRoot, "outside");
 
     fs.mkdirSync(fakeWebDir, { recursive: true });

@@ -341,7 +341,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }),
     }),
     {
-      name: "brainspace-workspace",
+      name: "knowledge-workspace",
       storage: createJSONStorage(() =>
         typeof window !== "undefined" && window.localStorage
           ? window.localStorage

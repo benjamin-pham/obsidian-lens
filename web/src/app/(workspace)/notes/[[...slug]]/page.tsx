@@ -45,17 +45,17 @@ export async function generateMetadata({
     !note && decodedSlug !== "" ? getCanvasBySlug(index, decodedSlug) : null;
 
   const title = note
-    ? `${note.title} — Brainspace`
+    ? `${note.title} — Knowledge`
     : canvas
-      ? `${canvas.title} — Brainspace`
-      : "Note Not Found — Brainspace";
+      ? `${canvas.title} — Knowledge`
+      : "Note Not Found — Knowledge";
 
   return {
     title,
     description:
       note?.description ||
       note?.excerpt ||
-      (canvas ? "Obsidian Canvas — Brainspace" : "Obsidian Brainspace Vault"),
+      (canvas ? "Obsidian Canvas — Knowledge" : "Obsidian Knowledge Vault"),
   };
 }
 

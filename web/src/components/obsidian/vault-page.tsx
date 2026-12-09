@@ -26,7 +26,7 @@ export const getCachedVaultIndex = cache(async () => buildVaultIndex());
 const EMPTY_VAULT_NOTE: ObsidianNote = {
   slug: "",
   filePath: "",
-  title: "Brainspace Vault",
+  title: "Knowledge Vault",
   tags: [],
   aliases: [],
   rawContent: "",
@@ -165,12 +165,12 @@ export async function VaultNotePage({
         />
         <div className="mx-auto flex max-w-2xl flex-col items-center justify-center px-6 py-24 text-center">
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Brainspace Vault is Empty
+            Knowledge Vault is Empty
           </h1>
           <p className="mt-3 text-sm text-muted-foreground">
             No published Markdown notes were found in{" "}
             <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
-              brainspace/
+              knowledge/
             </code>
             . Add a <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">.md</code>{" "}
             file (without <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">draft: true</code>) to get started.

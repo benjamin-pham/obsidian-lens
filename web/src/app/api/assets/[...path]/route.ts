@@ -135,7 +135,7 @@ export function resolveSafeAssetPath(
 
   const vaultRoot = path.resolve(
     /*turbopackIgnore: true*/ vaultDir ??
-      path.resolve(/*turbopackIgnore: true*/ process.cwd(), "../brainspace")
+      path.resolve(/*turbopackIgnore: true*/ process.cwd(), "../knowledge")
   );
   const rootPrefix = vaultRoot.endsWith(path.sep)
     ? vaultRoot

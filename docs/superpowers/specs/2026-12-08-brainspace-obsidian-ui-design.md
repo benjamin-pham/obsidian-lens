@@ -1,4 +1,4 @@
-# Thiết kế: Giao diện Web đọc Obsidian Vault `brainspace` (Next.js + Tailwind + shadcn/ui)
+# Thiết kế: Giao diện Web đọc Obsidian Vault `knowledge` (Next.js + Tailwind + shadcn/ui)
 
 **Ngày:** 2026-12-08  
 **Trạng thái:** Đã duyệt thiết kế hội thoại, chờ rà soát tài liệu spec  
@@ -6,10 +6,10 @@
 ## 1. Mục tiêu & Phạm vi
 
 ### Mục tiêu
-Xây dựng ứng dụng web đọc nội dung từ Obsidian vault `brainspace/` với:
+Xây dựng ứng dụng web đọc nội dung từ Obsidian vault `knowledge/` với:
 - **Trải nghiệm Obsidian thuần túy:** Bố cục workspace giống Obsidian (Ribbon, File Explorer, Reading Pane, Right Sidebar với Outline / Local Graph / Backlinks, Quick Switcher `Ctrl/Cmd + K`), hỗ trợ đầy đủ cú pháp Obsidian (`[[wikilinks]]`, `![[embeds]]`, Callouts, Frontmatter/Tags, Code Highlighting, KaTeX/Math, Mermaid).
 - **Custom giao diện thoải mái:** Dùng **Next.js (App Router + TypeScript) + Tailwind CSS + `shadcn/ui`**, quản lý state bằng **Zustand**, hỗ trợ **Dark/Light mode**, và thiết kế **Responsive Mobile-first**.
-- **Sẵn sàng mở rộng:** Dữ liệu vault `brainspace/` tách biệt hoàn toàn khỏi code web `web/`, dễ dàng bổ sung Đăng nhập/Đăng xuất, AI Chatbot (RAG), hoặc triển khai lên GitLab Private & server riêng ở các giai đoạn sau.
+- **Sẵn sàng mở rộng:** Dữ liệu vault `knowledge/` tách biệt hoàn toàn khỏi code web `web/`, dễ dàng bổ sung Đăng nhập/Đăng xuất, AI Chatbot (RAG), hoặc triển khai lên GitLab Private & server riêng ở các giai đoạn sau.
 
 ### Ngoài phạm vi giai đoạn này
 - Triển khai lên server riêng & cấu hình GitLab CI/CD.
@@ -21,11 +21,11 @@ Xây dựng ứng dụng web đọc nội dung từ Obsidian vault `brainspace/`
 
 ## 2. Kiến trúc & Cấu trúc thư mục
 
-Tách biệt hoàn toàn giữa dữ liệu Obsidian (`brainspace/`) và ứng dụng Next.js (`web/`) trong cùng repository:
+Tách biệt hoàn toàn giữa dữ liệu Obsidian (`knowledge/`) và ứng dụng Next.js (`web/`) trong cùng repository:
 
 ```text
 obsidiandemo/
-├── brainspace/                     # Obsidian vault thuần (Single Source of Truth)
+├── knowledge/                     # Obsidian vault thuần (Single Source of Truth)
 │   ├── .obsidian/                  # Cấu hình Obsidian (bỏ qua khi đọc/build web)
 │   ├── index.md                    # Trang chủ mặc định của Knowledge Base
 │   └── ...                         # Ghi chú .md và tệp đính kèm (ảnh, pdf...)
@@ -35,7 +35,7 @@ obsidiandemo/
 │   │   │   ├── layout.tsx          # ThemeProvider, Font, App Shell
 │   │   │   ├── page.tsx            # Trang chủ (hiển thị index.md hoặc Dashboard vault)
 │   │   │   ├── notes/[[...slug]]/  # Trang đọc ghi chú Obsidian
-│   │   │   └── api/assets/[...path]/ # Phục vụ ảnh/tệp đính kèm từ brainspace/
+│   │   │   └── api/assets/[...path]/ # Phục vụ ảnh/tệp đính kèm từ knowledge/
 │   │   ├── components/
 │   │   │   ├── ui/                 # Các component shadcn/ui (Resizable, Tabs, Sheet, Command...)
 │   │   │   ├── layout/             # Ribbon, MobileHeader, FileExplorer, RightSidebar, WorkspaceShell
@@ -56,7 +56,7 @@ obsidiandemo/
 ## 3. Luồng xử lý dữ liệu Obsidian (`src/lib/obsidian/`)
 
 ### 3.1. Vault Indexer
-Đọc đệ quy thư mục `../brainspace` (bỏ qua `.obsidian/`, `.trash/`, và các thư mục/tệp bắt đầu bằng `.`):
+Đọc đệ quy thư mục `../knowledge` (bỏ qua `.obsidian/`, `.trash/`, và các thư mục/tệp bắt đầu bằng `.`):
 - **Slug & Cây thư mục:** Chuẩn hóa đường dẫn tệp `.md` thành URL `/notes/<duong-dan>`. Tệp `index.md` trong một thư mục đại diện cho chính thư mục đó.
 - **Frontmatter (`gray-matter`):** Đọc `title`, `tags`, `aliases`, `description`, `draft`. Nếu `draft: true`, ghi chú bị loại khỏi cây thư mục, tìm kiếm và route công khai.
 - **Link & Backlink Graph:**
@@ -74,8 +74,8 @@ Sử dụng `unified` (`remark` + `rehype`) thay cho MDX thuần để tránh l�
 7. **Embeds (`![[ten-note]]`):** Chèn nội dung ghi chú được nhúng; giới hạn độ sâu lồng nhau tối đa **2 cấp**.
 
 ### 3.3. Phục vụ tệp đính kèm (`/api/assets/[...path]`)
-- Giải quyết tham chiếu ảnh/tệp `![[anh.png]]` hoặc `![alt](./anh.png)` trong `brainspace/`.
-- Kiểm tra đường dẫn đã chuẩn hóa (`path.resolve`) phải nằm bên trong `brainspace/` và không thuộc `.obsidian/` để chặn path traversal.
+- Giải quyết tham chiếu ảnh/tệp `![[anh.png]]` hoặc `![alt](./anh.png)` trong `knowledge/`.
+- Kiểm tra đường dẫn đã chuẩn hóa (`path.resolve`) phải nằm bên trong `knowledge/` và không thuộc `.obsidian/` để chặn path traversal.
 
 ---
 

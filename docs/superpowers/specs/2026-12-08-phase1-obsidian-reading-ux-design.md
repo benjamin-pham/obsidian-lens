@@ -9,10 +9,10 @@
 ## 1. Mục tiêu, Nguyên tắc & Phạm vi
 
 ### Mục tiêu
-Hoàn thiện trải nghiệm đọc (Reading View) của ứng dụng web `web/` (Next.js App Router + TypeScript + Tailwind CSS + `shadcn/ui` + Zustand) để hiển thị các ghi chú trong `brainspace/` trung thực và tiện dụng như Obsidian Desktop.
+Hoàn thiện trải nghiệm đọc (Reading View) của ứng dụng web `web/` (Next.js App Router + TypeScript + Tailwind CSS + `shadcn/ui` + Zustand) để hiển thị các ghi chú trong `knowledge/` trung thực và tiện dụng như Obsidian Desktop.
 
 ### Nguyên tắc bắt buộc
-- **100% tương thích cú pháp Obsidian thuần:** Không tạo cú pháp riêng, không yêu cầu chỉnh sửa file trong `brainspace/`. Mọi tính năng mới phải bám sát quy tắc cú pháp chuẩn của Obsidian và không làm regression các cú pháp đang hoạt động (GFM, KaTeX, Shiki, Mermaid, Callouts, `[[wikilinks]]`, `![[embeds]]`, YAML frontmatter).
+- **100% tương thích cú pháp Obsidian thuần:** Không tạo cú pháp riêng, không yêu cầu chỉnh sửa file trong `knowledge/`. Mọi tính năng mới phải bám sát quy tắc cú pháp chuẩn của Obsidian và không làm regression các cú pháp đang hoạt động (GFM, KaTeX, Shiki, Mermaid, Callouts, `[[wikilinks]]`, `![[embeds]]`, YAML frontmatter).
 - **Server-first Parsing + On-demand Note API:** Giữ toàn bộ `unified` Markdown pipeline trên server để giữ bundle client nhẹ và SSR nhanh; bổ sung API `GET /api/notes/[...slug]` phục vụ Hover Page Preview và làm nền tảng tái sử dụng cho Giai đoạn 3 (Multi-tab & Split View).
 
 ### Phạm vi Giai đoạn 1

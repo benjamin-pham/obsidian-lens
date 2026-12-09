@@ -8,7 +8,7 @@ import {
   useWorkspaceStore,
 } from "@/stores/workspace-store";
 
-const STORAGE_KEY = "brainspace-workspace";
+const STORAGE_KEY = "knowledge-workspace";
 
 describe("useWorkspaceStore", () => {
   beforeEach(() => {

@@ -57,7 +57,7 @@ describe("ActiveNoteSync", () => {
         currentNote={{
           slug: "",
           filePath: "",
-          title: "Brainspace Vault",
+          title: "Knowledge Vault",
           tags: [],
           aliases: [],
           rawContent: "",
@@ -76,7 +76,7 @@ describe("ActiveNoteSync", () => {
     expect(useWorkspaceStore.getState().openTabs).toEqual([]);
     expect(
       useWorkspaceStore.getState().activeNoteContext.currentNote?.title
-    ).toBe("Brainspace Vault");
+    ).toBe("Knowledge Vault");
   });
 
   it("does not auto-open home note when isHome is true and isEmptyWorkspace is true", () => {

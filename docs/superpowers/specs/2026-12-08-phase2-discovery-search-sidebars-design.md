@@ -16,7 +16,7 @@ Bổ sung đầy đủ các công cụ khám phá tri thức (Discovery) theo đ
 
 ### Nguyên tắc bắt buộc
 - **Server-first Search + Precomputed Discovery Metadata:** Giữ toàn bộ tìm kiếm toàn văn trên server qua `GET /api/search` và tính sẵn metadata khám phá trong `VaultIndex`, không đẩy toàn bộ `rawContent` của vault xuống payload HTML ban đầu.
-- **100% tương thích Obsidian thuần:** Không thay đổi format file trong `brainspace/`, không lộ note `draft: true` hay nội dung `%%comment%%` trong tìm kiếm và Unlinked Mentions.
+- **100% tương thích Obsidian thuần:** Không thay đổi format file trong `knowledge/`, không lộ note `draft: true` hay nội dung `%%comment%%` trong tìm kiếm và Unlinked Mentions.
 - **Tổ chức test tập trung:** Toàn bộ unit test và component test đặt trong `web/tests/` theo cấu trúc đã tách.
 
 ### Ngoài phạm vi Giai đoạn 2

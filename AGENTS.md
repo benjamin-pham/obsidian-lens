@@ -4,11 +4,11 @@ Guidance for coding agents working in this repository.
 
 ## Project Overview
 
-This repository contains an Obsidian vault (`brainspace/`) and a read-only Next.js web viewer (`web/`) that recreates the Obsidian reading, navigation, Canvas, and WebGL Graph experience.
+This repository contains an Obsidian vault (`knowledge/`) and a read-only Next.js web viewer (`web/`) that recreates the Obsidian reading, navigation, Canvas, and WebGL Graph experience.
 
 ## Repository Layout
 
-- `brainspace/` — Obsidian vault content (Markdown notes, `.canvas` files, attachments, `.obsidian/` config). Treat as user content.
+- `knowledge/` — Obsidian vault content (Markdown notes, `.canvas` files, attachments, `.obsidian/` config). Treat as user content.
 - `web/` — Next.js 16.5 + React 19 + TypeScript application and its Vitest test suite.
 - `docs/superpowers/` — Design specs (`specs/`) and implementation plans (`plans/`) documenting past feature phases.
 
@@ -28,7 +28,7 @@ npx vitest run tests/path/to.test.ts  # Run a single test file
 ## Architecture Map (`web/src/`)
 
 - `lib/obsidian/` — Pure domain logic and server-side vault utilities:
-  - `vault.ts` — Indexes `brainspace/`, resolves notes/assets/tags/backlinks/outgoing links/graph data.
+  - `vault.ts` — Indexes `knowledge/`, resolves notes/assets/tags/backlinks/outgoing links/graph data.
   - `parser.ts` — `unified`/`remark`/`rehype` Markdown rendering pipeline (GFM, wiki-links, callouts, KaTeX, Shiki).
   - `search.ts` — Full-text note search.
   - `canvas.ts`, `canvas-geometry.ts` — `.canvas` parsing and geometry helpers.
@@ -47,8 +47,8 @@ npx vitest run tests/path/to.test.ts  # Run a single test file
 ## Conventions & Gotchas
 
 - **Next.js 16.5 rules**: Always check `web/AGENTS.md` and `web/node_modules/next/dist/docs/` before modifying Next.js APIs, caching, or routing. Do not remove the auto-generated `<!-- BEGIN:nextjs-agent-* -->` blocks in `web/AGENTS.md`. Note that `web/next.config.ts` enables `cacheComponents: true` and `partialPrefetching: true`.
-- **Working directory matters**: `web/src/lib/obsidian/vault.ts` resolves the vault via `path.resolve(process.cwd(), "../brainspace")`. Running dev/build/test outside `web/` will break vault path resolution.
+- **Working directory matters**: `web/src/lib/obsidian/vault.ts` resolves the vault via `path.resolve(process.cwd(), "../knowledge")`. Running dev/build/test outside `web/` will break vault path resolution.
 - **Vitest environment**: `web/vitest.config.ts` defaults to `environment: "node"`. Any React/DOM test must include `// @vitest-environment jsdom` at the top of the file. Keep pure logic in `web/src/lib/obsidian/` so it stays fast and testable in Node.
 - **Path alias**: `@/*` maps to `web/src/*`.
-- **Vault safety**: Do not modify, delete, or commit unrelated draft files in `brainspace/` when working on `web/` unless explicitly asked.
+- **Vault safety**: Do not modify, delete, or commit unrelated draft files in `knowledge/` when working on `web/` unless explicitly asked.
 - **UI primitives**: `web/src/components/ui/` uses `@base-ui/react` (not Radix UI) with Tailwind CSS v4. Follow existing component patterns when adding UI elements.

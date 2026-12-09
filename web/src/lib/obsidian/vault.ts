@@ -15,7 +15,7 @@ import type {
   VaultIndex,
 } from "./types";
 
-const DEFAULT_VAULT_DIR = path.resolve(process.cwd(), "../brainspace");
+const DEFAULT_VAULT_DIR = path.resolve(process.cwd(), "../knowledge");
 const MAX_EXCERPT_LENGTH = 180;
 
 function toPosixPath(filePath: string): string {

@@ -107,7 +107,7 @@ export function WorkspaceShell({
 
   const currentNote = hasActiveNote ? activeNoteContext.currentNote : null;
   const activeSlug = currentNote?.slug ?? "";
-  const activeTitle = currentNote?.title ?? "Brainspace";
+  const activeTitle = currentNote?.title ?? "Knowledge";
   const headings = hasActiveNote ? activeNoteContext.headings : [];
   const backlinks = hasActiveNote ? activeNoteContext.backlinks : [];
   const unlinkedMentions = hasActiveNote

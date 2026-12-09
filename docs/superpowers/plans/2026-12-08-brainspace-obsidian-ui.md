@@ -1,23 +1,23 @@
-# Brainspace Obsidian Web UI Implementation Plan
+# Knowledge Obsidian Web UI Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a Next.js web application in `web/` that renders the pure Obsidian vault in `brainspace/` with an authentic Obsidian workspace layout (Ribbon, File Explorer, Reading Pane, Right Sidebar with Outline/Local Graph/Backlinks, Quick Switcher `Ctrl/Cmd + K`), Dark Mode, Zustand state management, and Mobile-first responsiveness.
+**Goal:** Build a Next.js web application in `web/` that renders the pure Obsidian vault in `knowledge/` with an authentic Obsidian workspace layout (Ribbon, File Explorer, Reading Pane, Right Sidebar with Outline/Local Graph/Backlinks, Quick Switcher `Ctrl/Cmd + K`), Dark Mode, Zustand state management, and Mobile-first responsiveness.
 
-**Architecture:** `brainspace/` remains an untouched, pure Obsidian Markdown vault (Single Source of Truth). `web/` is a Next.js App Router + TypeScript + Tailwind CSS + `shadcn/ui` app that indexes `../brainspace` via `src/lib/obsidian/`, parses Obsidian syntax with a `unified` (`remark`/`rehype`) pipeline instead of strict MDX, serves vault attachments securely through `/api/assets/[...path]`, and manages workspace UI state with a persisted Zustand store.
+**Architecture:** `knowledge/` remains an untouched, pure Obsidian Markdown vault (Single Source of Truth). `web/` is a Next.js App Router + TypeScript + Tailwind CSS + `shadcn/ui` app that indexes `../knowledge` via `src/lib/obsidian/`, parses Obsidian syntax with a `unified` (`remark`/`rehype`) pipeline instead of strict MDX, serves vault attachments securely through `/api/assets/[...path]`, and manages workspace UI state with a persisted Zustand store.
 
 **Tech Stack:** Next.js (App Router, TypeScript), Tailwind CSS, `shadcn/ui`, Zustand, `next-themes`, `lucide-react`, `gray-matter`, `unified`, `remark-parse`, `remark-gfm`, `remark-math`, `remark-wiki-link`, `remark-obsidian-callout`, `remark-rehype`, `rehype-katex`, `rehype-pretty-code`, `shiki`, `rehype-stringify`, `mermaid`, `react-force-graph-2d`, Vitest.
 
-**Spec:** [2026-12-08-brainspace-obsidian-ui-design.md](file:///mnt/01DD69ADA01592D0/Programing/obsidiandemo/docs/superpowers/specs/2026-12-08-brainspace-obsidian-ui-design.md)
+**Spec:** [2026-12-08-knowledge-obsidian-ui-design.md](file:///mnt/01DD69ADA01592D0/Programing/obsidiandemo/docs/superpowers/specs/2026-12-08-knowledge-obsidian-ui-design.md)
 
 ## Global Constraints
 
-- `brainspace/` MUST remain a pure Obsidian vault with zero Node/web files inside it.
+- `knowledge/` MUST remain a pure Obsidian vault with zero Node/web files inside it.
 - Ignore `.obsidian/`, `.trash/`, and any hidden dot-files/folders when indexing or serving assets.
 - Filter out notes with `draft: true` in frontmatter from tree, search, backlinks, graph, and public routes.
 - Use `unified` (`remark`/`rehype`) rather than strict MDX so raw `{ }`, `< >`, and LaTeX in Obsidian notes never break compilation.
 - Limit `![[note]]` embed recursion to a maximum depth of `2` levels.
-- Enforce path traversal protection on `/api/assets/[...path]` so only files inside `brainspace/` (and outside `.obsidian/`/`.trash/`) can be read.
+- Enforce path traversal protection on `/api/assets/[...path]` so only files inside `knowledge/` (and outside `.obsidian/`/`.trash/`) can be read.
 - Persist workspace UI preferences in `localStorage` via Zustand, excluding transient modal flags (`commandOpen`, `globalGraphOpen`).
 - Mobile-first responsive layout (`< 768px` uses top bar + `Sheet` drawers; `>= 768px` uses Ribbon + `ResizablePanelGroup` 3-column Obsidian layout) with Dark/Light mode (`next-themes`).
 
@@ -26,7 +26,7 @@
 - **Duplicate filenames across folders** (e.g. `a/notes.md` and `b/notes.md`): full-path wikilink `[[b/notes]]` must resolve to `b/notes`, while ambiguous short `[[notes]]` resolves deterministically without crashing.
 - **Unicode / Vietnamese filenames and spaces** (e.g. `Ghi chú lập trình.md`): slugs and wikilink matching must handle UTF-8, spaces, and URL encoding cleanly.
 - **Embed cycles (`A.md` embeds `![[B]]` and `B.md` embeds `![[A]]`)**: parser must halt at depth `2` and render a cycle/depth notice instead of hanging.
-- **Path traversal & `.obsidian` leakage** (e.g. `/api/assets/..%2F.obsidian%2Fapp.json` or `/api/assets/..%2Fweb%2Fpackage.json`): asset route must reject with `403`/`404` and never read outside `brainspace/`.
+- **Path traversal & `.obsidian` leakage** (e.g. `/api/assets/..%2F.obsidian%2Fapp.json` or `/api/assets/..%2Fweb%2Fpackage.json`): asset route must reject with `403`/`404` and never read outside `knowledge/`.
 - **Hydration mismatch with persisted Zustand + `next-themes`**: initial SSR render must not throw React hydration warnings when `localStorage` differs from default store state.
 
 ---
@@ -86,7 +86,7 @@
 - Test: `web/src/lib/obsidian/__tests__/vault.test.ts`
 
 **Interfaces:**
-- Consumes: filesystem directory (`vaultDir: string`, defaulting to `path.resolve(process.cwd(), '../brainspace')`)
+- Consumes: filesystem directory (`vaultDir: string`, defaulting to `path.resolve(process.cwd(), '../knowledge')`)
 - Produces:
   - `ObsidianNote`, `TreeNode`, `BacklinkItem`, `GraphData`, `VaultIndex` in `web/src/lib/obsidian/types.ts`
   - `buildVaultIndex(vaultDir?: string): Promise<VaultIndex>`
@@ -159,7 +159,7 @@
 - Test: `web/src/app/api/assets/[...path]/__tests__/route.test.ts`
 
 **Interfaces:**
-- Consumes: `brainspace/` directory on disk
+- Consumes: `knowledge/` directory on disk
 - Produces: `GET(req: Request, context: { params: Promise<{ path: string[] }> }): Promise<Response>` and pure helper `resolveSafeAssetPath(segments: string[], vaultDir?: string): string | null`
 
 - [ ] **Step 1: Write failing tests in `web/src/app/api/assets/[...path]/__tests__/route.test.ts`**
@@ -207,7 +207,7 @@
   Expected: FAIL.
 
 - [ ] **Step 3: Implement `useWorkspaceStore` in `web/src/stores/workspace-store.ts`**
-  Use `create<WorkspaceState>()(persist(..., { name: 'brainspace-workspace', partialize: ... }))`.
+  Use `create<WorkspaceState>()(persist(..., { name: 'knowledge-workspace', partialize: ... }))`.
 
 - [ ] **Step 4: Run test to verify it passes**
   Run: `cd web && npx vitest run src/stores/__tests__/workspace-store.test.ts`
@@ -272,7 +272,7 @@
   Style `[data-callout="note" | "tip" | "warning" | "danger" | "info"]`, `[data-unresolved="true"]`, and `.dark` Shiki variables.
 
 - [ ] **Step 2: Implement `web/src/app/page.tsx` and `web/src/app/notes/[[...slug]]/page.tsx`**
-  - `/` renders `index.md` from `brainspace/` if present, otherwise falls back to the first note (e.g. `Untitled.md`) or a clean Vault Overview inside `WorkspaceShell`.
+  - `/` renders `index.md` from `knowledge/` if present, otherwise falls back to the first note (e.g. `Untitled.md`) or a clean Vault Overview inside `WorkspaceShell`.
   - `/notes/[[...slug]]` resolves the note from `buildVaultIndex()`, calls `notFound()` if missing, parses HTML + headings via `parseNoteMarkdown()`, and renders `WorkspaceShell` + `NoteReader`.
 
 - [ ] **Step 3: Run full test suite and production build**
@@ -282,5 +282,5 @@
 - [ ] **Step 4: Verify live UI in browser (Desktop `1440px` & Mobile `375px`, Light & Dark mode)**
   Start `cd web && npm run dev`, open `http://localhost:3000`, and verify:
   - No console/hydration errors.
-  - `brainspace/Untitled.md` (and test wikilink/callout rendering) displays in Obsidian layout.
+  - `knowledge/Untitled.md` (and test wikilink/callout rendering) displays in Obsidian layout.
   - Sidebar resize, `Ctrl/Cmd + K` Quick Switcher, Dark mode toggle, and Mobile `Sheet` drawers work cleanly.

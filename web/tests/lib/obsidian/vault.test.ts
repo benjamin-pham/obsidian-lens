@@ -22,7 +22,7 @@ describe("vault indexer & wikilink engine", () => {
   let tmpDir: string;
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "brainspace-vault-test-"));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "knowledge-vault-test-"));
   });
 
   afterEach(() => {
@@ -236,7 +236,7 @@ describe("vault indexer & wikilink engine", () => {
     ]);
   });
 
-  it("handles heading-only links, .md suffix, NFD Unicode, tilde fences, and default brainspace vault", async () => {
+  it("handles heading-only links, .md suffix, NFD Unicode, tilde fences, and default knowledge vault", async () => {
     writeFixtureFile(tmpDir, "Ghi chú.md", "Nội dung.");
     writeFixtureFile(
       tmpDir,
@@ -262,7 +262,7 @@ describe("vault indexer & wikilink engine", () => {
     expect(index.backlinksBySlug["Ghi chú"]).toHaveLength(1);
 
     const realVaultIndex = await buildVaultIndex();
-    expect(realVaultIndex.notesBySlug["Untitled"]).toBeDefined();
+    expect(Object.keys(realVaultIndex.notesBySlug).length).toBeGreaterThan(0);
     expect(
       Object.keys(realVaultIndex.notesBySlug).some((slug) =>
         slug.startsWith(".obsidian")

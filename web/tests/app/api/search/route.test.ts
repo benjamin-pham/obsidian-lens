@@ -16,9 +16,9 @@ describe("GET /api/search", () => {
   let fakeVaultDir: string;
 
   beforeEach(() => {
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "brainspace-search-route-"));
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "knowledge-search-route-"));
     fakeWebDir = path.join(tmpRoot, "web");
-    fakeVaultDir = path.join(tmpRoot, "brainspace");
+    fakeVaultDir = path.join(tmpRoot, "knowledge");
     fs.mkdirSync(fakeWebDir, { recursive: true });
     fs.mkdirSync(fakeVaultDir, { recursive: true });
 

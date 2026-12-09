@@ -9,7 +9,7 @@
 ## 1. Mục tiêu, Nguyên tắc & Phạm vi
 
 ### Mục tiêu
-Hỗ trợ đọc các tệp Obsidian Canvas (`.canvas` theo chuẩn **JSON Canvas 1.0**) trong `brainspace/` với đầy đủ trải nghiệm trực quan:
+Hỗ trợ đọc các tệp Obsidian Canvas (`.canvas` theo chuẩn **JSON Canvas 1.0**) trong `knowledge/` với đầy đủ trải nghiệm trực quan:
 - Hiển thị tất cả 4 loại node (`text`, `file`, `link`, `group`) đúng hệ tọa độ pixel `(x, y, width, height)` và màu preset Obsidian (`"1"`–`"6"`) hoặc mã hex.
 - Render cạnh nối Cubic Bezier có đầu mũi tên (`fromEnd` / `toEnd`), màu sắc và nhãn (`label`).
 - Hỗ trợ **Pan** (kéo), **Zoom** (lăn chuột quanh con trỏ hoặc nút `+/-`), **Fit to view**, và nền chấm dot-grid đồng bộ Light/Dark mode.
@@ -35,7 +35,7 @@ export type CanvasEnd = "none" | "arrow";
 
 export interface ObsidianCanvas {
   slug: string;       // Giữ đuôi .canvas (VD: "Projects/Flow.canvas")
-  filePath: string;   // Đường dẫn tương đối từ brainspace/
+  filePath: string;   // Đường dẫn tương đối từ knowledge/
   title: string;      // Tên hiển thị bỏ đuôi .canvas
   rawJson: string;
 }

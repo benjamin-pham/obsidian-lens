@@ -5,7 +5,7 @@
 
 ## 1. Problem Statement
 
-Two UX issues currently affect navigation and tab management in the Brainspace Obsidian web app:
+Two UX issues currently affect navigation and tab management in the Knowledge Obsidian web app:
 
 1. **Full-screen loading flash & lost layout on navigation:** `WorkspaceShell` (Ribbon, LeftSidebar, TabBar, RightSidebar, StatusBar) is rendered inside `VaultNotePage`, which is wrapped by a full-screen `<Suspense fallback={<div className="flex h-dvh ...">Loading note…</div>}>` in `web/src/app/notes/[[...slug]]/page.tsx` and `web/src/app/page.tsx`. Every route change unmounts the entire workspace shell and replaces the screen with `Loading note…`, losing sidebar scroll positions, panel state, and visual continuity.
 2. **Cannot close all tabs:** `TabBar` falls back to `[{ slug: currentSlug, title: currentTitle }]` whenever `openTabs` is empty, preventing users from closing the last tab into an Obsidian-style empty state.
@@ -81,7 +81,7 @@ In `web/src/components/layout/workspace-shell.tsx`:
   - `activeSlug` passed to `LeftSidebar` / `RightSidebar` is `""` (no file highlighted in the file tree).
   - `RightSidebar` receives empty arrays (`headings: []`, `backlinks: []`, `unlinkedMentions: []`, `outgoingLinks: []`) and `currentSlug: ""`.
   - `StatusBar` receives `backlinksCount: 0`, `wordCount: 0`, `charCount: 0`.
-  - `MobileHeader` displays `"Brainspace"` as `currentTitle`.
+  - `MobileHeader` displays `"Knowledge"` as `currentTitle`.
 
 `<EmptyTabState />` displays:
 - Subtle icon + `"No file is open"` heading

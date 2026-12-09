@@ -16,9 +16,9 @@ describe("on-demand note API route", () => {
   let fakeVaultDir: string;
 
   beforeEach(() => {
-    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "brainspace-note-route-"));
+    tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "knowledge-note-route-"));
     fakeWebDir = path.join(tmpRoot, "web");
-    fakeVaultDir = path.join(tmpRoot, "brainspace");
+    fakeVaultDir = path.join(tmpRoot, "knowledge");
 
     fs.mkdirSync(fakeWebDir, { recursive: true });
     fs.mkdirSync(fakeVaultDir, { recursive: true });

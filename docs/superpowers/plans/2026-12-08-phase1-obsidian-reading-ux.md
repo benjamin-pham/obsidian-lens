@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **100% pure Obsidian syntax compatibility:** Never require custom syntax in `brainspace/`; all existing GFM, KaTeX, Shiki, Mermaid, Callouts, `[[wikilinks]]`, `![[embeds]]`, and YAML frontmatter tests must keep passing.
+- **100% pure Obsidian syntax compatibility:** Never require custom syntax in `knowledge/`; all existing GFM, KaTeX, Shiki, Mermaid, Callouts, `[[wikilinks]]`, `![[embeds]]`, and YAML frontmatter tests must keep passing.
 - **Server-first parsing:** Keep `unified`, `shiki`, and `gray-matter` strictly server-side; never import them into `"use client"` components.
 - **Draft & prototype safety:** `draft: true` notes must never appear in `VaultIndex` or `GET /api/notes/[...slug]`; use `Object.hasOwn` for slug map lookups.
 - **Test runner:** All tests run from `web/` via `npm test` (`vitest run`); build check via `npm run build`.

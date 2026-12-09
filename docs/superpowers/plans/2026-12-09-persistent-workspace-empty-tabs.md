@@ -25,7 +25,7 @@
 - **Re-opening the same note as the current URL from Empty State:** Clicking a note in `FileExplorer` or `QuickSwitcher` (or `GraphView`) whose slug matches the current browser URL will not trigger a Next.js route remount; callers must invoke `syncActiveNote` directly so Empty State exits immediately.
 - **SSR / pre-hydration rendering of `TabBar`:** Before `mounted === true`, `TabBar` must still render the fallback tab from `currentSlug`/`currentTitle` so SSR HTML matches initial hydration without layout shift.
 - **Navigating to a non-existent `/notes/missing` slug:** `VaultNotePage` must still call `notFound()` without corrupting `activeNoteContext` or `openTabs`.
-- **Empty vault (`EMPTY_VAULT_NOTE`):** When `brainspace/` has no notes (`slug === ""`), `ActiveNoteSync` must not add an empty-slug tab to `openTabs`.
+- **Empty vault (`EMPTY_VAULT_NOTE`):** When `knowledge/` has no notes (`slug === ""`), `ActiveNoteSync` must not add an empty-slug tab to `openTabs`.
 
 ---
 
@@ -255,7 +255,7 @@ Expected: FAIL (`EmptyTabState` does not exist yet).
    - Remove per-note props (`currentNote`, `headings`, `backlinks`, `unlinkedMentions`, `outgoingLinks`) from `WorkspaceShellProps`.
    - Read `activeNoteContext` and `openTabs` from `useWorkspaceStore`.
    - Compute `isWorkspaceEmpty = mounted && validOpenTabs.length === 0`.
-   - When `isWorkspaceEmpty`, pass empty note context (`currentSlug = ""`, `wordCount = 0`, `charCount = 0`, `headings = []`, `backlinks = []`, `unlinkedMentions = []`, `outgoingLinks = []`, `MobileHeader` title `"Brainspace"`) and render `<EmptyTabState />` in the center pane.
+   - When `isWorkspaceEmpty`, pass empty note context (`currentSlug = ""`, `wordCount = 0`, `charCount = 0`, `headings = []`, `backlinks = []`, `unlinkedMentions = []`, `outgoingLinks = []`, `MobileHeader` title `"Knowledge"`) and render `<EmptyTabState />` in the center pane.
 3. Update `workspace-shell-mobile.test.tsx` and `workspace-shell-split.test.tsx` to remove the old per-note props from `<WorkspaceShell>` and seed `activeNoteContext` / `openTabs` in `beforeEach`.
 
 - [ ] **Step 4: Run all `workspace-shell` tests to verify pass**
