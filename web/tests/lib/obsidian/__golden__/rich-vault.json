@@ -375,11 +375,6 @@
         "rawTarget": "board",
         "targetTitle": "board",
         "resolved": false
-      },
-      {
-        "rawTarget": "hidden-link",
-        "targetTitle": "hidden-link",
-        "resolved": false
       }
     ],
     "projects": [

@@ -49,6 +49,23 @@ describe("note-preview-cache", () => {
     });
   });
 
+  it("refetches after the 5-minute TTL but not before", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchMock = vi.fn(async () => new Response(JSON.stringify(makeResponsePayload("ttl")), { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      await fetchNotePreview("ttl");
+      vi.advanceTimersByTime(4 * 60 * 1000 + 59 * 1000);
+      await fetchNotePreview("ttl");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1001);
+      await fetchNotePreview("ttl");
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("evicts the least-recently-used entry when exceeding 50 items", async () => {
     const fetchMock = vi.fn(async (url: string) => {
       const slug = decodeURIComponent(url.replace("/api/notes/", ""));

@@ -1,7 +1,8 @@
 import type { NoteApiResponse } from "./types";
 
 const MAX_CACHE_SIZE = 50;
-const previewCache = new Map<string, NoteApiResponse>();
+const PREVIEW_TTL_MS = 5 * 60 * 1000;
+const previewCache = new Map<string, { data: NoteApiResponse; fetchedAt: number }>();
 
 function encodeApiNotePath(slug: string): string {
   const encoded = slug
@@ -21,12 +22,13 @@ export async function fetchNotePreview(
 ): Promise<NoteApiResponse> {
   const normalizedSlug = slug.normalize("NFC");
   const cached = previewCache.get(normalizedSlug);
-  if (cached) {
+  if (cached && Date.now() - cached.fetchedAt <= PREVIEW_TTL_MS) {
     // Refresh recency for LRU
     previewCache.delete(normalizedSlug);
     previewCache.set(normalizedSlug, cached);
-    return cached;
+    return cached.data;
   }
+  if (cached) previewCache.delete(normalizedSlug);
 
   const response = await fetch(encodeApiNotePath(normalizedSlug), { signal });
   if (!response.ok) {
@@ -40,7 +42,7 @@ export async function fetchNotePreview(
       previewCache.delete(oldestKey);
     }
   }
-  previewCache.set(normalizedSlug, data);
+  previewCache.set(normalizedSlug, { data, fetchedAt: Date.now() });
   return data;
 }
 

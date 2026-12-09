@@ -114,9 +114,44 @@ function nextSpecialIndex(line: string, from: number, a: string, b: string): num
 }
 
 /**
+ * Line index of the real closer of the multiline `%%` comment opened before
+ * `lines[from]`, or -1 if it never closes.
+ * A `%%` inside a later fenced block that is itself properly terminated is code
+ * (not a closer); a fence left open to end of input is treated as comment text.
+ */
+function commentClosesLater(lines: string[], from: number): number {
+  let fenceChar: string | null = null;
+  let fenceLen = 0;
+  let pending = -1;
+  for (let j = from; j < lines.length; j++) {
+    const line = lines[j];
+    const trimmedStart = line.replace(/^ {0,3}/, "");
+    if (fenceChar !== null) {
+      const m = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
+      if (m && m[1][0] === fenceChar && m[1].length >= fenceLen) {
+        fenceChar = null;
+        pending = -1;
+        continue;
+      }
+      if (pending < 0 && line.includes("%%")) pending = j;
+      continue;
+    }
+    if (line.includes("%%")) return j;
+    const open = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+      fenceChar = open[1][0];
+      fenceLen = open[1].length;
+      pending = -1;
+    }
+  }
+  return pending;
+}
+
+/**
  * Strips Obsidian `%%...%%` comments (inline and multiline) while preserving
- * fenced code blocks and inline code spans. Unclosed `%%` stops at the next
- * fenced code block or end of input so code fences are never swallowed.
+ * fenced code blocks and inline code spans. A `%%` that never closes stops at
+ * the next fenced code block or end of input so code fences are never
+ * swallowed; fences inside a comment that does close are part of the comment.
  */
 export function stripObsidianComments(rawContent: string): string {
   // No "%%" anywhere: every line is kept verbatim, only CRLF becomes LF
@@ -129,8 +164,12 @@ export function stripObsidianComments(rawContent: string): string {
   let activeFenceChar: "`" | "~" | null = null;
   let activeFenceLen = 0;
   let inMultilineComment = false;
+  // Line of the closer when the open multiline comment is known to close.
+  let commentCloseLine = -1;
 
-  for (const line of lines) {
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    if (inMultilineComment && commentCloseLine >= 0 && lineIdx < commentCloseLine) continue;
     const trimmedStart = line.replace(/^ {0,3}/, "");
 
     if (activeFenceChar !== null) {
@@ -148,8 +187,13 @@ export function stripObsidianComments(rawContent: string): string {
     }
 
     const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
-    if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
-      // Unclosed %% does not swallow a fenced code block
+    if (
+      !(inMultilineComment && commentCloseLine >= 0) &&
+      openFence &&
+      !(openFence[1][0] === "`" && openFence[2].includes("`"))
+    ) {
+      // Unclosed %% does not swallow a fenced code block (a comment that does
+      // close later ignores fences inside it)
       inMultilineComment = false;
       activeFenceChar = openFence[1][0] as "`" | "~";
       activeFenceLen = openFence[1].length;
@@ -199,6 +243,7 @@ export function stripObsidianComments(rawContent: string): string {
           continue;
         }
         inMultilineComment = true;
+        commentCloseLine = commentClosesLater(lines, lineIdx + 1);
         cursor = line.length;
         break;
       }
@@ -351,20 +396,53 @@ export function countNoteStats(rawContent: string): {
   };
 }
 
+const FORBIDDEN_ENGINE = (): never => {
+  throw new Error("non-YAML frontmatter engine is disabled");
+};
+const FRONTMATTER_ENGINES = {
+  js: FORBIDDEN_ENGINE,
+  javascript: FORBIDDEN_ENGINE,
+  coffee: FORBIDDEN_ENGINE,
+  coffeescript: FORBIDDEN_ENGINE,
+  cson: FORBIDDEN_ENGINE,
+};
+
 export function parseFrontmatter(rawFile: string): {
   data: Record<string, unknown>;
   content: string;
+  parseError: boolean;
 } {
+  const fence = /^---([^\r\n]*)\r?\n/.exec(rawFile);
+  if (fence) {
+    const token = fence[1].trim().toLowerCase();
+    if (token !== "" && token !== "yaml") {
+      return { data: {}, content: rawFile, parseError: true };
+    }
+  }
   try {
-    const parsed = matter(rawFile, {});
+    const parsed = matter(rawFile, { engines: FRONTMATTER_ENGINES });
     return {
       data: (parsed.data ?? {}) as Record<string, unknown>,
       content: parsed.content,
+      parseError: false,
     };
   } catch {
-    return { data: {}, content: rawFile };
+    return { data: {}, content: rawFile, parseError: true };
   }
 }
+
+/** Drops draft markers and underscore-prefixed (private) keys. */
+export function publicFrontmatter(
+  data: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (key.toLowerCase() === "draft" || key.startsWith("_")) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 export function maskInlineCode(line: string): string {
   if (!line.includes("`")) return line;
   let result = "";
@@ -402,11 +480,8 @@ export function maskInlineCode(line: string): string {
   return result;
 }
 
-export function extractWikiLinksFromMarkdown(rawContent: string): Array<{
-  target: string;
-  lineText: string;
-}> {
-  const results: Array<{ target: string; lineText: string }> = [];
+/** Yields each line outside fenced code blocks, with its inline code masked. */
+function* proseLines(rawContent: string): Generator<{ line: string; masked: string }> {
   const lines = rawContent.split(/\r?\n/);
 
   let activeFenceChar: "`" | "~" | null = null;
@@ -440,7 +515,17 @@ export function extractWikiLinksFromMarkdown(rawContent: string): Array<{
       }
     }
 
-    const maskedLine = maskInlineCode(line);
+    yield { line, masked: maskInlineCode(line) };
+  }
+}
+
+export function extractWikiLinksFromMarkdown(rawContent: string): Array<{
+  target: string;
+  lineText: string;
+}> {
+  const results: Array<{ target: string; lineText: string }> = [];
+
+  for (const { line, masked: maskedLine } of proseLines(rawContent)) {
     const linkPattern = /\[\[([^\]\r\n]+)\]\]/g;
     let match: RegExpExecArray | null;
 
@@ -460,6 +545,47 @@ export function extractWikiLinksFromMarkdown(rawContent: string): Array<{
   }
 
   return results;
+}
+
+// Destination: `<...>` or a bare URL allowing one level of balanced parens
+// (CommonMark), then an optional title. Alternatives are disjoint (linear).
+const MARKDOWN_LINK_PATTERN =
+  /\]\(\s*(?:<([^<>\r\n]*)>|((?:[^\s()<>]|\([^\s()<>]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
+// Link reference definition `[label]: dest` (footnotes `[^x]:` excluded).
+const LINK_REFERENCE_DEFINITION = /^ {0,3}\[(?!\^)[^\]]+\]:\s*(?:<([^<>\r\n]*)>|(\S+))/;
+const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+function pushRelativeUrl(refs: string[], rawUrl: string): void {
+  const url = rawUrl.trim();
+  if (!url || url.startsWith("#") || url.startsWith("//") || URL_SCHEME.test(url)) return;
+  const target = url.split("#")[0].split("?")[0].trim();
+  if (target) refs.push(target);
+}
+
+/**
+ * Attachment references in note Markdown: `![[x]]` / `[[x]]` targets (before
+ * `|` and `#`), relative URLs of `[..](u)` / `![..](u)`, and link reference
+ * definitions `[r]: u` (used by `![a][r]`). URLs with a scheme,
+ * protocol-relative and `#`-only links are excluded. Pass comment-stripped text
+ * (`stripObsidianComments`) so commented-out references are not published.
+ */
+export function extractAssetRefs(markdown: string): string[] {
+  const refs: string[] = [];
+  for (const { masked } of proseLines(markdown)) {
+    const wikiPattern = /\[\[([^\]\r\n]+)\]\]/g;
+    let match: RegExpExecArray | null;
+    while ((match = wikiPattern.exec(masked)) !== null) {
+      const target = match[1].split("|")[0].split("#")[0].trim();
+      if (target) refs.push(target);
+    }
+    MARKDOWN_LINK_PATTERN.lastIndex = 0;
+    while ((match = MARKDOWN_LINK_PATTERN.exec(masked)) !== null) {
+      pushRelativeUrl(refs, match[1] ?? match[2] ?? "");
+    }
+    const definition = LINK_REFERENCE_DEFINITION.exec(masked);
+    if (definition) pushRelativeUrl(refs, definition[1] ?? definition[2] ?? "");
+  }
+  return refs;
 }
 
 export function normalizeLinkTarget(rawTarget: string): {

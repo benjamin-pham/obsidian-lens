@@ -131,6 +131,11 @@
 }
 
 /* Obsidian markdown prose, Shiki dual-theme code blocks, and callouts */
+.vault-content {
+  contain: paint;
+  isolation: isolate;
+}
+
 .obsidian-prose {
   @apply text-foreground leading-7;
 }

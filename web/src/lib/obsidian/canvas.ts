@@ -1,8 +1,8 @@
 import path from "node:path";
 import {
-  extractBlockById,
-  extractHeadingSection,
+  createEmbedRenderContext,
   parseNoteMarkdown,
+  renderCanvasNoteNode,
   resolveAssetPath,
 } from "./parser";
 import type {
@@ -15,7 +15,7 @@ import type {
   ResolvedCanvasNode,
   VaultIndex,
 } from "./types";
-import { resolveWikiLink, stripObsidianComments } from "./vault";
+import { resolveWikiLink } from "./vault";
 
 const IMAGE_EXTS = new Set([
   ".png",
@@ -96,6 +96,8 @@ export async function parseCanvasFile(
   const rawNodes = Array.isArray(record.nodes) ? record.nodes : [];
   const rawEdges = Array.isArray(record.edges) ? record.edges : [];
 
+  // One embed budget (F4) for every node of this canvas render.
+  const embedCtx = createEmbedRenderContext();
   const groupNodes: ResolvedCanvasNode[] = [];
   const foregroundNodes: ResolvedCanvasNode[] = [];
   const validNodeIds = new Set<string>();
@@ -130,13 +132,12 @@ export async function parseCanvasFile(
 
     if (type === "text") {
       const text = typeof n.text === "string" ? n.text : "";
-      const parsed = await parseNoteMarkdown(text, "", index);
+      const parsed = await parseNoteMarkdown(text, "", index, { ctx: embedCtx });
       base.html = parsed.html;
       foregroundNodes.push(base);
     } else if (type === "file") {
       const filePath = typeof n.file === "string" ? n.file.trim() : "";
       const subpath = typeof n.subpath === "string" ? n.subpath.trim() : "";
-      base.filePath = filePath;
 
       const ext = path.posix.extname(filePath).toLowerCase();
       if (ext === ".md" || ext === "") {
@@ -146,26 +147,16 @@ export async function parseCanvasFile(
           index
         );
         if (note) {
+          base.filePath = filePath;
           base.noteSlug = note.slug;
           base.noteTitle = note.title;
-          let contentToParse = note.rawContent;
-          if (subpath.startsWith("#")) {
-            const ref = subpath.slice(1).trim();
-            const clean = stripObsidianComments(note.rawContent);
-            const sliced = ref.startsWith("^")
-              ? extractBlockById(clean, ref)
-              : extractHeadingSection(clean, ref);
-            if (sliced !== null) {
-              contentToParse = sliced;
-            }
-          }
-          const parsed = await parseNoteMarkdown(contentToParse, note.slug, index);
-          base.html = parsed.html;
+          base.html = await renderCanvasNoteNode(note, subpath, index, embedCtx);
         }
       } else {
         base.fileKind = classifyAssetKind(ext);
         const resolved = resolveAssetPath(filePath, canvas.slug, index);
         if (knownAssets.has(resolved)) {
+          base.filePath = filePath;
           const fragment =
             base.fileKind === "pdf" && subpath.startsWith("#") ? subpath : "";
           base.assetUrl = `/api/assets/${encodePathSegments(resolved)}${fragment}`;
@@ -179,7 +170,9 @@ export async function parseCanvasFile(
       if (typeof n.label === "string") base.label = n.label;
       if (typeof n.background === "string" && n.background.trim()) {
         const bgResolved = resolveAssetPath(n.background.trim(), canvas.slug, index);
-        base.background = `/api/assets/${encodePathSegments(bgResolved)}`;
+        if (knownAssets.has(bgResolved)) {
+          base.background = `/api/assets/${encodePathSegments(bgResolved)}`;
+        }
       }
       if (
         n.backgroundStyle === "cover" ||

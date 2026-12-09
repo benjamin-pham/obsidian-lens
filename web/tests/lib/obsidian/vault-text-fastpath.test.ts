@@ -37,13 +37,51 @@ function legacyMaskInlineCode(line: string): string {
   return result;
 }
 
+// Oracle copy of the F10 lookahead.
+/**
+ * Line index of the real closer of the multiline `%%` comment opened before
+ * `lines[from]`, or -1 if it never closes.
+ * A `%%` inside a later fenced block that is itself properly terminated is code
+ * (not a closer); a fence left open to end of input is treated as comment text.
+ */
+function legacyClosesLater(lines: string[], from: number): number {
+  let fenceChar: string | null = null;
+  let fenceLen = 0;
+  let pending = -1;
+  for (let j = from; j < lines.length; j++) {
+    const line = lines[j];
+    const trimmedStart = line.replace(/^ {0,3}/, "");
+    if (fenceChar !== null) {
+      const m = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
+      if (m && m[1][0] === fenceChar && m[1].length >= fenceLen) {
+        fenceChar = null;
+        pending = -1;
+        continue;
+      }
+      if (pending < 0 && line.includes("%%")) pending = j;
+      continue;
+    }
+    if (line.includes("%%")) return j;
+    const open = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+      fenceChar = open[1][0];
+      fenceLen = open[1].length;
+      pending = -1;
+    }
+  }
+  return pending;
+}
+
 function legacyStripObsidianComments(rawContent: string): string {
   const lines = rawContent.split(/\r?\n/);
   const output: string[] = [];
   let activeFenceChar: "`" | "~" | null = null;
   let activeFenceLen = 0;
   let inMultilineComment = false;
-  for (const line of lines) {
+  let commentCloseLine = -1; // F10: fences inside a closed comment are ignored
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+    const line = lines[lineIdx];
+    if (inMultilineComment && commentCloseLine >= 0 && lineIdx < commentCloseLine) continue;
     const trimmedStart = line.replace(/^ {0,3}/, "");
     if (activeFenceChar !== null) {
       const fenceMatch = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
@@ -55,7 +93,7 @@ function legacyStripObsidianComments(rawContent: string): string {
       continue;
     }
     const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
-    if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
+    if (!(inMultilineComment && commentCloseLine >= 0) && openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
       inMultilineComment = false;
       activeFenceChar = openFence[1][0] as "`" | "~";
       activeFenceLen = openFence[1].length;
@@ -99,6 +137,7 @@ function legacyStripObsidianComments(rawContent: string): string {
           continue;
         }
         inMultilineComment = true;
+        commentCloseLine = legacyClosesLater(lines, lineIdx + 1);
         cursor = line.length;
         break;
       }
@@ -241,6 +280,29 @@ describe("vault-text fast paths match the legacy implementations", () => {
       }
     }
   }, 30_000);
+
+  it("ignores fences inside a closed multiline comment (F10)", () => {
+    const out = stripObsidianComments("a\n%%\n```\nsecret\n%%\nb");
+    expect(out).not.toContain("secret");
+    expect(out).not.toContain("```");
+    expect(out).toContain("a");
+    expect(out).toContain("b");
+  });
+
+  it("keeps the current behavior for an unclosed comment followed by a fence", () => {
+    expect(stripObsidianComments("a\n%%\n```\ncode\n```\nb")).toBe("a\n```\ncode\n```\nb");
+  });
+
+  it("treats %% inside a later terminated fence as code, not a closer", () => {
+    const t = "%% open\n```\nx %% y\n```\nz";
+    expect(stripObsidianComments(t)).toBe("```\nx %% y\n```\nz");
+  });
+
+  it("ends a closed comment at the real closer, not at a %% inside a fence", () => {
+    const out = stripObsidianComments("%% open\n```\nx %% y\n```\nz %%\nend");
+    expect(out).toBe("\nend");
+    for (const w of ["open", "x", "y", "z"]) expect(out).not.toMatch(new RegExp(`\\b${w}\\b`));
+  });
 
   it("keeps word counts and inline tags on representative notes", () => {
     expect(countNoteStats("Don't stop-me now -- x'y' a-'b")).toEqual({

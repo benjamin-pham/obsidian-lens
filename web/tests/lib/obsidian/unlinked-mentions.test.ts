@@ -60,6 +60,7 @@ function makeIndex(notes: ObsidianNote[]): VaultIndex {
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName: {},
+    publishedAssets: new Map<string, string>(),
   };
 }
 

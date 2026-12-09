@@ -105,4 +105,17 @@ describe("NoteReader HoverPreview navigation rebinding", () => {
 
     expect(fetchNotePreview).not.toHaveBeenCalled();
   });
+
+  it("renders vault HTML inside a .vault-content container", async () => {
+    render(
+      <NoteReader
+        note={makeTestNote("one", "One")}
+        notes={[]}
+        html="<p>Body text</p>"
+        backlinks={[]}
+      />
+    );
+    const container = screen.getByText("Body text").closest(".obsidian-prose");
+    expect(container?.classList.contains("vault-content")).toBe(true);
+  });
 });

@@ -187,6 +187,11 @@ export interface VaultIndex {
   tagTree: TagTreeNode[];
   graph: GraphData;
   assetsByName: Record<string, string>;
+  /**
+   * Assets referenced by published notes/canvases, the only ones /api/assets
+   * serves: NFC vault-relative path -> on-disk relative path to open.
+   */
+  publishedAssets: Map<string, string>;
 }
 
 export interface HeadingItem {

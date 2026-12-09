@@ -36,9 +36,11 @@ Yêu cầu **Node.js >= 20**.
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev
 ```
+
+Cài đặt tái lập dùng `npm ci`; chạy `npm run audit:deps` trước mỗi lần phát hành (xem `web/README.md`).
 
 Mở [http://localhost:3000](http://localhost:3000) trên trình duyệt.
 

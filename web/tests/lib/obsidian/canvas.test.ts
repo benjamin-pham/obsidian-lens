@@ -32,6 +32,7 @@ function makeIndex(
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName,
+    publishedAssets: new Map<string, string>(),
   };
 }
 
@@ -252,5 +253,130 @@ describe("parseCanvasFile", () => {
     expect(parsed.nodes[0].html).toContain("First");
     expect(parsed.nodes[1].assetUrl).toBeUndefined();
     expect(parsed.edges).toHaveLength(1);
+  });
+
+  it("shares one embed budget across all nodes of a canvas", async () => {
+    const leaf = makeNote("L", "LEAFMARKERTEXT");
+    const hub = makeNote(
+      "N",
+      Array.from({ length: 60 }, () => "![[L]]").join("\n\n")
+    );
+    const index = makeIndex([leaf, hub]);
+    const node = (id: string, x: number) => ({
+      id,
+      type: "file",
+      file: "N.md",
+      x,
+      y: 0,
+      width: 100,
+      height: 100,
+    });
+    const canvas: ObsidianCanvas = {
+      slug: "Shared.canvas",
+      filePath: "Shared.canvas",
+      title: "Shared",
+      rawJson: JSON.stringify({
+        nodes: [node("n1", 0), node("n2", 200)],
+        edges: [],
+      }),
+    };
+
+    const parsed = await parseCanvasFile(canvas, index);
+    const html = parsed.nodes.map((n) => n.html ?? "").join("");
+
+    // Each note file node is itself an embed of the canvas render: n1 uses
+    // 1 + 60, so n2 (1 + 38 leaves) exhausts the shared 100-embed budget.
+    expect(html.match(/LEAFMARKERTEXT/g)?.length ?? 0).toBe(98);
+    expect(parsed.nodes.find((n) => n.id === "n2")?.html).toContain(
+      "Embed limit reached"
+    );
+  });
+
+  it("charges canvas file nodes against the shared budget (many nodes, one large note)", async () => {
+    const large = makeNote(
+      "Large",
+      Array.from({ length: 3000 }, (_, i) => `Paragraph ${i} with some filler words.`).join(
+        "\n\n"
+      )
+    );
+    const index = makeIndex([large]);
+    const nodes = Array.from({ length: 60 }, (_, i) => ({
+      id: `n${i}`,
+      type: "file",
+      file: "Large.md",
+      x: i * 200,
+      y: 0,
+      width: 100,
+      height: 100,
+    }));
+    const canvas: ObsidianCanvas = {
+      slug: "Many.canvas",
+      filePath: "Many.canvas",
+      title: "Many",
+      rawJson: JSON.stringify({ nodes, edges: [] }),
+    };
+
+    const start = performance.now();
+    const parsed = await parseCanvasFile(canvas, index);
+    const elapsed = performance.now() - start;
+    const total = parsed.nodes.reduce((sum, n) => sum + (n.html?.length ?? 0), 0);
+
+    expect(elapsed).toBeLessThan(3000);
+    expect(total).toBeLessThan(5.5 * 1024 * 1024);
+    expect(parsed.nodes[0].html).toContain("Paragraph 2999");
+    expect(parsed.nodes[59].html).toContain("Embed limit reached");
+  }, 30000);
+  it("does not leak filePath for unresolved file nodes", async () => {
+    const index = makeIndex([makeNote("pub", "hello")], { "pic.png": "assets/pic.png" });
+    const canvas: ObsidianCanvas = {
+      slug: "C.canvas",
+      filePath: "C.canvas",
+      title: "C",
+      rawJson: JSON.stringify({
+        nodes: [
+          { id: "a", type: "file", file: "secret/draft.md", x: 0, y: 0, width: 100, height: 100 },
+          { id: "b", type: "file", file: "secret/missing.png", x: 0, y: 0, width: 100, height: 100 },
+          { id: "c", type: "file", file: "pub.md", x: 0, y: 0, width: 100, height: 100 },
+          { id: "d", type: "file", file: "assets/pic.png", x: 0, y: 0, width: 100, height: 100 },
+        ],
+        edges: [],
+      }),
+    };
+    const parsed = await parseCanvasFile(canvas, index);
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    for (const id of ["a", "b"]) {
+      expect(byId[id].filePath).toBeUndefined();
+      expect(byId[id].html).toBeUndefined();
+      expect(byId[id].noteSlug).toBeUndefined();
+      expect(byId[id].assetUrl).toBeUndefined();
+    }
+    expect(JSON.stringify(parsed)).not.toContain("secret/");
+    expect(byId.c.filePath).toBe("pub.md");
+    expect(byId.d.filePath).toBe("assets/pic.png");
+  });
+
+  it("only keeps group background when it resolves to a known asset", async () => {
+    const index = makeIndex([], { "bg.png": "assets/bg.png" });
+    const group = (id: string, background: string) => ({
+      id, type: "group", background, x: 0, y: 0, width: 100, height: 100,
+    });
+    const canvas: ObsidianCanvas = {
+      slug: "C.canvas",
+      filePath: "C.canvas",
+      title: "C",
+      rawJson: JSON.stringify({
+        nodes: [
+          group("g1", "../../etc/passwd"),
+          group("g2", "missing.png"),
+          group("g3", "assets/bg.png"),
+        ],
+        edges: [],
+      }),
+    };
+    const parsed = await parseCanvasFile(canvas, index);
+    const byId = Object.fromEntries(parsed.nodes.map((n) => [n.id, n]));
+    expect(byId.g1.background).toBeUndefined();
+    expect(byId.g2.background).toBeUndefined();
+    expect(byId.g3.background).toBe("/api/assets/assets/bg.png");
   });
 });

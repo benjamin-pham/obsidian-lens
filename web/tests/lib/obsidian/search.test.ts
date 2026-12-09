@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseSearchQuery, searchVault } from "@/lib/obsidian/search";
+import * as vaultModule from "@/lib/obsidian/vault";
 import type { ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
+
+// ESM namespaces cannot be spied on, so wrap the real function in a
+// pass-through vi.fn via a module mock (hoisted above the imports).
+vi.mock("@/lib/obsidian/vault", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/obsidian/vault")>();
+  return {
+    ...actual,
+    stripObsidianComments: vi.fn(actual.stripObsidianComments),
+  };
+});
 
 function makeNote(
   slug: string,
@@ -36,6 +47,7 @@ function makeIndex(notes: ObsidianNote[]): VaultIndex {
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName: {},
+    publishedAssets: new Map<string, string>(),
   };
 }
 
@@ -109,5 +121,45 @@ describe("search engine", () => {
     const res = searchVault(index, "KG-Alias");
     expect(res.totalNotes).toBe(1);
     expect(res.results[0].slug).toBe("kg");
+  });
+});
+
+describe("search bounds (F5)", () => {
+  it("dedupes repeated terms case-insensitively", () => {
+    expect(parseSearchQuery("a ".repeat(100)).terms).toHaveLength(1);
+    expect(parseSearchQuery("Foo foo FOO").terms).toEqual(["Foo"]);
+  });
+
+  it("caps the number of terms at 16", () => {
+    const q = Array.from({ length: 40 }, (_, i) => `term${i}`).join(" ");
+    expect(parseSearchQuery(q).terms).toHaveLength(16);
+  });
+
+  it("bounds occurrence counting and stored matches on huge notes", () => {
+    const index = makeIndex([makeNote("big", "a".repeat(200000))]);
+    const started = performance.now();
+    const res = searchVault(index, "a");
+    const elapsed = performance.now() - started;
+    expect(res.results[0].matchCount).toBeLessThanOrEqual(1000);
+    expect(res.totalMatches).toBeLessThanOrEqual(1000);
+    expect(res.results[0].matches.length).toBeLessThanOrEqual(5);
+    expect(elapsed).toBeLessThan(100);
+  });
+
+  it("truncates an over-long query to 256 characters", () => {
+    const res = searchVault(makeIndex([makeNote("n", "x")]), "q".repeat(10000));
+    expect(res.query).toHaveLength(256);
+  });
+
+  it("strips comments once per note across repeated searches", () => {
+    const spy = vi.mocked(vaultModule.stripObsidianComments);
+    const index = makeIndex([
+      makeNote("one", "alpha beta %%hidden%%"),
+      makeNote("two", "alpha gamma"),
+    ]);
+    spy.mockClear();
+    searchVault(index, "alpha");
+    searchVault(index, "beta");
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 });

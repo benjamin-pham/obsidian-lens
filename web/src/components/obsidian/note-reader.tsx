@@ -297,7 +297,7 @@ export function NoteReader({
         key={`${note.slug}:${html.length}`}
         ref={proseRef}
         onClick={handleProseClick}
-        className="obsidian-prose"
+        className="obsidian-prose vault-content"
         dangerouslySetInnerHTML={{ __html: html }}
       />
 

@@ -611,16 +611,16 @@ describe("VaultIndexService watcher", () => {
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const realReadFile = fs.promises.readFile;
-    const readFile = vi
-      .spyOn(fs.promises, "readFile")
-      .mockImplementation((async (...args: Parameters<typeof realReadFile>) => {
+    const realOpen = fs.promises.open;
+    const openSpy = vi
+      .spyOn(fs.promises, "open")
+      .mockImplementation((async (...args: Parameters<typeof realOpen>) => {
         await gate;
-        return realReadFile(...args);
-      }) as typeof realReadFile);
+        return realOpen(...args);
+      }) as typeof realOpen);
     write(root, "a.md", "a2 longer");
     svc.markDirty(["a.md"]);
-    await vi.waitFor(() => expect(readFile).toHaveBeenCalled(), WAIT);
+    await vi.waitFor(() => expect(openSpy).toHaveBeenCalled(), WAIT);
     svc.close();
 
     let idle = false;

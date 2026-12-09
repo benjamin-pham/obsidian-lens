@@ -15,6 +15,27 @@ export interface ScannedFile {
 
 const READ_CONCURRENCY = 32;
 
+/** Larger .md/.canvas sources are skipped: parsing them would stall the server. */
+export const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
+const oversizedWarned = new Set<string>();
+const MAX_OVERSIZED_WARNED = 1000;
+
+function warnOversizedOnce(relPath: string): void {
+  if (oversizedWarned.has(relPath)) return;
+  if (oversizedWarned.size >= MAX_OVERSIZED_WARNED) oversizedWarned.clear();
+  oversizedWarned.add(relPath);
+  console.warn(`[vault] skipping oversized file: ${relPath}`);
+}
+
+const unreadableDirWarned = new Set<string>();
+
+function warnUnreadableDirOnce(relDir: string): void {
+  if (unreadableDirWarned.has(relDir)) return;
+  if (unreadableDirWarned.size >= MAX_OVERSIZED_WARNED) unreadableDirWarned.clear();
+  unreadableDirWarned.add(relDir);
+  console.warn(`[vault] skipping unreadable directory: ${relDir}`);
+}
+
 function errCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | null)?.code;
 }
@@ -64,8 +85,14 @@ export async function scanVaultFiles(root: string, under?: string): Promise<Scan
     try {
       entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
     } catch (error) {
-      if (errCode(error) === "ENOENT") {
+      const code = errCode(error);
+      if (code === "ENOENT") {
         if (first) return [];
+        continue;
+      }
+      // An unreadable subdirectory must not fail the whole scan; the root still does.
+      if ((code === "EACCES" || code === "EPERM") && !first) {
+        warnUnreadableDirOnce(segments.join("/"));
         continue;
       }
       throw error;
@@ -84,9 +111,14 @@ export async function scanVaultFiles(root: string, under?: string): Promise<Scan
         const st = await fs.promises.stat(path.join(dirPath, name));
         if (!st.isFile()) return null;
         const diskPath = [...segments, name].join("/");
+        const relPath = normalizeUnicode(diskPath);
+        if (st.size > MAX_SOURCE_BYTES && /\.(md|canvas)$/i.test(name)) {
+          warnOversizedOnce(relPath);
+          return null;
+        }
         const file: ScannedFile = {
           diskPath,
-          relPath: normalizeUnicode(diskPath),
+          relPath,
           mtimeMs: st.mtimeMs,
           size: st.size,
         };
@@ -149,10 +181,23 @@ export async function readVaultEntryReusing(
   try {
     const lower = file.relPath.toLowerCase();
     if (!lower.endsWith(".md") && !lower.endsWith(".canvas")) {
-      return { entry: parseVaultEntry(file.relPath, null) };
+      return { entry: parseVaultEntry(file.relPath, null, file.diskPath) };
     }
     const fullPath = path.join(path.resolve(root), ...file.diskPath.split("/"));
-    const content = await fs.promises.readFile(fullPath, "utf8");
+    // Size is checked on the opened handle (not the scanned/probed stat) and
+    // the content read from that same handle, so a file that grew past the
+    // cap after the stat is still skipped.
+    const handle = await fs.promises.open(fullPath, "r");
+    let content: string;
+    try {
+      if ((await handle.stat()).size > MAX_SOURCE_BYTES) {
+        warnOversizedOnce(file.relPath);
+        return { entry: null };
+      }
+      content = await handle.readFile("utf8");
+    } finally {
+      await handle.close();
+    }
     const contentHash = hashContent(content);
     if (
       previous?.entry &&

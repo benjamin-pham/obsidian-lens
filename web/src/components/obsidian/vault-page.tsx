@@ -3,8 +3,7 @@ import { EmptyTabState } from "@/components/layout/empty-tab-state";
 import { ActiveNoteSync } from "@/components/obsidian/active-note-sync";
 import { CanvasViewer } from "@/components/obsidian/canvas-viewer";
 import { NoteReader } from "@/components/obsidian/note-reader";
-import { parseCanvasFile } from "@/lib/obsidian/canvas";
-import { parseNoteMarkdown } from "@/lib/obsidian/parser";
+import { renderCanvas, renderNote } from "@/lib/obsidian/render-cache";
 import type {
   NoteSummary,
   ObsidianCanvas,
@@ -92,6 +91,16 @@ export function toNoteSummaries(index: VaultIndex): NoteSummary[] {
   return [...noteSummaries, ...canvasSummaries];
 }
 
+/** Client DTO: the raw Markdown source must never enter the RSC payload. */
+export function toClientNote(note: ObsidianNote): ObsidianNote {
+  return { ...note, rawContent: "" };
+}
+
+/** Client DTO: the raw canvas JSON must never enter the RSC payload. */
+export function toClientCanvas(canvas: ObsidianCanvas): ObsidianCanvas {
+  return { ...canvas, rawJson: "" };
+}
+
 function toCanvasNoteDescriptor(canvas: ObsidianCanvas): ObsidianNote {
   return {
     slug: canvas.slug,
@@ -141,7 +150,7 @@ export async function VaultNotePage({
       : getCanvasBySlug(index, noteSlug);
 
     if (canvas) {
-      const parsed = await parseCanvasFile(canvas, index);
+      const parsed = await renderCanvas(index, canvas);
       return (
         <>
           <ActiveNoteSync
@@ -152,7 +161,7 @@ export async function VaultNotePage({
             unlinkedMentions={[]}
             outgoingLinks={[]}
           />
-          <CanvasViewer canvas={canvas} parsed={parsed} />
+          <CanvasViewer canvas={toClientCanvas(canvas)} parsed={parsed} />
         </>
       );
     }
@@ -187,11 +196,7 @@ export async function VaultNotePage({
     );
   }
 
-  const { html, headings } = await parseNoteMarkdown(
-    note.rawContent,
-    note.slug,
-    index,
-  );
+  const { html, headings } = await renderNote(index, note);
   const backlinks = getBacklinksForSlug(index, note.slug);
   const unlinkedMentions = getUnlinkedMentionsForSlug(index, note.slug);
   const outgoingLinks = getOutgoingLinksForSlug(index, note.slug);
@@ -200,13 +205,13 @@ export async function VaultNotePage({
     <>
       <ActiveNoteSync
         isHome={isHomeRequest}
-        currentNote={note}
+        currentNote={toClientNote(note)}
         headings={headings}
         backlinks={backlinks}
         unlinkedMentions={unlinkedMentions}
         outgoingLinks={outgoingLinks}
       />
-      <NoteReader note={note} notes={notes} html={html} backlinks={backlinks} />
+      <NoteReader note={toClientNote(note)} notes={notes} html={html} backlinks={backlinks} />
     </>
   );
 }

@@ -51,6 +51,16 @@ describe("GET /api/search", () => {
     expect(json.results[0].slug).toBe("guide");
   });
 
+  it("truncates an over-long query to 256 characters", async () => {
+    const handler = createSearchGetHandler(fakeVaultDir);
+    const res = await handler(
+      new Request(`http://localhost/api/search?q=${"a".repeat(10000)}`)
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.query).toHaveLength(256);
+  });
+
   it("returns empty results for empty query", async () => {
     const handler = createSearchGetHandler(fakeVaultDir);
     const res = await handler(new Request("http://localhost/api/search?q="));
@@ -59,5 +69,28 @@ describe("GET /api/search", () => {
     const json = await res.json();
     expect(json.totalNotes).toBe(0);
     expect(json.results).toEqual([]);
+  });
+
+  it("sets the Cache-Control policy: empty query and hits are public max-age=15, dev is no-store", async () => {
+    const handler = createSearchGetHandler(fakeVaultDir);
+    const empty = await handler(new Request("http://localhost/api/search?q="));
+    expect(empty.headers.get("cache-control")).toBe("public, max-age=15");
+    const hit = await handler(new Request("http://localhost/api/search?q=Obsidian"));
+    expect(hit.headers.get("cache-control")).toBe("public, max-age=15");
+
+    vi.stubEnv("NODE_ENV", "development");
+    const dev = await handler(new Request("http://localhost/api/search?q=Obsidian"));
+    expect(dev.headers.get("cache-control")).toBe("no-store");
+    vi.unstubAllEnvs();
+  });
+
+  it("returns 500 no-store (not an uncaught throw) when the index cannot be built", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const notADir = path.join(tmpRoot, "plain-file");
+    fs.writeFileSync(notADir, "x");
+    const handler = createSearchGetHandler(notADir);
+    const res = await handler(new Request("http://localhost/api/search?q=Obsidian"));
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("no-store");
   });
 });

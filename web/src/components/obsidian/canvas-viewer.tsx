@@ -22,6 +22,7 @@ export interface CanvasViewerProps {
   parsed: ParsedCanvas;
 }
 
+const UNAVAILABLE_NOTE_TEXT = "Ghi chú không khả dụng";
 const MIN_SCALE = 0.15;
 const MAX_SCALE = 2.5;
 
@@ -407,7 +408,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                 {node.type === "text" && (
                   <div
                     data-canvas-scrollable="true"
-                    className="obsidian-prose min-h-0 flex-1 overflow-y-auto p-3 text-sm"
+                    className="obsidian-prose vault-content min-h-0 flex-1 overflow-y-auto p-3 text-sm"
                     dangerouslySetInnerHTML={{ __html: node.html ?? "" }}
                   />
                 )}
@@ -425,7 +426,9 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                             {node.noteTitle ?? node.filePath}
                           </Link>
                         ) : (
-                          <span className="truncate">{node.filePath}</span>
+                          <span className="truncate">
+                            {node.filePath ?? UNAVAILABLE_NOTE_TEXT}
+                          </span>
                         )}
                       </span>
                       {node.assetUrl && (
@@ -446,7 +449,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                     >
                       {node.fileKind === "note" && node.noteSlug && node.html && (
                         <div
-                          className="obsidian-prose text-sm"
+                          className="obsidian-prose vault-content text-sm"
                           dangerouslySetInnerHTML={{ __html: node.html }}
                         />
                       )}
@@ -500,7 +503,7 @@ export function CanvasViewer({ canvas, parsed }: CanvasViewerProps) {
                       {((node.fileKind === "note" && !node.noteSlug) ||
                         (node.fileKind !== "note" && !node.assetUrl)) && (
                         <p className="text-xs italic text-muted-foreground">
-                          File not found
+                          {UNAVAILABLE_NOTE_TEXT}
                         </p>
                       )}
                     </div>

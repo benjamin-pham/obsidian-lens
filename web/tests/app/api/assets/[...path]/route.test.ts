@@ -2,7 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET, resolveSafeAssetPath } from "@/app/api/assets/[...path]/route";
+import { createAssetGetHandler, resolveSafeAssetPath } from "@/app/api/assets/[...path]/route";
+import type { VaultIndex } from "@/lib/obsidian/types";
 
 function writeBinaryFixture(root: string, relPath: string, data: Buffer | string) {
   const fullPath = path.join(root, relPath);
@@ -133,6 +134,24 @@ describe("secure vault asset API route", () => {
   });
 
   describe("GET", () => {
+    // Paths the fake index publishes; tests set it before calling GET.
+    let published: string[] = [];
+    beforeEach(() => {
+      published = [];
+    });
+    const GET = (req: Request, ctx: { params: Promise<{ path: string[] }> }) =>
+      createAssetGetHandler(fakeVaultDir, async () =>
+        ({ publishedAssets: new Map(published.map((p) => [p, p])) }) as unknown as VaultIndex
+      )(req, ctx);
+    const get = (segments: string[]) =>
+      GET(new Request(`http://localhost/api/assets/${segments.join("/")}`), {
+        params: Promise.resolve({ path: segments }),
+      });
+    const expect404 = (res: Response) => {
+      expect(res.status).toBe(404);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    };
+
     it("returns 200 with matching Content-Type and streamed bytes for valid vault assets", async () => {
       const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
       writeBinaryFixture(fakeVaultDir, "assets/diagram.png", pngBytes);
@@ -143,12 +162,15 @@ describe("secure vault asset API route", () => {
       );
       writeBinaryFixture(fakeVaultDir, "docs/spec.pdf", "%PDF-1.4");
       writeBinaryFixture(fakeVaultDir, "raw/archive.bin", Buffer.from([1, 2, 3]));
+      published = ["assets/diagram.png", "vector/logo.svg", "docs/spec.pdf", "raw/archive.bin"];
 
       const pngRes = await GET(new Request("http://localhost/api/assets/assets/diagram.png"), {
         params: Promise.resolve({ path: ["assets", "diagram.png"] }),
       });
       expect(pngRes.status).toBe(200);
       expect(pngRes.headers.get("content-type")).toBe("image/png");
+      expect(pngRes.headers.get("content-length")).toBe(String(pngBytes.length));
+      expect(pngRes.headers.get("cache-control")).toBe("public, max-age=60");
       expect(pngRes.headers.get("x-content-type-options")).toBe("nosniff");
       expect(Buffer.from(await pngRes.arrayBuffer())).toEqual(pngBytes);
 
@@ -174,12 +196,14 @@ describe("secure vault asset API route", () => {
     it("serves URL-encoded asset paths cleanly", async () => {
       const jpgBytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
       writeBinaryFixture(fakeVaultDir, "my folder/cover image.jpg", jpgBytes);
+      published = ["my folder/cover image.jpg"];
 
       const res = await GET(
         new Request("http://localhost/api/assets/my%20folder/cover%20image.jpg"),
         {
+          // Next.js hands route handlers params already percent-decoded.
           params: Promise.resolve({
-            path: ["my%20folder", "cover%20image.jpg"],
+            path: ["my folder", "cover image.jpg"],
           }),
         }
       );
@@ -189,71 +213,75 @@ describe("secure vault asset API route", () => {
       expect(Buffer.from(await res.arrayBuffer())).toEqual(jpgBytes);
     });
 
-    it("returns 403 for path traversal, .obsidian, .trash, hidden files, and symlink escapes", async () => {
+    it("returns 404 no-store (formerly 403) for traversal, .obsidian, .trash, hidden files, and symlink escapes", async () => {
       const outsideFile = path.join(outsideDir, "secret.txt");
       fs.symlinkSync(outsideFile, path.join(fakeVaultDir, "escape.txt"));
+      published = ["../web/package.json", ".obsidian/app.json", ".trash/deleted.png", "assets/.secret.png", "escape.txt"];
 
       const traversalRes = await GET(
         new Request("http://localhost/api/assets/../web/package.json"),
         { params: Promise.resolve({ path: ["..", "web", "package.json"] }) }
       );
-      expect(traversalRes.status).toBe(403);
+      expect404(traversalRes);
 
       const obsidianRes = await GET(
         new Request("http://localhost/api/assets/.obsidian/app.json"),
         { params: Promise.resolve({ path: [".obsidian", "app.json"] }) }
       );
-      expect(obsidianRes.status).toBe(403);
+      expect404(obsidianRes);
 
       const trashRes = await GET(
         new Request("http://localhost/api/assets/.trash/deleted.png"),
         { params: Promise.resolve({ path: [".trash", "deleted.png"] }) }
       );
-      expect(trashRes.status).toBe(403);
+      expect404(trashRes);
 
       const hiddenRes = await GET(
         new Request("http://localhost/api/assets/assets/.secret.png"),
         { params: Promise.resolve({ path: ["assets", ".secret.png"] }) }
       );
-      expect(hiddenRes.status).toBe(403);
+      expect404(hiddenRes);
 
       const symlinkRes = await GET(
         new Request("http://localhost/api/assets/escape.txt"),
         { params: Promise.resolve({ path: ["escape.txt"] }) }
       );
-      expect(symlinkRes.status).toBe(403);
+      expect404(symlinkRes);
     });
 
     it("returns 404 for missing files and directories", async () => {
       fs.mkdirSync(path.join(fakeVaultDir, "assets"), { recursive: true });
+      published = ["missing.png", "assets"];
 
       const missingRes = await GET(
         new Request("http://localhost/api/assets/missing.png"),
         { params: Promise.resolve({ path: ["missing.png"] }) }
       );
-      expect(missingRes.status).toBe(404);
+      expect404(missingRes);
 
       const dirRes = await GET(
         new Request("http://localhost/api/assets/assets"),
         { params: Promise.resolve({ path: ["assets"] }) }
       );
-      expect(dirRes.status).toBe(404);
+      expect404(dirRes);
     });
     it("returns 404 for note and canvas sources so drafts and comments never leak", async () => {
       writeBinaryFixture(fakeVaultDir, "private/draft.md", "---\ndraft: true\n---\nsecret %%hidden%%");
       writeBinaryFixture(fakeVaultDir, "Board.CANVAS", '{"nodes":[],"edges":[]}');
       writeBinaryFixture(fakeVaultDir, "Notes/Upper.MD", "secret");
+      published = ["private/draft.md", "Board.CANVAS", "Notes/Upper.MD"];
 
       for (const segments of [["private", "draft.md"], ["Board.CANVAS"], ["Notes", "Upper.MD"]]) {
         const res = await GET(new Request(`http://localhost/api/assets/${segments.join("/")}`), {
           params: Promise.resolve({ path: segments }),
         });
-        expect(res.status).toBe(404);
+        expect404(res);
       }
     });
 
     it("serves SVG with a sandboxing Content-Security-Policy", async () => {
       writeBinaryFixture(fakeVaultDir, "vector/evil.svg", '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+      published = ["vector/evil.svg"];
       const res = await GET(new Request("http://localhost/api/assets/vector/evil.svg"), {
         params: Promise.resolve({ path: ["vector", "evil.svg"] }),
       });
@@ -261,6 +289,134 @@ describe("secure vault asset API route", () => {
       const csp = res.headers.get("Content-Security-Policy") ?? "";
       expect(csp).toContain("sandbox");
       expect(csp).toContain("default-src 'none'");
+    });
+
+    it("sets frame-ancestors 'self' (no sandbox) on non-SVG assets", async () => {
+      writeBinaryFixture(fakeVaultDir, "docs/spec.pdf", "%PDF-1.4");
+      writeBinaryFixture(fakeVaultDir, "a.png", "png");
+      published = ["docs/spec.pdf", "a.png"];
+      for (const segments of [["docs", "spec.pdf"], ["a.png"]]) {
+        const res = await get(segments);
+        expect(res.status).toBe(200);
+        expect(res.headers.get("Content-Security-Policy")).toBe("frame-ancestors 'self'");
+      }
+      writeBinaryFixture(fakeVaultDir, "v.svg", "<svg/>");
+      published = ["v.svg"];
+      expect((await get(["v.svg"])).headers.get("Content-Security-Policy")).toBe(
+        "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+      );
+    });
+
+    it("never serves text/html: HTML-like and unknown types are octet-stream + nosniff", async () => {
+      const files = ["page.html", "page.htm", "page.xhtml", "x.xml", "noext", "evil.HTML"];
+      for (const f of files) writeBinaryFixture(fakeVaultDir, f, "<script>alert(1)</script>");
+      published = files;
+      for (const f of files) {
+        const res = await get([f]);
+        expect(res.status, f).toBe(200);
+        expect(res.headers.get("content-type"), f).toBe("application/octet-stream");
+        expect(res.headers.get("x-content-type-options"), f).toBe("nosniff");
+      }
+    });
+
+    it("rethrows Next.js control-flow errors from the index loader", async () => {
+      const { notFound } = await import("next/navigation");
+      let controlFlow: unknown;
+      try {
+        notFound();
+      } catch (error) {
+        controlFlow = error;
+      }
+      const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      await expect(
+        createAssetGetHandler(fakeVaultDir, async () => {
+          throw controlFlow;
+        })(new Request("http://localhost/api/assets/x.png"), {
+          params: Promise.resolve({ path: ["x.png"] }),
+        })
+      ).rejects.toBe(controlFlow);
+      expect(errSpy).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 no-store for an existing asset no published note references", async () => {
+      writeBinaryFixture(fakeVaultDir, "private.pdf", "%PDF");
+      writeBinaryFixture(fakeVaultDir, "public.pdf", "%PDF");
+      published = ["public.pdf"];
+      expect((await get(["public.pdf"])).status).toBe(200);
+      expect404(await get(["private.pdf"]));
+    });
+
+    it("matches published paths after NFC normalization", async () => {
+      writeBinaryFixture(fakeVaultDir, "sub/" + "ảnh.png".normalize("NFC"), "png");
+      published = ["sub/ảnh.png".normalize("NFC")];
+      const res = await get(["sub", "ảnh.png".normalize("NFD")]);
+      expect(res.status).toBe(200);
+    });
+
+    it("returns 404 for an in-vault symlink to a published file", async () => {
+      writeBinaryFixture(fakeVaultDir, "real.png", "png");
+      fs.symlinkSync(path.join(fakeVaultDir, "real.png"), path.join(fakeVaultDir, "alias.png"));
+      fs.mkdirSync(path.join(fakeVaultDir, "dir"));
+      fs.symlinkSync(path.join(fakeVaultDir, "dir"), path.join(fakeVaultDir, "linkdir"));
+      writeBinaryFixture(fakeVaultDir, "dir/inner.png", "png");
+      published = ["real.png", "alias.png", "linkdir/inner.png"];
+      expect((await get(["real.png"])).status).toBe(200);
+      expect404(await get(["alias.png"]));
+      expect404(await get(["linkdir", "inner.png"]));
+    });
+
+    it("returns 404 for NTFS-style trailing dot/space names and colons", async () => {
+      writeBinaryFixture(fakeVaultDir, "a.png.", "png");
+      writeBinaryFixture(fakeVaultDir, "b.png ", "png");
+      writeBinaryFixture(fakeVaultDir, "a:b.png", "png");
+      published = ["a.png.", "b.png ", "a:b.png"];
+      expect404(await get(["a.png."]));
+      expect404(await get(["b.png "]));
+      expect404(await get(["a:b.png"]));
+    });
+
+    it("returns 404 when the vault root cannot be resolved (fail closed)", async () => {
+      published = ["x.png"];
+      const res = await createAssetGetHandler(path.join(tmpRoot, "no-such-vault"), async () =>
+        ({ publishedAssets: new Map(published.map((p) => [p, p])) }) as unknown as VaultIndex
+      )(new Request("http://localhost/api/assets/x.png"), {
+        params: Promise.resolve({ path: ["x.png"] }),
+      });
+      expect404(res);
+      expect(resolveSafeAssetPath(["x.png"], path.join(tmpRoot, "no-such-vault"))).toBeNull();
+    });
+
+    it("does not decode params twice: a name containing % is served", async () => {
+      writeBinaryFixture(fakeVaultDir, "100%.png", "png");
+      writeBinaryFixture(fakeVaultDir, "a%20b.png", "png");
+      published = ["100%.png", "a%20b.png"];
+      expect((await get(["100%.png"])).status).toBe(200);
+      expect((await get(["a%20b.png"])).status).toBe(200);
+    });
+
+    it("returns 500 no-store when the index cannot be loaded", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const res = await createAssetGetHandler(fakeVaultDir, async () => {
+        throw new Error("scan failed");
+      })(new Request("http://localhost/api/assets/x.png"), {
+        params: Promise.resolve({ path: ["x.png"] }),
+      });
+      expect(res.status).toBe(500);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    });
+
+    it("serves an asset stored NFD on disk via its NFC URL (real index)", async () => {
+      const nfd = "ảnh.png".normalize("NFD");
+      const bytes = Buffer.from([1, 2, 3, 4]);
+      writeBinaryFixture(fakeVaultDir, "sub/" + nfd, bytes);
+      writeBinaryFixture(fakeVaultDir, "note.md", "![](sub/ảnh.png)");
+      const handler = createAssetGetHandler(fakeVaultDir);
+      const nfc = "ảnh.png".normalize("NFC");
+      const res = await handler(new Request(`http://localhost/api/assets/sub/${encodeURIComponent(nfc)}`), {
+        params: Promise.resolve({ path: ["sub", nfc] }),
+      });
+      expect(res.status).toBe(200);
+      expect(Buffer.from(await res.arrayBuffer())).toEqual(bytes);
     });
   });
 });

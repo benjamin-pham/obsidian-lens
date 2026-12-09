@@ -14,6 +14,22 @@ export interface ParsedSearchQuery {
 }
 
 const MAX_MATCHES_PER_NOTE = 5;
+export const MAX_QUERY_LENGTH = 256;
+const MAX_TERMS = 16;
+const MAX_COUNT_PER_TERM = 1000;
+
+// Comment-stripped note text, computed once per note object (the vault index
+// is rebuilt on change, so stale entries are garbage-collected with it).
+const strippedBodyCache = new WeakMap<ObsidianNote, string>();
+
+function getStrippedBody(note: ObsidianNote): string {
+  let cleaned = strippedBodyCache.get(note);
+  if (cleaned === undefined) {
+    cleaned = stripObsidianComments(note.rawContent);
+    strippedBodyCache.set(note, cleaned);
+  }
+  return cleaned;
+}
 const CONTEXT_BEFORE = 40;
 const CONTEXT_AFTER = 80;
 
@@ -25,6 +41,13 @@ export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
   const tagFilters: string[] = [];
   const pathFilters: string[] = [];
   const terms: string[] = [];
+  const seenTerms = new Set<string>();
+  const addTerm = (term: string) => {
+    const key = term.toLowerCase();
+    if (seenTerms.has(key) || seenTerms.size >= MAX_TERMS) return;
+    seenTerms.add(key);
+    terms.push(term);
+  };
 
   const tokenRe = /"([^"]+)"|(\S+)/g;
   let match: RegExpExecArray | null;
@@ -32,7 +55,7 @@ export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
   while ((match = tokenRe.exec(rawQuery)) !== null) {
     if (match[1] !== undefined) {
       const phrase = match[1].trim();
-      if (phrase) terms.push(phrase);
+      if (phrase) addTerm(phrase);
       continue;
     }
 
@@ -46,7 +69,7 @@ export function parseSearchQuery(rawQuery: string): ParsedSearchQuery {
       const pathVal = token.slice(5).trim().toLowerCase();
       if (pathVal) pathFilters.push(pathVal);
     } else if (token.trim()) {
-      terms.push(token.trim());
+      addTerm(token.trim());
     }
   }
 
@@ -89,7 +112,11 @@ function collectTermMatches(
       if (idx === -1) break;
       countForTerm++;
       totalOccurrences++;
-      positions.push({ index: idx, length: lowerTerm.length });
+      // Only the earliest few positions per term can ever be displayed.
+      if (countForTerm <= MAX_MATCHES_PER_NOTE) {
+        positions.push({ index: idx, length: lowerTerm.length });
+      }
+      if (countForTerm >= MAX_COUNT_PER_TERM) break;
       cursor = idx + Math.max(1, lowerTerm.length);
     }
 
@@ -128,6 +155,7 @@ export function searchVault(
   rawQuery: string,
   limit = 50
 ): SearchApiResponse {
+  rawQuery = rawQuery.slice(0, MAX_QUERY_LENGTH);
   const { tagFilters, pathFilters, terms } = parseSearchQuery(rawQuery);
 
   if (tagFilters.length === 0 && pathFilters.length === 0 && terms.length === 0) {
@@ -151,7 +179,7 @@ export function searchVault(
     if (!noteMatchesTagFilters(note, tagFilters)) continue;
     if (!noteMatchesPathFilters(note, pathFilters)) continue;
 
-    const cleanBody = stripObsidianComments(note.rawContent);
+    const cleanBody = getStrippedBody(note);
     const titleAndAliases = `${note.title} ${note.aliases.join(" ")}`.toLowerCase();
     const titleHit =
       terms.length > 0 &&

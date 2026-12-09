@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import matterModule from "gray-matter";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   classifyVaultPath,
   compareVaultPaths,
@@ -88,22 +88,88 @@ describe("parseVaultEntry", () => {
     expect(parseVaultEntry("d.md", "---\ndraft: true\n---\nx")).toBeNull();
   });
 
-  it("keeps today's behaviour on malformed YAML: empty frontmatter, raw file as body", () => {
-    const raw = "---\ntitle: [unclosed-one\n---\nbody";
-    const entry = parseVaultEntry("bad.md", raw) as NoteEntry;
-    expect(entry.kind).toBe("note");
-    expect(entry.note.frontmatter).toEqual({});
-    expect(entry.note.rawContent).toBe(raw);
-    expect(entry.note.title).toBe("bad");
+  it("does not extract links from %% comments (F8)", () => {
+    const entry = parseVaultEntry("c.md", "%% [[Hidden]] %%\n[[Shown]]\n") as NoteEntry;
+    expect(entry.links.map((l) => l.target)).toEqual(["Shown"]);
   });
 
-  it("gives the same malformed-YAML result on repeated parses of one string", () => {
-    const raw = "---\ntitle: [unclosed-two\n---\nbody";
-    for (let i = 0; i < 2; i++) {
-      const entry = parseVaultEntry("twice.md", raw) as NoteEntry;
-      expect(entry.note.frontmatter).toEqual({});
-      expect(entry.note.rawContent).toBe(raw);
+  it("skips notes with malformed YAML and warns once per path", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const raw = "---\ntitle: [unclosed\n---\nbody";
+      expect(parseVaultEntry("a.md", raw)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        "[vault] skipping note with invalid frontmatter: a.md"
+      );
+      expect(parseVaultEntry("a.md", raw)).toBeNull();
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
     }
+  });
+
+  it("warns again after a note is fixed and then broken again (F9)", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const broken = "---\ntitle: [unclosed\n---\nbody";
+      const msg = "[vault] skipping note with invalid frontmatter: t1.md";
+      expect(parseVaultEntry("t1.md", broken)).toBeNull();
+      expect(parseVaultEntry("t1.md", broken)).toBeNull();
+      expect(warn.mock.calls.filter((c) => c[0] === msg)).toHaveLength(1);
+      expect(parseVaultEntry("t1.md", "---\ntitle: ok\n---\nbody")).not.toBeNull();
+      expect(parseVaultEntry("t1.md", broken)).toBeNull();
+      expect(warn.mock.calls.filter((c) => c[0] === msg)).toHaveLength(2);
+      // A fixed note that is a draft also parsed successfully.
+      expect(parseVaultEntry("t1.md", "---\ndraft: true\n---\nbody")).toBeNull();
+      expect(parseVaultEntry("t1.md", broken)).toBeNull();
+      expect(warn.mock.calls.filter((c) => c[0] === msg)).toHaveLength(3);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it.each(["js", "javascript", "coffee", "cson", "toml"])(
+    "rejects ---%s frontmatter without evaluating it",
+    (lang) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const g = globalThis as Record<string, unknown>;
+        delete g.__pwn;
+        const raw = `---${lang}\n{draft:false, x: (()=>{globalThis.__pwn=1;return 1})()}\n---\nbody`;
+        expect(parseVaultEntry(`eng-${lang}.md`, raw)).toBeNull();
+        expect(g.__pwn).toBeUndefined();
+      } finally {
+        warn.mockRestore();
+      }
+    }
+  );
+
+  it.each([
+    ["Draft: true", "---\nDraft: true\n---\nx"],
+    ['DRAFT: "TRUE"', '---\nDRAFT: "TRUE"\n---\nx'],
+    ['draft: " true "', '---\ndraft: " true "\n---\nx'],
+  ])("treats %s as a draft", (_l, raw) => {
+    expect(parseVaultEntry("dr.md", raw)).toBeNull();
+  });
+
+  it("keeps notes with draft: false or draft: no", () => {
+    expect(parseVaultEntry("n1.md", "---\ndraft: false\n---\nx")).not.toBeNull();
+    expect(parseVaultEntry("n2.md", "---\ndraft: no\n---\nx")).not.toBeNull();
+  });
+
+  it("hides draft and underscore keys from public frontmatter", () => {
+    const entry = parseVaultEntry(
+      "pf.md",
+      "---\ntitle: T\ndraft: false\n_secret: 1\nDraft2: 1\n---\nx"
+    ) as NoteEntry;
+    expect(Object.keys(entry.note.frontmatter).sort()).toEqual(["Draft2", "title"]);
+  });
+
+  it("still parses empty, explicit-yaml and absent frontmatter", () => {
+    expect(parseVaultEntry("e1.md", "---\n---\nbody")).not.toBeNull();
+    expect(parseVaultEntry("e2.md", "---yaml\ntitle: A\n---\nb")).not.toBeNull();
+    expect(parseVaultEntry("e3.md", "no frontmatter")).not.toBeNull();
   });
 
   it("does not populate the gray-matter cache", () => {
@@ -179,13 +245,12 @@ describe("tokenizeForMentions", () => {
 });
 
 describe("buildVaultIndex with malformed YAML", () => {
-  it("does not throw and includes the note", async () => {
+  it("does not throw and skips the note", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vault-bad-yaml-"));
     try {
       fs.writeFileSync(path.join(dir, "bad.md"), "---\ntitle: [unclosed-three\n---\nbody");
       const index = await buildVaultIndex(dir);
-      expect(index.notesBySlug["bad"]).toBeDefined();
-      expect(index.notesBySlug["bad"].frontmatter).toEqual({});
+      expect(index.notesBySlug["bad"]).toBeUndefined();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

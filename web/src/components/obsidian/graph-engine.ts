@@ -215,6 +215,10 @@ export class GraphEngine {
   async init(): Promise<void> {
     if (this.destroyed || typeof window === "undefined") return;
 
+    // CSP forbids 'unsafe-eval'; Pixi's default shader/uniform sync codegen uses
+    // `new Function`. This side-effect import installs the CSP-safe polyfills and
+    // must run before any Application/renderer is created.
+    await import("pixi.js/unsafe-eval");
     const pixi = await import("pixi.js");
     if (this.destroyed) return;
     this.pixi = pixi;

@@ -196,6 +196,30 @@ describe("VaultIndexService", () => {
     expect(slugs).toEqual(["docs2/b", "docsfile"]);
   });
 
+  it("dirty-path reads enforce the 5 MB source cap (I2)", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    write(root, "big.md", "# Big\nsmall for now");
+    write(root, "keep.md", "# Keep");
+    const svc = make({ reconcileIntervalMs: NO_RECONCILE });
+    expect(Object.keys((await svc.getVaultIndex()).notesBySlug).sort()).toEqual(["big", "keep"]);
+
+    // Grows past the cap: the watcher path re-reads it and must skip it.
+    fs.writeFileSync(path.join(root, "big.md"), Buffer.alloc(5 * 1024 * 1024 + 1, 97));
+    // A new oversized file reported only by the watcher is skipped too.
+    fs.writeFileSync(path.join(root, "new-big.md"), Buffer.alloc(5 * 1024 * 1024 + 1, 97));
+    svc.markDirty(["big.md", "new-big.md"]);
+    const index = await svc.getVaultIndex();
+    expect(Object.keys(index.notesBySlug).sort()).toEqual(["keep"]);
+    const msgs = warn.mock.calls.map((c) => c[0]);
+    expect(msgs).toContain("[vault] skipping oversized file: big.md");
+    expect(msgs).toContain("[vault] skipping oversized file: new-big.md");
+
+    // Shrinks back under the cap: indexed again.
+    write(root, "big.md", "# Big again");
+    svc.markDirty(["big.md"]);
+    expect(Object.keys((await svc.getVaultIndex()).notesBySlug).sort()).toEqual(["big", "keep"]);
+  });
+
   it("a path that turns from a file into a directory (and back) is handled", async () => {
     write(root, "thing", "asset bytes");
     const svc = make({ reconcileIntervalMs: NO_RECONCILE });
@@ -269,12 +293,12 @@ describe("VaultIndexService", () => {
 
   it("cold start is single flight: five parallel calls read each file once", async () => {
     for (let i = 0; i < 5; i++) write(root, `f${i}.md`, `# F${i}`);
-    const readFile = vi.spyOn(fs.promises, "readFile");
+    const openSpy = vi.spyOn(fs.promises, "open");
     const svc = make({ reconcileIntervalMs: NO_RECONCILE });
     const results = await Promise.all(Array.from({ length: 5 }, () => svc.getVaultIndex()));
     for (const r of results) expect(r).toBe(results[0]);
     const counts = new Map<string, number>();
-    for (const call of readFile.mock.calls) {
+    for (const call of openSpy.mock.calls) {
       const p = String(call[0]);
       counts.set(p, (counts.get(p) ?? 0) + 1);
     }
@@ -326,15 +350,14 @@ describe("VaultIndexService", () => {
     }, WAIT);
   });
 
-  it("malformed YAML: the broken note is present with empty frontmatter, others too", async () => {
+  it("malformed YAML: the broken note is skipped, others stay", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     write(root, "bad.md", "---\ntitle: [unclosed\n  : : :\n---\nbody");
     write(root, "good.md", "---\ntitle: Good\n---\nbody");
     write(root, "plain.md", "# Plain");
     const svc = make({ reconcileIntervalMs: NO_RECONCILE });
     const index = await svc.getVaultIndex();
-    expect(Object.keys(index.notesBySlug).sort()).toEqual(["bad", "good", "plain"]);
-    expect(index.notesBySlug.bad.frontmatter).toEqual({});
+    expect(Object.keys(index.notesBySlug).sort()).toEqual(["good", "plain"]);
     expect(json(index)).toEqual(json(await buildVaultIndex(root)));
   });
 
@@ -434,17 +457,17 @@ describe("VaultIndexService", () => {
     const first = await svc.getVaultIndex();
     await svc.whenIdle();
 
-    const realReadFile = fs.promises.readFile.bind(fs.promises);
+    const realOpen = fs.promises.open.bind(fs.promises);
     let release!: () => void;
     const opened = new Promise<void>((r) => (release = r));
     let entered = false;
-    vi.spyOn(fs.promises, "readFile").mockImplementation((async (...args: unknown[]) => {
+    vi.spyOn(fs.promises, "open").mockImplementation((async (...args: unknown[]) => {
       if (String(args[0]).endsWith("b.md")) {
         entered = true;
         await opened;
       }
-      return (realReadFile as (...a: unknown[]) => Promise<unknown>)(...args);
-    }) as typeof fs.promises.readFile);
+      return (realOpen as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as typeof fs.promises.open);
     write(root, "b.md", "# B");
     // Starts a reconciliation scan; it finds b.md and refreshes in the background.
     expect(await withinMs(svc.getVaultIndex(), 500)).toBe(first);
@@ -454,6 +477,57 @@ describe("VaultIndexService", () => {
     await svc.whenIdle();
     expect(Object.keys((await svc.getVaultIndex()).notesBySlug).sort()).toEqual(["a", "b"]);
   });
+
+  it("re-hashes cached files without a watcher so same-size same-mtime edits appear", async () => {
+    write(root, "a.md", "# Aaa");
+    const file = path.join(root, "a.md");
+    // Whole-second mtime so restoring it is exact (no sub-ms precision loss).
+    fs.utimesSync(file, 1_700_000_000, 1_700_000_000);
+    let t = 0;
+    const svc = make({ reconcileIntervalMs: 10, now: () => t });
+    await svc.getVaultIndex();
+    await svc.whenIdle();
+    const st = fs.statSync(file);
+    fs.writeFileSync(file, "# Bbb");
+    fs.utimesSync(file, 1_700_000_000, 1_700_000_000);
+    expect(fs.statSync(file).size).toBe(st.size);
+    expect(fs.statSync(file).mtimeMs).toBe(st.mtimeMs);
+    await vi.waitFor(async () => {
+      t += 100;
+      await svc.getVaultIndex();
+      await svc.whenIdle();
+      expect(JSON.stringify((await svc.getVaultIndex()).notesBySlug["a"])).toContain("Bbb");
+    }, { timeout: 2000, interval: 10 });
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "drops notes of a subdirectory that became unreadable without failing refreshes",
+    async () => {
+      write(root, "locked/h.md", "# H");
+      write(root, "ok.md", "# Ok");
+      let t = 0;
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const svc = make({ reconcileIntervalMs: 10, now: () => t });
+      await svc.getVaultIndex();
+      await svc.whenIdle();
+      const locked = path.join(root, "locked");
+      try {
+        fs.chmodSync(locked, 0o000);
+        await vi.waitFor(async () => {
+          t += 100;
+          await svc.getVaultIndex();
+          await svc.whenIdle();
+          const slugs = Object.keys((await svc.getVaultIndex()).notesBySlug);
+          expect(slugs).toContain("ok");
+          expect(slugs).not.toContain("locked/h");
+        }, { timeout: 2000, interval: 10 });
+        const failed = warn.mock.calls.filter((c) => String(c[0]).includes("incremental refresh failed"));
+        expect(failed).toEqual([]);
+      } finally {
+        fs.chmodSync(locked, 0o755);
+      }
+    }
+  );
 
   it("a targeted dirty path marked during a full rescan is still awaited", async () => {
     write(root, "a.md", "# A");
@@ -542,19 +616,19 @@ describe("VaultIndexService", () => {
     const svc = make({ reconcileIntervalMs: NO_RECONCILE });
     await svc.getVaultIndex();
 
-    const realReadFile = fs.promises.readFile.bind(fs.promises);
+    const realOpen = fs.promises.open.bind(fs.promises);
     let gate!: () => void;
     const opened = new Promise<void>((r) => (gate = r));
     let marked = false;
-    vi.spyOn(fs.promises, "readFile").mockImplementation((async (...args: unknown[]) => {
+    vi.spyOn(fs.promises, "open").mockImplementation((async (...args: unknown[]) => {
       if (!marked && String(args[0]).endsWith("a.md")) {
         marked = true;
         write(root, "b.md", "# B");
         svc.markDirty(["b.md"]);
         gate();
       }
-      return (realReadFile as (...a: unknown[]) => Promise<unknown>)(...args);
-    }) as typeof fs.promises.readFile);
+      return (realOpen as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as typeof fs.promises.open);
 
     write(root, "a.md", "# A2");
     svc.markDirty(["a.md"]);
@@ -712,13 +786,13 @@ describe("VaultIndexService", () => {
     const bPath = path.join(root, "b.md");
     let locked = true;
     if (process.getuid?.() === 0) {
-      const real = fs.promises.readFile.bind(fs.promises);
-      vi.spyOn(fs.promises, "readFile").mockImplementation((async (...args: unknown[]) => {
+      const real = fs.promises.open.bind(fs.promises);
+      vi.spyOn(fs.promises, "open").mockImplementation((async (...args: unknown[]) => {
         if (locked && String(args[0]) === bPath) {
           throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
         }
         return (real as (...a: unknown[]) => Promise<unknown>)(...args);
-      }) as typeof fs.promises.readFile);
+      }) as typeof fs.promises.open);
     } else {
       fs.chmodSync(bPath, 0o000);
     }

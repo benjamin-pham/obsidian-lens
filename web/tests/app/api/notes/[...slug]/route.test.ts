@@ -92,4 +92,45 @@ describe("on-demand note API route", () => {
     );
     expect(draft.status).toBe(404);
   });
+
+  it("sets the Cache-Control policy: 200 short public TTL, 404 no-store, dev no-store", async () => {
+    const handler = createNoteGetHandler(fakeVaultDir);
+    const ok = await handler(new Request("http://localhost/api/notes/Projects/Ghi"), {
+      params: Promise.resolve({ slug: ["Projects", "Ghi%20ch%C3%BA"] }),
+    });
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toBe("public, max-age=30, stale-while-revalidate=30");
+
+    const missing = await handler(new Request("http://localhost/api/notes/nope"), {
+      params: Promise.resolve({ slug: ["nope"] }),
+    });
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
+
+    const empty = await handler(new Request("http://localhost/api/notes/"), {
+      params: Promise.resolve({ slug: [] }),
+    });
+    expect(empty.status).toBe(404);
+    expect(empty.headers.get("cache-control")).toBe("no-store");
+
+    vi.stubEnv("NODE_ENV", "development");
+    const dev = await handler(new Request("http://localhost/api/notes/Projects/Ghi"), {
+      params: Promise.resolve({ slug: ["Projects", "Ghi%20ch%C3%BA"] }),
+    });
+    expect(dev.status).toBe(200);
+    expect(dev.headers.get("cache-control")).toBe("no-store");
+    vi.unstubAllEnvs();
+  });
+
+  it("returns 500 no-store (not an uncaught throw) when the index cannot be built", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const notADir = path.join(tmpRoot, "plain-file");
+    fs.writeFileSync(notADir, "x");
+    const handler = createNoteGetHandler(notADir);
+    const res = await handler(new Request("http://localhost/api/notes/x"), {
+      params: Promise.resolve({ slug: ["x"] }),
+    });
+    expect(res.status).toBe(500);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+  });
 });

@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { unstable_rethrow } from "next/navigation";
+import type { VaultIndex } from "@/lib/obsidian/types";
+import { buildVaultIndex } from "@/lib/obsidian/vault";
+import { getVaultIndex } from "@/lib/obsidian/vault-service";
 
 const MIME_TYPES: Record<string, string> = {
   ".png": "image/png",
@@ -74,7 +78,7 @@ function passesSymlinkEscapeCheck(
   try {
     realVaultRoot = fs.realpathSync(vaultRoot);
   } catch {
-    return true;
+    return false;
   }
 
   const realRootPrefix = realVaultRoot.endsWith(path.sep)
@@ -165,51 +169,137 @@ export function resolveSafeAssetPath(
 const BLOCKED_SOURCE_EXTENSIONS = new Set([".md", ".canvas"]);
 
 const SVG_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+/** Other assets: only framable by this app (PDF embeds). next.config sets no CSP on /api/assets. */
+const ASSET_CSP = "frame-ancestors 'self'";
 
 function getMimeType(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   return MIME_TYPES[ext] ?? "application/octet-stream";
 }
 
-export async function GET(
-  _req: Request,
-  context: { params: Promise<{ path: string[] }> }
-): Promise<Response> {
-  const { path: segments = [] } = await context.params;
-  const resolvedPath = resolveSafeAssetPath(segments);
-
-  if (!resolvedPath) {
-    return new Response("Forbidden", { status: 403 });
-  }
-
-  const extension = path.extname(resolvedPath).toLowerCase();
-  if (BLOCKED_SOURCE_EXTENSIONS.has(extension)) {
-    return new Response("Not Found", { status: 404 });
-  }
-
-  let stat: fs.Stats;
-  try {
-    stat = await fs.promises.stat(/*turbopackIgnore: true*/ resolvedPath);
-  } catch {
-    return new Response("Not Found", { status: 404 });
-  }
-
-  if (!stat.isFile()) {
-    return new Response("Not Found", { status: 404 });
-  }
-
-  const stream = fs.createReadStream(/*turbopackIgnore: true*/ resolvedPath);
-  const body = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
-
-  const headers: Record<string, string> = {
-    "Content-Type": getMimeType(resolvedPath),
-    "Content-Length": String(stat.size),
-    "Cache-Control": "public, max-age=60",
-    "X-Content-Type-Options": "nosniff",
-  };
-  if (extension === ".svg") {
-    headers["Content-Security-Policy"] = SVG_CSP;
-  }
-
-  return new Response(body, { status: 200, headers });
+/** Every asset failure looks the same, so responses do not reveal whether a file exists. */
+function notFound(): Response {
+  return new Response("Not Found", {
+    status: 404,
+    headers: { "Cache-Control": "no-store" },
+  });
 }
+
+/** True when a real path is unsafe to serve (source file, hidden segment, NTFS-style name). */
+function isUnsafeRealPath(realVaultRoot: string, realTarget: string): boolean {
+  if (BLOCKED_SOURCE_EXTENSIONS.has(path.extname(realTarget).toLowerCase())) return true;
+  const parts = path.relative(realVaultRoot, realTarget).split(path.sep);
+  if (parts.some((part) => part.length === 0 || part.startsWith(".") || part === "..")) return true;
+  const name = parts[parts.length - 1];
+  return name.endsWith(".") || name.endsWith(" ") || parts.some((part) => part.includes(":"));
+}
+
+/**
+ * Factory for the `/api/assets/[...path]` GET handler. Serves only attachments
+ * a published note or canvas references (`VaultIndex.publishedAssets`), opened
+ * without following symlinks and streamed from the verified handle.
+ */
+export function createAssetGetHandler(
+  vaultDir?: string,
+  getIndex: () => Promise<VaultIndex> = vaultDir
+    ? () => buildVaultIndex(vaultDir)
+    : getVaultIndex
+) {
+  return async function GET(
+    _req: Request,
+    context: { params: Promise<{ path: string[] }> }
+  ): Promise<Response> {
+    // Next.js passes catch-all params already percent-decoded (verified on
+    // 16.5: `/a%2525b` arrives as "a%25b"), so they are not decoded again.
+    const { path: segments = [] } = await context.params;
+    if (
+      !Array.isArray(segments) ||
+      segments.length === 0 ||
+      segments.some((segment) => typeof segment !== "string")
+    ) {
+      return notFound();
+    }
+
+    let index: VaultIndex;
+    try {
+      index = await getIndex();
+    } catch (error) {
+      unstable_rethrow(error);
+      console.error("[assets] failed to load the vault index", error);
+      return new Response("Internal Server Error", {
+        status: 500,
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
+
+    // Published key is the NFC path; the value is the on-disk path to open.
+    const diskRelPath = index.publishedAssets.get(
+      segments.map((segment) => segment.normalize("NFC")).join("/")
+    );
+    if (diskRelPath === undefined) return notFound();
+
+    // resolveSafeAssetPath expects URL-encoded segments.
+    const lexicalPath = resolveSafeAssetPath(
+      diskRelPath.split("/").map((segment) => encodeURIComponent(segment)),
+      vaultDir
+    );
+    if (!lexicalPath) return notFound();
+
+    const vaultRoot = path.resolve(
+      /*turbopackIgnore: true*/ vaultDir ??
+        path.resolve(/*turbopackIgnore: true*/ process.cwd(), "../knowledge")
+    );
+    let realVaultRoot: string;
+    let realTarget: string;
+    try {
+      realVaultRoot = await fs.promises.realpath(/*turbopackIgnore: true*/ vaultRoot);
+      realTarget = await fs.promises.realpath(/*turbopackIgnore: true*/ lexicalPath);
+    } catch {
+      return notFound();
+    }
+    // Any symlinked component below the vault root (even one pointing back
+    // inside the vault) makes the real path differ from the lexical one.
+    if (realTarget !== path.join(realVaultRoot, path.relative(vaultRoot, lexicalPath))) {
+      return notFound();
+    }
+    if (isUnsafeRealPath(realVaultRoot, realTarget)) return notFound();
+
+    let handle: fs.promises.FileHandle;
+    try {
+      handle = await fs.promises.open(
+        /*turbopackIgnore: true*/ lexicalPath,
+        fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
+      );
+    } catch {
+      return notFound();
+    }
+
+    let stat: fs.Stats;
+    try {
+      stat = await handle.stat();
+    } catch {
+      await handle.close().catch(() => {});
+      return notFound();
+    }
+    if (!stat.isFile()) {
+      await handle.close().catch(() => {});
+      return notFound();
+    }
+
+    const stream = handle.createReadStream();
+    const body = Readable.toWeb(stream) as ReadableStream<Uint8Array>;
+
+    const extension = path.extname(realTarget).toLowerCase();
+    const headers: Record<string, string> = {
+      "Content-Type": getMimeType(realTarget),
+      "Content-Length": String(stat.size),
+      "Cache-Control": "public, max-age=60",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": extension === ".svg" ? SVG_CSP : ASSET_CSP,
+    };
+
+    return new Response(body, { status: 200, headers });
+  };
+}
+
+export const GET = createAssetGetHandler();

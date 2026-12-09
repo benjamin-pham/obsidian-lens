@@ -121,6 +121,9 @@ function needsRetry(diskPath: string, rec: CacheRecord): boolean {
   return rec.entry === null && classifyVaultPath(diskPath) !== "asset";
 }
 
+/** Cached files re-hashed per reconcile round when no watcher is running. */
+const REHASH_BATCH = 50;
+
 function isStale(f: ScannedFile, rec: CacheRecord | undefined): boolean {
   return !rec || rec.mtimeMs !== f.mtimeMs || rec.size !== f.size || needsRetry(f.diskPath, rec);
 }
@@ -251,6 +254,7 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
     return job;
   };
   let lastReconcile = 0;
+  let rehashCursor = "";
   // Consecutive failed refresh rounds (or cold starts) and the time before
   // which none is retried.
   let failures = 0;
@@ -318,7 +322,7 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
         (st) => st.isDirectory(),
         (error) => {
           const code = errCode(error);
-          if (code === "ENOENT" || code === "ENOTDIR") return false;
+          if (code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM") return false;
           throw error;
         }
       );
@@ -346,12 +350,23 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
       st = await fs.promises.lstat(path.join(root, ...p.split("/")));
     } catch (error) {
       const code = errCode(error);
-      if (code === "ENOENT" || code === "ENOTDIR") return { kind: "gone", path: p };
+      // EACCES/EPERM: unreadable counts as gone, consistent with the scan skip.
+      if (code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM") {
+        return { kind: "gone", path: p };
+      }
       throw error;
     }
     // p itself was lstat'ed (not a symlink) and its ancestors are real dirs,
     // so scanning under it cannot leave the vault.
-    if (st.isDirectory()) return { kind: "dir", path: p, files: await scanVaultFiles(root, p) };
+    if (st.isDirectory()) {
+      try {
+        return { kind: "dir", path: p, files: await scanVaultFiles(root, p) };
+      } catch (error) {
+        const code = errCode(error);
+        if (code === "EACCES" || code === "EPERM") return { kind: "gone", path: p };
+        throw error;
+      }
+    }
     if (st.isFile()) {
       return {
         kind: "file",
@@ -509,6 +524,17 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
           if (isStale(f, cache.get(f.diskPath))) changed.push(f.diskPath);
         }
         for (const key of cache.keys()) if (!seen.has(key)) changed.push(key);
+        // Without a watcher, same-size same-mtime edits are invisible to isStale:
+        // re-hash a rotating batch of cached files each round.
+        if (!watcher) {
+          const keys = [...cache.keys()].filter((k) => seen.has(k)).sort();
+          if (keys.length > 0) {
+            const start = lowerBound(keys, rehashCursor);
+            const n = Math.min(REHASH_BATCH, keys.length);
+            for (let i = 0; i < n; i++) changed.push(keys[(start + i) % keys.length]);
+            rehashCursor = keys[(start + n - 1) % keys.length] + "\0";
+          }
+        }
         // Background work: requests are not made to wait for these (spec 4.3).
         if (changed.length > 0) markDirty(changed, false);
       } catch (error) {

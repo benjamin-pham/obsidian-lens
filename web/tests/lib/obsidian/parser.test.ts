@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { parseNoteMarkdown } from "@/lib/obsidian/parser";
+import {
+  extractHeadingSection,
+  matchTrailingBlockId,
+  parseAtxHeading,
+  parseNoteMarkdown,
+} from "@/lib/obsidian/parser";
 import type { ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
 
 function makeNote(
@@ -41,6 +46,7 @@ function makeIndex(
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName,
+    publishedAssets: new Map<string, string>(),
   };
 }
 
@@ -418,6 +424,9 @@ describe("parseNoteMarkdown", () => {
 
     expect(result.html).toContain("obsidian-pdf-embed");
     expect(result.html).toContain('src="/api/assets/docs/guide.pdf#page=3"');
+    // Same-origin PDF embeds stay unsandboxed so Chromium's PDF viewer loads.
+    expect(result.html).toMatch(/<iframe src="\/api\/assets\/docs\/guide\.pdf#page=3"[^>]*>/);
+    expect(result.html).not.toContain("sandbox");
     expect(result.html).toContain('<video controls preload="metadata" src="/api/assets/media/demo.mp4"');
     expect(result.html).toContain('<audio controls preload="metadata" src="/api/assets/media/voice.mp3"');
   });
@@ -566,5 +575,200 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).toContain(
       '<a href="/notes/Projects/Flow.canvas">My Board</a>'
     );
+  });
+});
+
+describe("linear heading and block-id helpers (F6, F7)", () => {
+  function ms(fn: () => unknown): number {
+    const t = performance.now();
+    fn();
+    return performance.now() - t;
+  }
+
+  it("parseAtxHeading is linear on long whitespace runs", () => {
+    expect(ms(() => parseAtxHeading("#" + " ".repeat(65536) + "x"))).toBeLessThan(50);
+    expect(ms(() => parseAtxHeading("#" + " ".repeat(65536)))).toBeLessThan(50);
+  });
+
+  it("extractHeadingSection is linear on long whitespace runs", () => {
+    const raw = "## a" + " ".repeat(65536) + "#\n";
+    expect(ms(() => extractHeadingSection(raw, "a"))).toBeLessThan(50);
+  });
+
+  it("matchTrailingBlockId is linear on long whitespace runs", () => {
+    expect(ms(() => matchTrailingBlockId("a" + " ".repeat(65536) + "^"))).toBeLessThan(50);
+  });
+
+  it("parseAtxHeading parity", () => {
+    expect(parseAtxHeading("## Title ##")).toEqual({ level: 2, text: "Title" });
+    expect(parseAtxHeading("## Title ^abc")?.text).toBe("Title");
+    expect(parseAtxHeading("#NoSpace")).toBeNull();
+    expect(parseAtxHeading("#\tTab")).toEqual({ level: 1, text: "Tab" });
+    expect(parseAtxHeading("####### seven")).toBeNull();
+    expect(parseAtxHeading("#")).toBeNull();
+    expect(parseAtxHeading("# ")).toBeNull();
+    expect(parseAtxHeading("## Title#")?.text).toBe("Title");
+    expect(parseAtxHeading("# #")?.text).toBe("#");
+    expect(parseAtxHeading("# a #b")?.text).toBe("a #b");
+    expect(parseAtxHeading("# Title   ")?.text).toBe("Title");
+  });
+
+  it("matchTrailingBlockId parity", () => {
+    expect(matchTrailingBlockId("para ^id-1  ")).toEqual({ id: "id-1", before: "para" });
+    expect(matchTrailingBlockId("x^id")).toBeNull();
+    expect(matchTrailingBlockId("a  ^id")).toEqual({ id: "id", before: "a" });
+  });
+});
+
+describe("embed expansion budget and token safety (F4)", () => {
+  const C_MARKER = "CMARKERLEAFCONTENT";
+
+  it("caps fan-out at 100 resolved embeds per render and shows the limit notice", async () => {
+    const cBody = `${C_MARKER} ${"x".repeat(10 * 1024)}`;
+    const c = makeNote("C", cBody);
+    const b = makeNote("B", Array.from({ length: 20 }, () => "![[C]]").join("\n\n"));
+    const a = makeNote("A", Array.from({ length: 20 }, () => "![[B]]").join("\n\n"));
+    const index = makeIndex([a, b, c]);
+
+    const start = performance.now();
+    const result = await parseNoteMarkdown(a.rawContent, "A", index);
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(2000);
+    const resolvedEmbeds =
+      result.html.match(/class="obsidian-embed" data-embed-slug=/g)?.length ?? 0;
+    // Every resolved note embed (B and C) counts toward the 100 budget:
+    // 4 full B copies (4 + 80) + a 5th B (1) whose first 15 C embeds fit.
+    expect(resolvedEmbeds).toBe(100);
+    expect(result.html.match(new RegExp(C_MARKER, "g"))?.length ?? 0).toBe(95);
+    expect(result.html).toContain("Embed limit reached");
+    expect(result.html).toContain('<span class="embed-limit">');
+  });
+
+  it("charges the byte budget with emitted HTML, not source length", async () => {
+    // 2 MB of source that renders to almost nothing (an Obsidian comment):
+    // three copies are far below 5 MB of HTML, so none hits the limit.
+    const big = makeNote(
+      "Big",
+      `${C_MARKER}\n\n%%${"y".repeat(2 * 1024 * 1024)}%%`
+    );
+    const root = makeNote("Root", "![[Big]]\n\n![[Big]]\n\n![[Big]]");
+    const index = makeIndex([big, root]);
+
+    const result = await parseNoteMarkdown(root.rawContent, "Root", index);
+
+    expect(result.html.match(new RegExp(C_MARKER, "g"))?.length ?? 0).toBe(3);
+    expect(result.html).not.toContain("Embed limit reached");
+  });
+
+  it("renders injected token-like text literally without substituting embeds", async () => {
+    const injected = makeNote(
+      "B",
+      "OBSIDIANEMBEDTOKENITEM0END\n\nOBSIDIANEMBEDTOKENITEM1END\n\nOBSIDIANEMBED"
+    );
+    const root = makeNote("A", "![[B]]\n\n![[B]]");
+    const index = makeIndex([injected, root]);
+
+    const result = await parseNoteMarkdown(root.rawContent, "A", index);
+
+    expect(result.html.match(/data-embed-slug="B"/g)?.length ?? 0).toBe(2);
+    expect(result.html.match(/OBSIDIANEMBEDTOKENITEM0END/g)?.length ?? 0).toBe(2);
+    expect(result.html.match(/OBSIDIANEMBEDTOKENITEM1END/g)?.length ?? 0).toBe(2);
+    expect(result.html).not.toContain("embed-limit");
+
+    const direct = await parseNoteMarkdown(
+      "Text OBSIDIANEMBEDTOKENITEM0END and OBSIDIANEMBED here.",
+      "solo",
+      makeIndex([])
+    );
+    expect(direct.html).toContain(
+      "Text OBSIDIANEMBEDTOKENITEM0END and OBSIDIANEMBED here."
+    );
+    expect(direct.html).not.toContain("obsidian-embed");
+  });
+
+  it("charges emitted asset HTML against the byte budget (asset-heavy child)", async () => {
+    const assetChild = makeNote(
+      "B",
+      Array.from({ length: 400 }, () => "![[a.pdf]]").join("\n")
+    );
+    const root = makeNote(
+      "A",
+      Array.from({ length: 60 }, () => "![[B]]").join("\n\n")
+    );
+    const index = makeIndex([assetChild, root], { "a.pdf": "a.pdf" });
+
+    const start = performance.now();
+    const result = await parseNoteMarkdown(root.rawContent, "A", index);
+    const elapsed = performance.now() - start;
+
+    // Most of the time is the final sanitize pass over ~5 MB of output,
+    // which any render reaching the budget pays; size is the real assertion.
+    expect(elapsed).toBeLessThan(6000);
+    expect(result.html.length).toBeLessThan(5.5 * 1024 * 1024);
+    expect(result.html.length).toBeGreaterThan(4 * 1024 * 1024);
+    expect(result.html).toContain("Embed limit reached");
+  }, 15000);
+
+  it("does not count asset embeds toward the 100-embed limit (galleries)", async () => {
+    const gallery = Array.from({ length: 150 }, (_, i) => `![[p${i}.png]]`).join(
+      "\n\n"
+    );
+    const result = await parseNoteMarkdown(gallery, "G", makeIndex([]));
+
+    expect(result.html.match(/<img /g)?.length ?? 0).toBe(150);
+    expect(result.html).not.toContain("embed-limit");
+  });
+
+  it("slices a repeated missing subpath once instead of per embed", async () => {
+    const big = makeNote(
+      "Big",
+      Array.from({ length: 20000 }, (_, i) => `line ${i} filler text`).join("\n")
+    );
+    const root = makeNote(
+      "Root",
+      Array.from({ length: 400 }, () => "![[Big#nope]]").join("\n\n")
+    );
+    const index = makeIndex([big, root]);
+
+    const start = performance.now();
+    const result = await parseNoteMarkdown(root.rawContent, "Root", index);
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(1500);
+    expect(result.html).toContain("Section not found");
+  });
+
+  it("bounds distinct missing subpaths by the embed budget", async () => {
+    const big = makeNote(
+      "Big",
+      Array.from({ length: 25000 }, (_, i) => `line ${i} filler text`).join("\n")
+    );
+    const root = makeNote(
+      "Root",
+      Array.from({ length: 400 }, (_, i) => `![[Big#nope${i}]]`).join("\n\n")
+    );
+    const index = makeIndex([big, root]);
+
+    const start = performance.now();
+    const result = await parseNoteMarkdown(root.rawContent, "Root", index);
+    const elapsed = performance.now() - start;
+
+    expect(elapsed).toBeLessThan(2000);
+    expect(result.html.match(/Section not found/g)?.length ?? 0).toBe(100);
+    expect(result.html).toContain("Embed limit reached");
+  });
+
+  it("renders a leaf embedded twice both times without limit or cycle wrappers (Review Focus 3)", async () => {
+    const leaf = makeNote("B", "Leaf B body text");
+    const root = makeNote("A", "First ![[B]]\n\n![[B]]");
+    const index = makeIndex([leaf, root]);
+
+    const result = await parseNoteMarkdown(root.rawContent, "A", index);
+
+    expect(result.html.match(/Leaf B body text/g)?.length ?? 0).toBe(2);
+    expect(result.html).not.toContain("embed-limit");
+    expect(result.html).not.toContain("obsidian-embed-cycle");
+    expect(result.html).not.toMatch(/cycle/i);
   });
 });

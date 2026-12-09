@@ -253,7 +253,7 @@ export function HoverPreview({
         )}
         {data && (
           <div
-            className="obsidian-prose text-sm"
+            className="obsidian-prose vault-content text-sm"
             dangerouslySetInnerHTML={{ __html: data.html }}
           />
         )}

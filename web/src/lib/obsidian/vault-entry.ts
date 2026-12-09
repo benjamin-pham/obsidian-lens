@@ -9,8 +9,10 @@ import {
   normalizeFrontmatterRecord,
   normalizeUnicode,
   parseFrontmatter,
+  publicFrontmatter,
   parseStringList,
   stripMdExtension,
+  stripObsidianComments,
 } from "./vault-text";
 
 export interface ExtractedLink {
@@ -35,6 +37,8 @@ export interface CanvasEntry {
 export interface AssetEntry {
   kind: "asset";
   relPath: string;
+  /** On-disk relative path when it differs from `relPath` (e.g. NFD names). */
+  diskPath?: string;
 }
 
 export type VaultEntry = NoteEntry | CanvasEntry | AssetEntry;
@@ -134,11 +138,31 @@ export function compareVaultPaths(a: string, b: string): number {
   return compareSegments(a.split("/"), b.split("/"));
 }
 
-function parseNote(relPath: string, rawFile: string): NoteEntry | null {
-  // Malformed frontmatter yields empty data and the raw file as body.
-  const { data, content } = parseFrontmatter(rawFile);
+const warnedInvalidFrontmatter = new Set<string>();
 
-  if (data.draft === true) {
+function isDraft(data: Record<string, unknown>): boolean {
+  for (const [key, value] of Object.entries(data)) {
+    if (key.toLowerCase() !== "draft") continue;
+    if (value === true) return true;
+    if (typeof value === "string" && value.trim().toLowerCase() === "true") return true;
+  }
+  return false;
+}
+
+function parseNote(relPath: string, rawFile: string): NoteEntry | null {
+  const { data, content, parseError } = parseFrontmatter(rawFile);
+
+  if (parseError) {
+    if (!warnedInvalidFrontmatter.has(relPath)) {
+      warnedInvalidFrontmatter.add(relPath);
+      console.warn(`[vault] skipping note with invalid frontmatter: ${relPath}`);
+    }
+    return null;
+  }
+  // Parsed fine: forget an earlier warning so breaking it again warns again.
+  warnedInvalidFrontmatter.delete(relPath);
+
+  if (isDraft(data)) {
     return null;
   }
 
@@ -167,7 +191,7 @@ function parseNote(relPath: string, rawFile: string): NoteEntry | null {
     typeof data.description === "string" && data.description.trim().length > 0
       ? normalizeUnicode(data.description.trim())
       : undefined;
-  const frontmatter = normalizeFrontmatterRecord(data);
+  const frontmatter = normalizeFrontmatterRecord(publicFrontmatter(data));
   const { wordCount, charCount } = countNoteStats(content);
 
   const note: ObsidianNote = {
@@ -191,18 +215,21 @@ function parseNote(relPath: string, rawFile: string): NoteEntry | null {
     kind: "note",
     relPath,
     note,
-    links: extractWikiLinksFromMarkdown(content),
+    links: extractWikiLinksFromMarkdown(stripObsidianComments(content)),
     mentionTokens: mention.tokens,
   };
 }
 
 export function parseVaultEntry(
   relPath: string,
-  content: string | null
+  content: string | null,
+  diskPath?: string
 ): VaultEntry | null {
   const kind = classifyVaultPath(relPath);
   if (kind === "asset") {
-    return { kind: "asset", relPath };
+    return diskPath !== undefined && diskPath !== relPath
+      ? { kind: "asset", relPath, diskPath }
+      : { kind: "asset", relPath };
   }
   const text = content ?? "";
   if (kind === "note") {

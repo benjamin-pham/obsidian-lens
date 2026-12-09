@@ -20,12 +20,55 @@ describe("vault-scan", () => {
     vi.restoreAllMocks();
   });
 
+  it.skipIf(process.getuid?.() === 0)("skips an unreadable subdirectory", async () => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "vault-scan-perm-"));
+    const locked = path.join(d, "locked");
+    try {
+      fs.writeFileSync(path.join(d, "ok.md"), "# ok");
+      fs.mkdirSync(locked);
+      fs.writeFileSync(path.join(locked, "hidden.md"), "# h");
+      fs.chmodSync(locked, 0o000);
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      const files = await scanVaultFiles(d);
+      expect(files.map((f) => f.relPath)).toEqual(["ok.md"]);
+    } finally {
+      fs.chmodSync(locked, 0o755);
+      fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
   it("returns [] for a missing root or missing under, rethrows for a file root", async () => {
     expect(await scanVaultFiles(path.join(dir, "nope"))).toEqual([]);
     expect(await scanVaultFiles(dir, "nope")).toEqual([]);
     const f = path.join(dir, "file.md");
     fs.writeFileSync(f, "x");
     await expect(scanVaultFiles(f)).rejects.toThrow();
+  });
+
+  it("omits .md/.canvas files over 5 MB and warns once per path", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fs.writeFileSync(path.join(dir, "big.md"), Buffer.alloc(5 * 1024 * 1024 + 1, 97));
+    fs.writeFileSync(path.join(dir, "big.canvas"), Buffer.alloc(5 * 1024 * 1024 + 1, 97));
+    fs.writeFileSync(path.join(dir, "edge.md"), Buffer.alloc(5 * 1024 * 1024, 97));
+    fs.writeFileSync(path.join(dir, "small.md"), "0123456789");
+    const files = await scanVaultFiles(dir);
+    expect(files.map((f) => f.relPath).sort()).toEqual(["edge.md", "small.md"]);
+    await scanVaultFiles(dir);
+    const msgs = warn.mock.calls.map((c) => c[0]);
+    expect(msgs.filter((m) => m === "[vault] skipping oversized file: big.md")).toHaveLength(1);
+    expect(msgs.filter((m) => m === "[vault] skipping oversized file: big.canvas")).toHaveLength(1);
+  });
+
+  it("readVaultEntry checks the size of the opened file, not the scanned size", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fs.writeFileSync(path.join(dir, "grown.md"), "# small");
+    const [file] = await scanVaultFiles(dir);
+    expect(file.relPath).toBe("grown.md");
+    fs.writeFileSync(path.join(dir, "grown.md"), Buffer.alloc(5 * 1024 * 1024 + 1, 97));
+    expect(await readVaultEntry(dir, file)).toBeNull();
+    expect(warn.mock.calls.map((c) => c[0])).toContain("[vault] skipping oversized file: grown.md");
+    fs.writeFileSync(path.join(dir, "grown.md"), Buffer.alloc(5 * 1024 * 1024, 97));
+    expect(await readVaultEntry(dir, file)).not.toBeNull();
   });
 
   it("skips dot segments and symlinks; reports mtime and size", async () => {

@@ -217,5 +217,18 @@ describe("CanvasViewer", () => {
     expect(event.defaultPrevented).toBe(true);
     expect(resetBtn.textContent).toBe("110%");
   });
+
+  it("shows a placeholder for an unresolved file node", () => {
+    const parsed: ParsedCanvas = {
+      bounds: { minX: 0, minY: 0, maxX: 200, maxY: 100, width: 200, height: 100 },
+      nodes: [
+        { id: "u", type: "file", x: 0, y: 0, width: 200, height: 100, fileKind: "note" },
+      ],
+      edges: [],
+    };
+    render(<CanvasViewer canvas={sampleCanvas} parsed={parsed} />);
+    expect(screen.getAllByText("Ghi chú không khả dụng").length).toBeGreaterThan(0);
+    expect(screen.queryByText("File not found")).toBeNull();
+  });
 });
 

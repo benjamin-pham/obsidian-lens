@@ -122,7 +122,7 @@ export function GraphNodePreview({
         )}
         {data && (
           <div
-            className="obsidian-prose prose prose-sm dark:prose-invert max-w-none text-xs"
+            className="obsidian-prose vault-content prose prose-sm dark:prose-invert max-w-none text-xs"
             dangerouslySetInnerHTML={{ __html: data.html }}
           />
         )}

@@ -9,13 +9,231 @@ import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
 import remarkWikiLink from "remark-wiki-link";
 import { unified } from "unified";
-import type { HeadingItem, ParsedNote, VaultIndex } from "./types";
+import type { HeadingItem, ObsidianNote, ParsedNote, VaultIndex } from "./types";
 import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
 
 import { sanitizeRenderedHtml } from "./sanitize";
 export type { HeadingItem, ParsedNote } from "./types";
 
 const MAX_EMBED_DEPTH = 2;
+const MAX_EMBEDS_PER_RENDER = 100;
+const MAX_EMBED_BYTES_PER_RENDER = 5 * 1024 * 1024;
+const EMBED_LIMIT_HTML =
+  '<span class="embed-limit">Embed limit reached</span>';
+
+/**
+ * Shared by one top-level render (a note, or every node of one canvas) and
+ * every embed it expands (F4).
+ * - `embedsLeft` counts note embeds only; asset embeds do not use it.
+ * - `bytesLeft` is charged with the HTML each embed inserts (note children
+ *   and asset markup).
+ * - `memoMeta` records, per memo key, the embeds and HTML bytes the child
+ *   consumed when first rendered and the depth/ancestry it was rendered under,
+ *   so a memo hit re-charges that cost and is reused only where it would
+ *   render identically.
+ * - `slices` caches `#heading` / `#^block` slices (including "not found");
+ *   every cache miss consumes one embed. `stripped` caches each target's
+ *   comment-stripped source by slug.
+ * - `limitHits` counts emitted limit notices; once non-zero the budget is
+ *   reached and every further embed renders the notice.
+ */
+export interface EmbedRenderContext {
+  tokenPrefix: string;
+  embedsLeft: number;
+  bytesLeft: number;
+  memo: Map<string, Promise<ParsedNote>>;
+  memoMeta: Map<string, { embeds: number; bytes: number; scope: string }>;
+  slices: Map<string, string | null>;
+  stripped: Map<string, string>;
+  limitHits: number;
+}
+
+export function createEmbedRenderContext(): EmbedRenderContext {
+  return {
+    tokenPrefix: "OBSIDIANEMBED" + crypto.randomUUID().replaceAll("-", ""),
+    embedsLeft: MAX_EMBEDS_PER_RENDER,
+    bytesLeft: MAX_EMBED_BYTES_PER_RENDER,
+    memo: new Map(),
+    memoMeta: new Map(),
+    slices: new Map(),
+    stripped: new Map(),
+    limitHits: 0,
+  };
+}
+
+function setEmbedLimit(
+  placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
+  token: string,
+  ctx: EmbedRenderContext
+): string {
+  ctx.limitHits += 1;
+  placeholders.set(token, {
+    blockHtml: EMBED_LIMIT_HTML,
+    inlineHtml: EMBED_LIMIT_HTML,
+  });
+  return token;
+}
+
+/** Charges `bytes` of inserted HTML; false once the byte budget is reached. */
+function chargeEmbedBytes(ctx: EmbedRenderContext, bytes: number): boolean {
+  if (ctx.limitHits > 0 || ctx.bytesLeft <= 0 || bytes > ctx.bytesLeft) {
+    return false;
+  }
+  ctx.bytesLeft -= bytes;
+  return true;
+}
+
+function embedBudgetReached(ctx: EmbedRenderContext): boolean {
+  return ctx.limitHits > 0 || ctx.embedsLeft < 1 || ctx.bytesLeft <= 0;
+}
+
+function embedMemoKey(slug: string, ref: string): string {
+  return `${slug}\u0000${ref ? `#${ref}` : ""}`;
+}
+
+/**
+ * Returns the `#heading` / `#^block` slice of a note (null when missing).
+ * A cache miss consumes one embed (the caller has checked the budget), so
+ * distinct refs are bounded by MAX_EMBEDS_PER_RENDER.
+ */
+function sliceNoteForRef(
+  note: ObsidianNote,
+  ref: string,
+  ctx: EmbedRenderContext
+): { sliced: string | null; charged: boolean } {
+  const key = embedMemoKey(note.slug, ref);
+  if (ctx.slices.has(key)) {
+    return { sliced: ctx.slices.get(key) ?? null, charged: false };
+  }
+  ctx.embedsLeft -= 1;
+  let clean = ctx.stripped.get(note.slug);
+  if (clean === undefined) {
+    clean = stripObsidianComments(note.rawContent);
+    ctx.stripped.set(note.slug, clean);
+  }
+  const sliced = ref.startsWith("^")
+    ? extractBlockById(clean, ref)
+    : extractHeadingSection(clean, ref);
+  ctx.slices.set(key, sliced);
+  return { sliced, charged: true };
+}
+
+/**
+ * Renders a note (or slice) as a budgeted, memoized child of the current
+ * render. `overheadBytes` is the wrapper markup the caller adds around the
+ * child HTML. Returns null when the budget cannot cover it.
+ */
+async function renderBudgetedChild(
+  note: ObsidianNote,
+  memoKey: string,
+  content: string,
+  index: VaultIndex,
+  childDepth: number,
+  childVisited: Set<string>,
+  overheadBytes: number,
+  alreadyCharged: boolean,
+  ctx: EmbedRenderContext
+): Promise<ParsedNote | null> {
+  const scope = `${childDepth}\u0000${[...childVisited].sort().join("\u0000")}`;
+  const cached = ctx.memo.get(memoKey);
+  const meta = ctx.memoMeta.get(memoKey);
+
+  if (
+    !alreadyCharged &&
+    cached &&
+    meta &&
+    meta.scope === scope &&
+    ctx.embedsLeft >= 1 + meta.embeds &&
+    meta.bytes + overheadBytes <= ctx.bytesLeft
+  ) {
+    // Memo hit: charge this embed plus everything the cached child expanded
+    // and the full inserted HTML, exactly like a fresh render.
+    ctx.embedsLeft -= 1 + meta.embeds;
+    ctx.bytesLeft -= meta.bytes + overheadBytes;
+    return cached;
+  }
+
+  if (!alreadyCharged) {
+    ctx.embedsLeft -= 1;
+  }
+  const embedsBefore = ctx.embedsLeft;
+  const bytesBefore = ctx.bytesLeft;
+  const limitHitsBefore = ctx.limitHits;
+  const childPromise = parseNoteMarkdown(content, note.slug, index, {
+    depth: childDepth,
+    visited: childVisited,
+    ctx,
+  });
+  const childParsed = await childPromise;
+
+  // Descendant embeds were charged as they were inserted into the child;
+  // charge the remainder of the HTML this child inserts.
+  const descendantBytes = bytesBefore - ctx.bytesLeft;
+  const ownBytes = Math.max(
+    0,
+    childParsed.html.length + overheadBytes - descendantBytes
+  );
+  if (ownBytes > ctx.bytesLeft) {
+    return null;
+  }
+  ctx.bytesLeft -= ownBytes;
+
+  // Only memoize complete renders: a child truncated by the budget must not
+  // be replayed where a fresh render could expand further.
+  if (!cached && ctx.limitHits === limitHitsBefore) {
+    ctx.memo.set(memoKey, childPromise);
+    ctx.memoMeta.set(memoKey, {
+      embeds: embedsBefore - ctx.embedsLeft,
+      bytes: bytesBefore - ctx.bytesLeft - overheadBytes,
+      scope,
+    });
+  }
+  return childParsed;
+}
+
+/**
+ * Renders a canvas note file node as an embed of the canvas render: it takes
+ * an embed and HTML bytes from the shared budget, shares the memo and slice
+ * caches, and returns the limit notice once the budget is reached. A missing
+ * subpath falls back to the whole note (canvas behaviour).
+ */
+export async function renderCanvasNoteNode(
+  note: ObsidianNote,
+  subpath: string,
+  index: VaultIndex,
+  ctx: EmbedRenderContext
+): Promise<string> {
+  if (embedBudgetReached(ctx)) {
+    ctx.limitHits += 1;
+    return EMBED_LIMIT_HTML;
+  }
+  const ref = subpath.startsWith("#") ? subpath.slice(1).trim() : "";
+  let content = note.rawContent;
+  let charged = false;
+  if (ref) {
+    const slice = sliceNoteForRef(note, ref, ctx);
+    charged = slice.charged;
+    if (slice.sliced !== null) {
+      content = slice.sliced;
+    }
+  }
+  const parsed = await renderBudgetedChild(
+    note,
+    embedMemoKey(note.slug, ref),
+    content,
+    index,
+    0,
+    new Set([note.slug]),
+    0,
+    charged,
+    ctx
+  );
+  if (!parsed) {
+    ctx.limitHits += 1;
+    return EMBED_LIMIT_HTML;
+  }
+  return parsed.html;
+}
 
 const IMAGE_EXTENSIONS = new Set([
   ".png",
@@ -110,6 +328,50 @@ function safeDecodeURIComponent(value: string): string {
   }
 }
 
+const BLOCK_ID_SUFFIX = /\s\^([A-Za-z0-9-]+)$/;
+
+export function matchTrailingBlockId(
+  text: string
+): { id: string; before: string } | null {
+  const trimmed = text.trimEnd();
+  const match = BLOCK_ID_SUFFIX.exec(trimmed);
+  if (!match) return null;
+  return { id: match[1], before: trimmed.slice(0, match.index).trimEnd() };
+}
+
+/**
+ * Linear ATX heading parser. Mirrors the former /^(#{1,6})\s+(.+?)\s*#*\s*$/ plus
+ * the trailing block-id strip: at least one whitespace must follow the hashes and
+ * something must follow it; trailing whitespace and a closing `#` run are removed.
+ */
+export function parseAtxHeading(line: string): { level: number; text: string } | null {
+  let level = 0;
+  while (level < line.length && line[level] === "#") level++;
+  if (level < 1 || level > 6) return null;
+  if (level >= line.length || line[level].trim() !== "") return null;
+
+  // Skip the whitespace run that follows the hashes.
+  let start = level + 1;
+  while (start < line.length && line[start].trim() === "") start++;
+
+  let text: string;
+  if (start >= line.length) {
+    // Whitespace only after the hashes: the old regex gave one whitespace char
+    // back to the text, so it matched only with 2+ whitespace chars.
+    if (start - level < 2) return null;
+    text = line[line.length - 1];
+  } else {
+    const body = line.slice(start);
+    let end = body.trimEnd().length;
+    while (end > 0 && body[end - 1] === "#") end--;
+    while (end > 0 && body[end - 1].trim() === "") end--;
+    text = end > 0 ? body.slice(0, end) : body[0];
+  }
+
+  const blockId = matchTrailingBlockId(text);
+  return { level, text: blockId ? blockId.before : text };
+}
+
 export function extractHeadingSection(
   rawContent: string,
   targetHeading: string
@@ -146,11 +408,10 @@ export function extractHeadingSection(
       continue;
     }
 
-    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if (!headingMatch) continue;
+    const heading = parseAtxHeading(trimmed);
+    if (!heading) continue;
 
-    const level = headingMatch[1].length;
-    const headingText = headingMatch[2].replace(/\s+\^[a-zA-Z0-9-]+$/, "");
+    const { level, text: headingText } = heading;
 
     if (startIndex === -1) {
       if (slugifyHeading(headingText) === targetSlug) {
@@ -172,7 +433,6 @@ export function extractBlockById(rawContent: string, rawBlockId: string): string
   if (!/^[a-zA-Z0-9-]+$/.test(blockId)) return null;
 
   const lines = rawContent.split(/\r?\n/);
-  const suffixRe = new RegExp(`\\s+\\^${escapeRegExp(blockId)}\\s*$`);
   let activeFenceChar: "`" | "~" | null = null;
   let activeFenceLen = 0;
 
@@ -198,7 +458,7 @@ export function extractBlockById(rawContent: string, rawBlockId: string): string
       continue;
     }
 
-    if (suffixRe.test(lines[i])) {
+    if (matchTrailingBlockId(lines[i])?.id === blockId) {
       if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(lines[i]) || /^\s*>/.test(lines[i])) {
         return lines[i];
       }
@@ -235,7 +495,7 @@ function getAssetExtension(rawTarget: string): string {
 export function resolveAssetPath(
   rawTarget: string,
   currentSlug: string,
-  index: VaultIndex
+  index: Pick<VaultIndex, "assetsByName">
 ): string {
   const targetWithoutHash = rawTarget.split("#")[0].trim();
   const cleaned = safeDecodeURIComponent(targetWithoutHash)
@@ -292,7 +552,7 @@ async function resolveEmbedReplacement(
   depth: number,
   visited: Set<string>,
   placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
-  tokenPrefix: string
+  ctx: EmbedRenderContext
 ): Promise<string> {
   const { rawTarget, rawAlias } = splitEmbedInner(rawInner);
   const ext = getAssetExtension(rawTarget);
@@ -310,12 +570,19 @@ async function resolveEmbedReplacement(
         : path.posix.basename(resolvedAsset);
     const safeAlt = altBase.replace(/[\[\]]/g, "");
 
+    const token = `${ctx.tokenPrefix}ITEM${placeholders.size}END`;
+
     if (IMAGE_EXTENSIONS.has(ext)) {
       const altWithDim = isDimensionAlias ? `${safeAlt}|${rawAlias}` : safeAlt;
+      // Estimate the emitted <img> markup for the byte budget.
+      const imgBytes = `<img src="${escapeHtml(assetUrl)}" alt="${escapeHtml(altWithDim)}">`
+        .length;
+      if (!chargeEmbedBytes(ctx, imgBytes)) {
+        return setEmbedLimit(placeholders, token, ctx);
+      }
       return `![${altWithDim}](${assetUrl})`;
     }
 
-    const token = `${tokenPrefix}ITEM${placeholders.size}END`;
     const escapedUrl = escapeHtml(assetUrl);
     const escapedTitle = escapeHtml(safeAlt);
     let mediaHtml = `<a href="${escapedUrl}">${escapedTitle}</a>`;
@@ -328,6 +595,9 @@ async function resolveEmbedReplacement(
       mediaHtml = `<div class="obsidian-media-embed"><audio controls preload="metadata" src="${escapedUrl}"></audio></div>`;
     }
 
+    if (!chargeEmbedBytes(ctx, mediaHtml.length)) {
+      return setEmbedLimit(placeholders, token, ctx);
+    }
     placeholders.set(token, {
       blockHtml: mediaHtml,
       inlineHtml: mediaHtml,
@@ -335,7 +605,7 @@ async function resolveEmbedReplacement(
     return token;
   }
 
-  const token = `${tokenPrefix}ITEM${placeholders.size}END`;
+  const token = `${ctx.tokenPrefix}ITEM${placeholders.size}END`;
   const { note: targetNote, heading } = resolveWikiLink(rawInner, index);
 
   if (!targetNote) {
@@ -412,22 +682,39 @@ async function resolveEmbedReplacement(
     return token;
   }
 
+  // Budget pre-check before any slicing or rendering work.
+  if (embedBudgetReached(ctx)) {
+    return setEmbedLimit(placeholders, token, ctx);
+  }
+
   const nextVisited = new Set(visited);
   nextVisited.add(targetNote.slug);
 
+  const memoKey = embedMemoKey(targetNote.slug, heading ?? "");
   let contentToParse = targetNote.rawContent;
   let embedHash = "";
   let headerLabel = targetNote.title;
+  let sliceCharged = false;
 
   if (heading) {
     const isBlockRef = heading.startsWith("^");
-    const cleanTargetContent = stripObsidianComments(targetNote.rawContent);
-    const sliced = isBlockRef
-      ? extractBlockById(cleanTargetContent, heading)
-      : extractHeadingSection(cleanTargetContent, heading);
+    const slice = sliceNoteForRef(targetNote, heading, ctx);
+    const sliced = slice.sliced;
+    sliceCharged = slice.charged;
 
     if (sliced === null) {
       const notFoundText = `Section not found: ${escapeHtml(targetNote.title)}#${escapeHtml(heading)}`;
+      const notFoundHtml = buildEmbedWrapper(
+        notFoundText,
+        {
+          class: "obsidian-embed obsidian-embed-missing",
+          "data-unresolved": "true",
+        },
+        false
+      );
+      if (!chargeEmbedBytes(ctx, notFoundHtml.length)) {
+        return setEmbedLimit(placeholders, token, ctx);
+      }
       placeholders.set(token, {
         blockHtml: buildEmbedWrapper(
           notFoundText,
@@ -458,37 +745,32 @@ async function resolveEmbedReplacement(
       : `${targetNote.title} › ${heading}`;
   }
 
-  const childParsed = await parseNoteMarkdown(
-    contentToParse,
-    targetNote.slug,
-    index,
-    {
-      depth: depth + 1,
-      visited: nextVisited,
-    }
-  );
-
   const sourceHref = `/notes/${encodePathSegments(targetNote.slug)}${embedHash}`;
   const headerHtml = `<div class="obsidian-embed-header"><a href="${escapeHtml(sourceHref)}">${escapeHtml(headerLabel)}</a></div>`;
+  const wrapperAttrs = {
+    class: "obsidian-embed",
+    "data-embed-slug": targetNote.slug,
+  };
+  const childParsed = await renderBudgetedChild(
+    targetNote,
+    memoKey,
+    contentToParse,
+    index,
+    depth + 1,
+    nextVisited,
+    buildEmbedWrapper(headerHtml, wrapperAttrs, false).length,
+    sliceCharged,
+    ctx
+  );
+  if (!childParsed) {
+    return setEmbedLimit(placeholders, token, ctx);
+  }
+
   const combinedHtml = `${headerHtml}${childParsed.html}`;
 
   placeholders.set(token, {
-    blockHtml: buildEmbedWrapper(
-      combinedHtml,
-      {
-        class: "obsidian-embed",
-        "data-embed-slug": targetNote.slug,
-      },
-      false
-    ),
-    inlineHtml: buildEmbedWrapper(
-      combinedHtml,
-      {
-        class: "obsidian-embed",
-        "data-embed-slug": targetNote.slug,
-      },
-      true
-    ),
+    blockHtml: buildEmbedWrapper(combinedHtml, wrapperAttrs, false),
+    inlineHtml: buildEmbedWrapper(combinedHtml, wrapperAttrs, true),
   });
 
   return token;
@@ -501,7 +783,7 @@ async function replaceEmbedsInSegment(
   depth: number,
   visited: Set<string>,
   placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
-  tokenPrefix: string
+  ctx: EmbedRenderContext
 ): Promise<string> {
   const embedPattern = /!\[\[([^\]\r\n]+)\]\]/g;
   let result = "";
@@ -517,7 +799,7 @@ async function replaceEmbedsInSegment(
       depth,
       visited,
       placeholders,
-      tokenPrefix
+      ctx
     );
     result += replacement;
     lastIndex = match.index + match[0].length;
@@ -534,7 +816,7 @@ async function preprocessLineOutsideInlineCode(
   depth: number,
   visited: Set<string>,
   placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
-  tokenPrefix: string
+  ctx: EmbedRenderContext
 ): Promise<string> {
   let result = "";
   let cursor = 0;
@@ -549,7 +831,7 @@ async function preprocessLineOutsideInlineCode(
         depth,
         visited,
         placeholders,
-        tokenPrefix
+        ctx
       );
       break;
     }
@@ -562,7 +844,7 @@ async function preprocessLineOutsideInlineCode(
         depth,
         visited,
         placeholders,
-        tokenPrefix
+        ctx
       );
     }
 
@@ -598,15 +880,12 @@ async function preprocessEmbeds(
   currentSlug: string,
   index: VaultIndex,
   depth: number,
-  visited: Set<string>
+  visited: Set<string>,
+  ctx: EmbedRenderContext
 ): Promise<{
   markdown: string;
   placeholders: Map<string, { blockHtml: string; inlineHtml: string }>;
 }> {
-  let tokenPrefix = "OBSIDIANEMBEDTOKEN";
-  while (rawContent.includes(tokenPrefix)) {
-    tokenPrefix += "X";
-  }
   const placeholders = new Map<
     string,
     { blockHtml: string; inlineHtml: string }
@@ -660,7 +939,7 @@ async function preprocessEmbeds(
         depth,
         visited,
         placeholders,
-        tokenPrefix
+        ctx
       )
     );
   }
@@ -908,7 +1187,6 @@ function rehypeRestoreMermaidAfterPrettyCode() {
 
 function rehypeAttachBlockIds() {
   const blockTags = new Set(["p", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6"]);
-  const blockIdRe = /\s+\^([a-zA-Z0-9-]+)\s*$/;
 
   return (tree: GenericAstNode) => {
     walkAst(tree, (node) => {
@@ -943,13 +1221,13 @@ function rehypeAttachBlockIds() {
         return;
       }
 
-      const match = targetTextNode.value.match(blockIdRe);
+      const match = matchTrailingBlockId(targetTextNode.value);
       if (!match) {
         return;
       }
 
-      const blockId = match[1];
-      targetTextNode.value = targetTextNode.value.replace(blockIdRe, "");
+      const blockId = match.id;
+      targetTextNode.value = match.before;
       node.properties = {
         ...(node.properties ?? {}),
         id: `block-${blockId}`,
@@ -1114,9 +1392,10 @@ export async function parseNoteMarkdown(
   rawContent: string,
   currentSlug: string,
   index: VaultIndex,
-  options?: { depth?: number; visited?: Set<string> }
+  options?: { depth?: number; visited?: Set<string>; ctx?: EmbedRenderContext }
 ): Promise<ParsedNote> {
   const depth = options?.depth ?? 0;
+  const ctx = options?.ctx ?? createEmbedRenderContext();
   const visited = new Set(options?.visited ?? []);
   if (currentSlug) {
     visited.add(currentSlug);
@@ -1129,7 +1408,8 @@ export async function parseNoteMarkdown(
     currentSlug,
     index,
     depth,
-    visited
+    visited,
+    ctx
   );
 
   const headings: HeadingItem[] = [];
@@ -1178,15 +1458,17 @@ export async function parseNoteMarkdown(
 
   let html = String(file);
 
-  for (const [token, replacement] of placeholders.entries()) {
-    const escapedToken = escapeRegExp(token);
+  if (placeholders.size > 0) {
+    // Single pass: inserted child HTML is never rescanned for tokens (F4).
+    const tokenPattern = `${escapeRegExp(ctx.tokenPrefix)}ITEM\\d+END`;
     html = html.replace(
-      new RegExp(`<p>\\s*${escapedToken}\\s*</p>`, "g"),
-      () => replacement.blockHtml
-    );
-    html = html.replace(
-      new RegExp(escapedToken, "g"),
-      () => replacement.inlineHtml
+      new RegExp(`<p>\\s*(${tokenPattern})\\s*</p>|(${tokenPattern})`, "g"),
+      (match: string, blockToken?: string, inlineToken?: string) => {
+        if (blockToken) {
+          return placeholders.get(blockToken)?.blockHtml ?? match;
+        }
+        return placeholders.get(inlineToken ?? "")?.inlineHtml ?? match;
+      }
     );
   }
 

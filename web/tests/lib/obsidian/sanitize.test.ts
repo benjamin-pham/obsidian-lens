@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseNoteMarkdown } from "@/lib/obsidian/parser";
-import { sanitizeRenderedHtml } from "@/lib/obsidian/sanitize";
+import { parseFragment } from "parse5";
+import { isAllowedIframeSrc, sanitizeRenderedHtml } from "@/lib/obsidian/sanitize";
 import type { ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
 
 function makeNote(slug: string, rawContent: string): ObsidianNote {
@@ -28,6 +29,7 @@ function makeIndex(notes: ObsidianNote[]): VaultIndex {
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName: { "doc.pdf": "doc.pdf" },
+    publishedAssets: new Map<string, string>(),
   };
 }
 
@@ -137,5 +139,97 @@ describe("sanitizeRenderedHtml", () => {
   it("is idempotent", () => {
     const once = sanitizeRenderedHtml('<p onclick="x">a <b>b</b></p><script>1</script>');
     expect(sanitizeRenderedHtml(once)).toBe(once);
+  });
+});
+
+type P5Node = { nodeName: string; attrs?: { name: string }[]; childNodes?: P5Node[]; content?: P5Node };
+
+function walk(node: P5Node, fn: (n: P5Node) => void) {
+  fn(node);
+  for (const c of node.childNodes ?? []) walk(c, fn);
+  if (node.content) walk(node.content, fn);
+}
+
+describe("F2 hardening", () => {
+  it("does not let MathML/iframe text re-parse into script or handlers", () => {
+    const out = sanitizeRenderedHtml(
+      '<div><math><iframe src="https://example.com/">&lt;img src=x onerror=globalThis.__pwn=1&gt;</iframe></math></div>'
+    );
+    const tree = parseFragment(out) as unknown as P5Node;
+    walk(tree, (n) => {
+      expect(n.nodeName).not.toBe("script");
+      for (const a of n.attrs ?? []) expect(a.name.startsWith("on")).toBe(false);
+      if (n.nodeName === "iframe") expect(n.childNodes ?? []).toHaveLength(0);
+    });
+    expect(out).not.toContain("onerror");
+  });
+
+  it("validates iframe src strictly", () => {
+    for (const bad of ["/\\evil.com", "//evil.com", "/\tx", "/x\u0000", "https://a b", "javascript:x"]) {
+      expect(isAllowedIframeSrc(bad), JSON.stringify(bad)).toBe(false);
+    }
+    expect(isAllowedIframeSrc("https://www.youtube.com/embed/x")).toBe(true);
+    expect(isAllowedIframeSrc("/api/assets/a.pdf")).toBe(true);
+  });
+
+  it("forces allow, referrerpolicy and sandbox on iframes", () => {
+    const https = sanitizeRenderedHtml(
+      '<iframe src="https://www.youtube.com/embed/x" allow="camera; microphone" referrerpolicy="unsafe-url" sandbox="allow-top-navigation"></iframe>'
+    );
+    expect(https).toContain('allow="fullscreen; picture-in-picture"');
+    expect(https).toContain('referrerpolicy="no-referrer"');
+    expect(https).toContain('sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"');
+    expect(https).not.toContain("camera");
+    expect(https).not.toContain("unsafe-url");
+    const local = sanitizeRenderedHtml('<iframe src="/notes/a"></iframe>');
+    expect(local).toContain('sandbox="allow-scripts allow-popups allow-presentation"');
+  });
+
+  it("leaves same-origin /api/assets PDF iframes unsandboxed (Chromium PDF viewer)", () => {
+    for (const src of [
+      "/api/assets/a.pdf",
+      "/api/assets/docs/Guide.PDF",
+      "/api/assets/docs/guide.pdf#page=3",
+      "/api/assets/my%20doc.pdf?x=1",
+    ]) {
+      const html = sanitizeRenderedHtml(`<iframe src="${src}" sandbox="allow-top-navigation"></iframe>`);
+      expect(html, src).toContain("<iframe");
+      expect(html, src).not.toContain("sandbox");
+      expect(html, src).toContain('referrerpolicy="no-referrer"');
+    }
+  });
+
+  it("keeps the local sandbox on non-PDF or non-asset same-origin iframes", () => {
+    for (const src of [
+      "/api/assets/a.png",
+      "/api/assets/a.pdf.html",
+      "/api/assets/x.html#a.pdf",
+      "/api/assets/x.html?f=a.pdf",
+      "/notes/a.pdf",
+      "/api/search?q=a.pdf",
+      "/api/assets/../notes/a.pdf",
+      "/api/assets/%2e%2e/notes/a.pdf",
+      "/api/assets/./a.pdf",
+      "/api/assets//a.pdf",
+      "/API/assets/a.pdf",
+    ]) {
+      const html = sanitizeRenderedHtml(`<iframe src="${src}"></iframe>`);
+      expect(html, src).toContain('sandbox="allow-scripts allow-popups allow-presentation"');
+    }
+    const https = sanitizeRenderedHtml('<iframe src="https://example.com/a.pdf"></iframe>');
+    expect(https).toContain('sandbox="allow-scripts allow-same-origin allow-popups allow-presentation"');
+  });
+
+  it("does not sandbox the Markdown PDF embed", () => {
+    const html = sanitizeRenderedHtml(
+      '<div class="obsidian-media-embed obsidian-pdf-embed"><iframe src="/api/assets/docs/guide.pdf#page=3" title="guide" loading="lazy"></iframe></div>'
+    );
+    expect(html).toContain('src="/api/assets/docs/guide.pdf#page=3"');
+    expect(html).not.toContain("sandbox");
+  });
+
+  it("clobbers name but keeps id", () => {
+    expect(sanitizeRenderedHtml('<a name="getElementById">x</a>')).toContain('name="user-content-getElementById"');
+    expect(sanitizeRenderedHtml('<h2 id="x">h</h2>')).toContain('id="x"');
   });
 });

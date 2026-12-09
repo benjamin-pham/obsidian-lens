@@ -47,8 +47,8 @@ const baseAttributes = defaultSchema.attributes ?? {};
  */
 export const NOTE_SANITIZE_SCHEMA: SanitizeSchema = {
   ...defaultSchema,
-  clobber: [],
-  clobberPrefix: "",
+  clobber: ["name"],
+  clobberPrefix: "user-content-",
   strip: ["script", "style", "template", "noscript", "title"],
   tagNames: [
     ...(defaultSchema.tagNames ?? []),
@@ -71,7 +71,7 @@ export const NOTE_SANITIZE_SCHEMA: SanitizeSchema = {
     img: [...(baseAttributes.img ?? []), "width", "height", "loading", "decoding"],
     details: ["open"],
     button: [["type", "button"]],
-    iframe: ["src", "width", "height", "loading", "allow", "allowFullScreen", "frameBorder", "referrerPolicy"],
+    iframe: ["src", "width", "height", "loading", "allow", "allowFullScreen", "frameBorder", "referrerPolicy", "sandbox"],
     video: ["src", "controls", "preload", "poster", "width", "height", "loop", "muted", "playsInline"],
     audio: ["src", "controls", "preload", "loop", "muted"],
     source: ["src", "type", "media"],
@@ -88,13 +88,46 @@ export const NOTE_SANITIZE_SCHEMA: SanitizeSchema = {
   },
 };
 
-function isAllowedIframeSrc(src: unknown): boolean {
+export function isAllowedIframeSrc(src: unknown): boolean {
   if (typeof src !== "string") return false;
   const value = src.trim();
-  if (value.startsWith("//")) return false;
-  if (value.startsWith("/")) return true;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f || value[i] === "\\") return false;
+  }
+  if (value.startsWith("/")) return value[1] !== "/";
   return /^https:\/\//i.test(value);
 }
+
+const ASSET_PREFIX = "/api/assets/";
+
+/**
+ * True for a same-origin `/api/assets/…pdf` iframe src (case-insensitive
+ * extension, query/hash ignored). Such frames stay unsandboxed because
+ * Chromium refuses to run its PDF viewer in a sandboxed frame. Dot segments
+ * (raw or percent-encoded) and empty segments are rejected so the browser
+ * cannot normalize the src to a different same-origin page.
+ */
+export function isSameOriginPdfAssetSrc(src: unknown): boolean {
+  if (!isAllowedIframeSrc(src)) return false;
+  const pathname = (src as string).trim().split(/[?#]/, 1)[0];
+  if (!pathname.startsWith(ASSET_PREFIX) || !/\.pdf$/i.test(pathname)) return false;
+  return pathname
+    .slice(ASSET_PREFIX.length)
+    .split("/")
+    .every((segment) => {
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(segment);
+      } catch {
+        return false;
+      }
+      return decoded.length > 0 && decoded !== "." && decoded !== ".." && !/[\/\\]/.test(decoded);
+    });
+}
+
+const IFRAME_SANDBOX_HTTPS = ["allow-scripts", "allow-same-origin", "allow-popups", "allow-presentation"];
+const IFRAME_SANDBOX_LOCAL = ["allow-scripts", "allow-popups", "allow-presentation"];
 
 function isDataUrl(value: unknown): boolean {
   return typeof value === "string" && /^\s*data:/i.test(value);
@@ -117,6 +150,15 @@ function rehypeRestrictUrls() {
     );
     for (const child of node.children) {
       const props = child.properties;
+      if (child.type === "element" && child.tagName === "iframe") {
+        // Iframe fallback content is serialized as raw text; inside MathML it re-parses as markup (mXSS).
+        child.children = [];
+        const p = (child.properties ??= {});
+        p.allow = "fullscreen; picture-in-picture";
+        p.referrerPolicy = "no-referrer";
+        if (isSameOriginPdfAssetSrc(p.src)) delete p.sandbox;
+        else p.sandbox = String(p.src).trim().startsWith("/") ? IFRAME_SANDBOX_LOCAL : IFRAME_SANDBOX_HTTPS;
+      }
       if (child.type === "element" && props && isDataUrl(props.src)) {
         const keep = child.tagName === "img" && isDataImageUrl(props.src);
         if (!keep) delete props.src;

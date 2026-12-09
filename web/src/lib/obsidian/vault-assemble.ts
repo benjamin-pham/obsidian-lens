@@ -13,6 +13,7 @@ import type {
 } from "./types";
 import { getAssemblyLinkResolver, type AssemblyLinkResolver } from "./link-resolver";
 import { processGlobal } from "./process-global";
+import { collectPublishedAssets } from "./published-assets";
 import { compareSegments, type ExtractedLink, type VaultEntry } from "./vault-entry";
 import { normalizeUnicode, stripMdExtension } from "./vault-text";
 
@@ -375,6 +376,7 @@ export function assembleVaultIndex(
   const canvasesBySlug: Record<string, ObsidianCanvas> = Object.create(null);
   const assetPaths: string[] = [];
   const seenAssets = new Set<string>();
+  const assetDiskPaths = new Map<string, string>();
   const winners = new Map<string, { note: ObsidianNote; relPath: string; links: ExtractedLink[] }>();
 
   for (const entry of sorted) {
@@ -403,6 +405,7 @@ export function assembleVaultIndex(
     } else if (!seenAssets.has(entry.relPath)) {
       seenAssets.add(entry.relPath);
       assetPaths.push(entry.relPath);
+      if (entry.diskPath !== undefined) assetDiskPaths.set(entry.relPath, entry.diskPath);
     }
   }
 
@@ -446,6 +449,7 @@ export function assembleVaultIndex(
     tagTree: [],
     graph: { nodes: [], links: [] },
     assetsByName,
+    publishedAssets: new Map(),
   };
   // Resolution is memoized per raw target (many links share one).
   const resolver = getAssemblyLinkResolver(index, previous);
@@ -517,5 +521,6 @@ export function assembleVaultIndex(
     tagTree: index.tagTree,
   });
   index.graph = graph;
+  index.publishedAssets = collectPublishedAssets(index, assetDiskPaths);
   return index;
 }
