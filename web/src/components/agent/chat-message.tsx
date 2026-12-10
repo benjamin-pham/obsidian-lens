@@ -1,0 +1,127 @@
+"use client";
+
+import { memo, useMemo } from "react";
+import { ChevronRight, Wrench } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { A2uiSurface } from "@/components/agent/a2ui/a2ui-surface";
+import { renderAssistantMarkdown } from "@/lib/agent/markdown";
+import type { ChatItem } from "@/stores/agent-store";
+import { cn } from "cn";
+
+export const TOOL_ARGS_PREVIEW_CHARS = 60;
+
+export interface ChatMessageProps {
+  item: ChatItem;
+  running: boolean;
+  onA2uiAction: (name: string, ctx: Record<string, unknown>) => void;
+  onRetry: (text: string) => void;
+}
+
+/**
+ * Assistant text is model output: rendered as Markdown through a sanitizing
+ * pipeline (no raw HTML, no images, no `javascript:` links). Memoized per text,
+ * so only the message that is streaming re-renders on each delta.
+ */
+const AssistantText = memo(function AssistantText({ text, done }: { text: string; done: boolean }) {
+  const html = useMemo(() => renderAssistantMarkdown(text), [text]);
+  return (
+    <div
+      data-testid="assistant-markdown"
+      className={cn(
+        "agent-markdown text-xs leading-relaxed break-words text-foreground",
+        "[&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-muted [&_code]:px-0.5 [&_code]:font-mono",
+        "[&_h1]:font-semibold [&_h2]:font-semibold [&_h3]:font-semibold [&_li]:my-0.5 [&_ol]:list-decimal [&_ol]:pl-4",
+        "[&_p]:my-1 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-muted [&_pre]:p-1.5 [&_ul]:list-disc [&_ul]:pl-4",
+        "[&_blockquote]:border-l-2 [&_blockquote]:pl-2 [&_blockquote]:text-muted-foreground",
+        "[&_table]:border-collapse [&_td]:border [&_td]:px-1 [&_th]:border [&_th]:px-1",
+        !done && "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:animate-pulse [&>*:last-child]:after:content-['▍']",
+      )}
+      // Sanitized by renderAssistantMarkdown (rehype-sanitize, default schema minus images).
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+});
+
+/** One chat item. */
+export function ChatMessage({ item, running, onA2uiAction, onRetry }: ChatMessageProps) {
+  switch (item.kind) {
+    case "user":
+      return (
+        <div className="ml-6 self-end rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs whitespace-pre-wrap break-words text-foreground">
+          {item.text}
+        </div>
+      );
+    case "assistant":
+      return <AssistantText text={item.text} done={item.done} />;
+    case "tool": {
+      const preview = item.args.slice(0, TOOL_ARGS_PREVIEW_CHARS);
+      return (
+        <Collapsible>
+          <CollapsibleTrigger
+            render={
+              <button
+                type="button"
+                className={cn(
+                  "flex w-full min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left font-mono text-[11px] text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                  item.error && "text-destructive",
+                )}
+              />
+            }
+          >
+            <ChevronRight className="size-3 shrink-0 transition-transform duration-150 [[data-open]>&]:rotate-90" />
+            <Wrench className="size-3 shrink-0" />
+            <span className="shrink-0 font-semibold">{item.name}</span>
+            <span className="truncate">{preview}</span>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <pre className="mt-1 max-h-48 overflow-auto rounded bg-muted p-1.5 font-mono text-[10px] whitespace-pre-wrap break-all text-muted-foreground">
+              {item.args}
+              {item.result !== undefined ? `\n→ ${item.result}` : ""}
+            </pre>
+          </CollapsibleContent>
+        </Collapsible>
+      );
+    }
+    case "a2ui":
+      return <A2uiSurface messages={item.messages} onAction={onA2uiAction} />;
+    case "stats": {
+      const s = item.stats;
+      const tokens =
+        s.inputTokens !== undefined || s.outputTokens !== undefined
+          ? ` · ${s.inputTokens ?? 0}/${s.outputTokens ?? 0} tokens`
+          : "";
+      return (
+        <p className="text-[10px] text-muted-foreground">
+          {s.toolCalls} tool · {s.charsRead} chars{tokens}
+        </p>
+      );
+    }
+    case "error":
+      return (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs text-destructive"
+        >
+          <span className="min-w-0 break-words">{item.message}</span>
+          {item.retryText && (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={running}
+              onClick={() => onRetry(item.retryText)}
+            >
+              Thử lại
+            </Button>
+          )}
+        </div>
+      );
+    default:
+      return null;
+  }
+}

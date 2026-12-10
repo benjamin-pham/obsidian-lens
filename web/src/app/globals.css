@@ -363,3 +363,42 @@
 .obsidian-prose pre:hover .obsidian-code-copy {
   @apply opacity-100;
 }
+
+/* Agent quote highlight (CSS Custom Highlight API + <mark> fallback) */
+:root {
+  /* Obsidian-like purple accent, distinct from ==highlight== yellow */
+  --agent-quote-accent: oklch(0.62 0.2 290);
+}
+
+::highlight(agent-quote) {
+  background-color: color-mix(in oklab, var(--agent-quote-accent) 30%, transparent);
+  color: inherit;
+}
+
+.obsidian-prose mark.agent-quote {
+  background-color: color-mix(in oklab, var(--agent-quote-accent) 30%, transparent);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.obsidian-prose .agent-quote-pulse {
+  animation: agent-quote-pulse 1.5s ease-out 1;
+  border-radius: 4px;
+}
+
+@keyframes agent-quote-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--agent-quote-accent) 45%, transparent);
+    background-color: color-mix(in oklab, var(--agent-quote-accent) 12%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 12px transparent;
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .obsidian-prose .agent-quote-pulse {
+    animation: none;
+  }
+}

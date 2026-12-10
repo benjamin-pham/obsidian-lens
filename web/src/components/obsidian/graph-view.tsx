@@ -1,7 +1,14 @@
 "use client";
 
 import { useVault } from "@/components/obsidian/vault-context";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import {
@@ -23,6 +30,7 @@ import type { GraphMode } from "@/lib/obsidian/graph-settings";
 import type { GraphData } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
+import { useAgentStore } from "@/stores/agent-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface GraphViewProps {
@@ -60,7 +68,8 @@ export function GraphView({
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<GraphEngine | null>(null);
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
+  // Agent trail overlay; empty (feature off / "Mới") restores normal rendering.
+  const agentTrail = useAgentStore((s) => s.trail);
 
   const [controlsOpen, setControlsOpen] = useState(false);
   const [animating, setAnimating] = useState(false);
@@ -84,7 +93,6 @@ export function GraphView({
 
   const isDark = mounted && resolvedTheme === "dark";
   const isDarkRef = useRef(isDark);
-  isDarkRef.current = isDark;
 
   const preparedData = useMemo(
     () => prepareGraphData(graph, settings, mode, currentSlug),
@@ -144,9 +152,16 @@ export function GraphView({
   );
 
   const handleClickNodeRef = useRef(handleClickNode);
-  handleClickNodeRef.current = handleClickNode;
   const handleHoverNodeRef = useRef(handleHoverNode);
-  handleHoverNodeRef.current = handleHoverNode;
+
+  // Keep the "latest value" refs current outside render. Layout effects run
+  // before the passive effects below, so the engine mount sees fresh values.
+  useLayoutEffect(() => {
+    settingsRef.current = settings;
+    isDarkRef.current = isDark;
+    handleClickNodeRef.current = handleClickNode;
+    handleHoverNodeRef.current = handleHoverNode;
+  });
 
   // Track Ctrl/Cmd key state for hover preview
   useEffect(() => {
@@ -239,6 +254,10 @@ export function GraphView({
   useEffect(() => {
     engineRef.current?.setData(preparedData, currentSlug);
   }, [preparedData, currentSlug, reloadNonce]);
+
+  useEffect(() => {
+    engineRef.current?.setTrail(agentTrail.length > 0 ? agentTrail : null);
+  }, [agentTrail, mounted, reloadNonce]);
 
   useEffect(() => {
     engineRef.current?.setDisplay(settings.display);

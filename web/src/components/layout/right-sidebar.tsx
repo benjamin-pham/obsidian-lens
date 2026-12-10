@@ -9,6 +9,7 @@ import {
   GitFork,
   Link2,
   ListTree,
+  MessageSquare,
   Tags,
 } from "lucide-react";
 import {
@@ -23,6 +24,8 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { ChatPanel } from "@/components/agent/chat-panel";
+import { useAgentAvailability } from "@/components/agent/use-agent-availability";
 import { BacklinksList } from "@/components/obsidian/backlinks-list";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { OutgoingLinksList } from "@/components/obsidian/outgoing-links-list";
@@ -70,7 +73,8 @@ function highlightTerm(excerpt: string, term: string) {
 }
 
 /**
- * Right sidebar with 5 Obsidian tabs: Outline, Local Graph, Backlinks (Linked + Unlinked), Outgoing, and Tags.
+ * Right sidebar with Obsidian tabs: Outline, Local Graph, Backlinks (Linked + Unlinked), Outgoing, Tags,
+ * plus the vault agent Chat when `/api/agent/engines` reports the feature enabled.
  */
 export function RightSidebar({
   headings,
@@ -86,9 +90,14 @@ export function RightSidebar({
   const mounted = useMounted();
   const rightPanelTab = useWorkspaceStore((s) => s.rightPanelTab);
   const setRightPanelTab = useWorkspaceStore((s) => s.setRightPanelTab);
+  const { enabled: agentEnabled } = useAgentAvailability();
   const [activeHeadingId, setActiveHeadingId] = useState<string>("");
 
-  const activeTab: RightPanelTab = mounted ? rightPanelTab : "outline";
+  // A persisted "chat" tab falls back to Outline while the agent is unavailable.
+  const activeTab: RightPanelTab =
+    !mounted || (rightPanelTab === "chat" && !agentEnabled)
+      ? "outline"
+      : rightPanelTab;
   const effectiveActiveId = headings.some((h) => h.id === activeHeadingId)
     ? activeHeadingId
     : (headings[0]?.id ?? "");
@@ -145,8 +154,11 @@ export function RightSidebar({
         icon: ArrowUpRight,
       },
       { value: "tags" as const, label: "Tags", icon: Tags },
+      ...(agentEnabled
+        ? [{ value: "chat" as const, label: "Chat", icon: MessageSquare }]
+        : []),
     ],
-    [backlinks.length, outgoingLinks.length]
+    [backlinks.length, outgoingLinks.length, agentEnabled]
   );
 
   return (
@@ -306,6 +318,13 @@ export function RightSidebar({
           </div>
         </ScrollArea>
       </TabsContent>
+
+      {agentEnabled && (
+        // Kept mounted so switching tabs does not abort an in-flight run.
+        <TabsContent value="chat" keepMounted className="min-h-0 flex-1 data-hidden:hidden">
+          <ChatPanel vault={vault} graph={graph} />
+        </TabsContent>
+      )}
     </Tabs>
   );
 }

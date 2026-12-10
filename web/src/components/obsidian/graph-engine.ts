@@ -20,6 +20,7 @@ import {
 } from "@/lib/obsidian/graph-forces";
 import type { GraphSettings } from "@/lib/obsidian/graph-settings";
 import type { GraphLink } from "@/lib/obsidian/types";
+import type { TrailKind, TrailStep } from "@/lib/agent/ag-ui";
 
 export interface GraphThemePalette {
   node: number;
@@ -29,7 +30,20 @@ export interface GraphThemePalette {
   link: number;
   hoverLink: number;
   label: string;
+  /** Accent used to draw the agent trail (rings, fills, emphasized edges). */
+  trail: number;
 }
+
+/** Per-slug trail rendering state (strongest kind, first order). */
+export interface TrailNodeState {
+  kind: TrailKind;
+  order: number;
+}
+
+/** Alpha of nodes/links outside the trail while a trail is shown. */
+export const TRAIL_DIM_ALPHA = 0.25;
+/** Radius multiplier for `opened` trail nodes. */
+export const TRAIL_OPENED_SCALE = 1.5;
 
 export interface GraphClickModifiers {
   ctrlOrMeta: boolean;
@@ -54,6 +68,8 @@ interface SimNode extends PreparedGraphNode, SimulationNodeDatum {
   radius: number;
   gfx?: Graphics;
   labelGfx?: Text;
+  /** Order badge for `opened` trail nodes (created lazily, only for those). */
+  orderGfx?: Text;
 }
 
 interface SimLink extends SimulationLinkDatum<SimNode> {
@@ -61,6 +77,8 @@ interface SimLink extends SimulationLinkDatum<SimNode> {
   targetId: string;
   currentAlpha: number;
   targetAlpha: number;
+  /** True when the link joins two consecutive trail steps. */
+  trail?: boolean;
 }
 
 const DARK_PALETTE: GraphThemePalette = {
@@ -71,6 +89,7 @@ const DARK_PALETTE: GraphThemePalette = {
   link: 0x71717a,
   hoverLink: 0x818cf8,
   label: "#e4e4e7",
+  trail: 0xf59e0b,
 };
 
 const LIGHT_PALETTE: GraphThemePalette = {
@@ -81,6 +100,7 @@ const LIGHT_PALETTE: GraphThemePalette = {
   link: 0xa1a1aa,
   hoverLink: 0x4f46e5,
   label: "#18181b",
+  trail: 0xd97706,
 };
 
 function parseHexColor(hex: string | undefined, fallback: number): number {
@@ -93,6 +113,8 @@ function parseHexColor(hex: string | undefined, fallback: number): number {
 function getEndpointId(endpoint: string | { id: string }): string {
   return typeof endpoint === "string" ? endpoint : endpoint.id;
 }
+
+const TRAIL_KIND_RANK: Record<TrailKind, number> = { visited: 0, read: 1, opened: 2 };
 
 /**
  * Computes a deterministic BFS timelapse order starting from the highest-degree hubs outward.
@@ -158,6 +180,7 @@ export class GraphEngine {
   private linksGraphics: Graphics | null = null;
   private nodesContainer: Container | null = null;
   private labelsContainer: Container | null = null;
+  private trailLabelsContainer: Container | null = null;
 
   private simulation: Simulation<SimNode, SimLink> | null = null;
   private zoomBehavior: ZoomBehavior<HTMLCanvasElement, unknown> | null = null;
@@ -169,6 +192,14 @@ export class GraphEngine {
   private adjacency = new Map<string, Set<string>>();
   private currentSlug?: string;
   private hoveredNodeId: string | null = null;
+  private lastHoveredId: string | null = null;
+
+  // Agent trail overlay: raw steps (re-applied on setData) + resolved per-slug state.
+  private trailSteps: TrailStep[] | null = null;
+  private trailState = new Map<string, TrailNodeState>();
+  /** 1-based position in the trail sequence, used for the `opened` badge. */
+  private trailSeq = new Map<string, number>();
+  private nodeBySlug = new Map<string, SimNode>();
 
   private width = 300;
   private height = 300;
@@ -249,10 +280,12 @@ export class GraphEngine {
     this.linksGraphics = new pixi.Graphics();
     this.nodesContainer = new pixi.Container();
     this.labelsContainer = new pixi.Container();
+    this.trailLabelsContainer = new pixi.Container();
 
     this.viewportContainer.addChild(this.linksGraphics);
     this.viewportContainer.addChild(this.nodesContainer);
     this.viewportContainer.addChild(this.labelsContainer);
+    this.viewportContainer.addChild(this.trailLabelsContainer);
     app.stage.addChild(this.viewportContainer);
 
     this.transform = zoomIdentity.translate(this.width / 2, this.height / 2);
@@ -463,15 +496,15 @@ export class GraphEngine {
         vy: prev?.vy ?? 0,
         currentAlpha: 1,
         targetAlpha: 1,
-        radius: computeNodeRadius(
-          node.degree,
-          this.settings.display.nodeSize,
-          currentSlug === node.slug && node.slug !== ""
-        ),
+        radius: 0,
       };
     });
 
     this.nodeById = new Map(this.simNodes.map((n) => [n.id, n]));
+    this.nodeBySlug = new Map();
+    for (const n of this.simNodes) {
+      if (n.slug !== "") this.nodeBySlug.set(n.slug, n);
+    }
     this.adjacency = new Map(this.simNodes.map((n) => [n.id, new Set()]));
 
     this.simLinks = [];
@@ -493,6 +526,15 @@ export class GraphEngine {
 
     this.animationOrder = computeAnimationOrder(data.nodes, data.links);
     this.hoveredNodeId = null;
+    this.lastHoveredId = null;
+
+    // Re-resolve the trail against the new node set (no redraw: scene is rebuilt below).
+    this.resolveTrail();
+    for (const node of this.simNodes) {
+      node.radius = this.computeRadius(node);
+    }
+    this.markTrailLinks();
+    this.updateAlphaTargets();
 
     this.rebuildSimulation();
     this.rebuildSceneNodes();
@@ -509,10 +551,130 @@ export class GraphEngine {
   setDisplay(display: GraphSettings["display"]): void {
     this.settings = { ...this.settings, display };
     for (const node of this.simNodes) {
-      const isCurrent = this.currentSlug === node.slug && node.slug !== "";
-      node.radius = computeNodeRadius(node.degree, display.nodeSize, isCurrent);
+      node.radius = this.computeRadius(node);
     }
     this.redrawNodeGraphics();
+  }
+
+  /**
+   * Overlays the agent trail: visited = accent ring, read = accent fill,
+   * opened = 1.5x radius + order badge; edges between consecutive trail steps
+   * are emphasized and every other node/link is dimmed. `null` (or `[]`)
+   * restores normal rendering. Only styling changes: the force simulation is
+   * not restarted and the scene graph is not rebuilt.
+   */
+  setTrail(trail: TrailStep[] | null): void {
+    if (this.destroyed) return;
+    const next = trail && trail.length > 0 ? trail : null;
+    if (next === null && this.trailSteps === null) return;
+
+    const before = new Set(this.trailState.keys());
+    this.trailSteps = next;
+    this.resolveTrail();
+    this.markTrailLinks();
+
+    // Only nodes whose trail styling may have changed are redrawn.
+    const touched = new Set<string>(before);
+    for (const slug of this.trailState.keys()) touched.add(slug);
+    for (const slug of touched) {
+      const node = this.nodeBySlug.get(slug);
+      if (!node) continue;
+      node.radius = this.computeRadius(node);
+      this.redrawNode(node);
+    }
+    this.syncOrderLabels(touched);
+    this.updateAlphaTargets();
+  }
+
+  /** Resolved trail state keyed by slug (only slugs present in the graph). */
+  getTrailState(): Map<string, TrailNodeState> {
+    return new Map(this.trailState);
+  }
+
+  private resolveTrail(): void {
+    this.trailState = new Map();
+    this.trailSeq = new Map();
+    if (!this.trailSteps) return;
+    let seq = 0;
+    for (const step of this.trailSteps) {
+      seq += 1;
+      if (!this.nodeBySlug.has(step.slug)) continue;
+      const prev = this.trailState.get(step.slug);
+      if (prev) {
+        // Strongest kind wins, first order is kept (mirrors the agent store).
+        if (TRAIL_KIND_RANK[step.kind] > TRAIL_KIND_RANK[prev.kind]) {
+          this.trailState.set(step.slug, { kind: step.kind, order: prev.order });
+        }
+        continue;
+      }
+      this.trailState.set(step.slug, { kind: step.kind, order: step.order });
+      this.trailSeq.set(step.slug, seq);
+    }
+  }
+
+  /** Flags links that join consecutive steps of the trail sequence. */
+  private markTrailLinks(): void {
+    const pairs = new Set<string>();
+    const steps = this.trailSteps;
+    if (steps) {
+      for (let i = 1; i < steps.length; i++) {
+        const a = this.nodeBySlug.get(steps[i - 1].slug);
+        const b = this.nodeBySlug.get(steps[i].slug);
+        if (!a || !b || a === b) continue;
+        pairs.add(`${a.id}\u0000${b.id}`);
+        pairs.add(`${b.id}\u0000${a.id}`);
+      }
+    }
+    for (const link of this.simLinks) {
+      link.trail = pairs.size > 0 && pairs.has(`${link.sourceId}\u0000${link.targetId}`);
+    }
+  }
+
+  private trailOf(node: SimNode): TrailNodeState | undefined {
+    return node.slug === "" ? undefined : this.trailState.get(node.slug);
+  }
+
+  private computeRadius(node: SimNode): number {
+    const isCurrent = this.currentSlug === node.slug && node.slug !== "";
+    const base = computeNodeRadius(
+      node.degree,
+      this.settings.display.nodeSize,
+      isCurrent
+    );
+    return this.trailOf(node)?.kind === "opened" ? base * TRAIL_OPENED_SCALE : base;
+  }
+
+  /** Creates/destroys order badges for `opened` nodes among `slugs`. */
+  private syncOrderLabels(slugs: Iterable<string>): void {
+    for (const slug of slugs) {
+      const node = this.nodeBySlug.get(slug);
+      if (!node) continue;
+      const opened = this.trailOf(node)?.kind === "opened";
+      const label = opened ? String(this.trailSeq.get(slug) ?? "") : "";
+      if (!opened || !this.pixi || !this.trailLabelsContainer) {
+        if (node.orderGfx) {
+          node.orderGfx.destroy();
+          node.orderGfx = undefined;
+        }
+        continue;
+      }
+      if (node.orderGfx) {
+        node.orderGfx.text = label;
+        continue;
+      }
+      const text = new this.pixi.Text({
+        text: label,
+        style: {
+          fontFamily: "sans-serif",
+          fontSize: 11,
+          fontWeight: "700",
+          fill: "#ffffff",
+        },
+      });
+      text.anchor.set(0.5, 0.5);
+      this.trailLabelsContainer.addChild(text);
+      node.orderGfx = text;
+    }
   }
 
   setForces(forces: GraphSettings["forces"]): void {
@@ -643,6 +805,11 @@ export class GraphEngine {
     for (const child of this.labelsContainer.removeChildren()) {
       child.destroy();
     }
+    if (this.trailLabelsContainer) {
+      for (const child of this.trailLabelsContainer.removeChildren()) {
+        child.destroy();
+      }
+    }
 
     for (const node of this.simNodes) {
       const gfx = new this.pixi.Graphics();
@@ -660,67 +827,94 @@ export class GraphEngine {
       text.anchor.set(0.5, 0);
       this.labelsContainer.addChild(text);
       node.labelGfx = text;
+      node.orderGfx = undefined;
     }
 
+    this.syncOrderLabels(this.trailState.keys());
     this.redrawNodeGraphics();
   }
 
   private redrawNodeGraphics(): void {
     for (const node of this.simNodes) {
-      if (!node.gfx) continue;
-      const g = node.gfx;
-      const isCurrent = this.currentSlug === node.slug && node.slug !== "";
-      const isHovered = this.hoveredNodeId === node.id;
+      this.redrawNode(node);
+    }
+  }
 
-      let fillColor =
-        node.kind === "tag" ? this.palette.tagNode : this.palette.node;
-      if (node.groupColor) {
-        fillColor = parseHexColor(node.groupColor, fillColor);
-      }
-      if (isCurrent) {
-        fillColor = this.palette.activeNode;
-      }
-      if (isHovered) {
-        fillColor = this.palette.hoverNode;
-      }
+  private redrawNode(node: SimNode): void {
+    if (!node.gfx) return;
+    const g = node.gfx;
+    const isCurrent = this.currentSlug === node.slug && node.slug !== "";
+    const isHovered = this.hoveredNodeId === node.id;
+    const trail = this.trailOf(node);
 
-      g.clear();
-      g.circle(0, 0, node.radius).fill({ color: fillColor });
-      if (isCurrent || isHovered) {
-        g.circle(0, 0, node.radius + 1.5).stroke({
-          width: 1.5,
-          color: this.palette.hoverNode,
-          alpha: 0.85,
-        });
-      }
+    let fillColor =
+      node.kind === "tag" ? this.palette.tagNode : this.palette.node;
+    if (node.groupColor) {
+      fillColor = parseHexColor(node.groupColor, fillColor);
+    }
+    if (trail && trail.kind !== "visited") {
+      fillColor = this.palette.trail;
+    }
+    if (isCurrent) {
+      fillColor = this.palette.activeNode;
+    }
+    if (isHovered) {
+      fillColor = this.palette.hoverNode;
+    }
+
+    g.clear();
+    g.circle(0, 0, node.radius).fill({ color: fillColor });
+    if (trail) {
+      g.circle(0, 0, node.radius + 2).stroke({
+        width: 2,
+        color: this.palette.trail,
+        alpha: 1,
+      });
+    } else if (isCurrent || isHovered) {
+      g.circle(0, 0, node.radius + 1.5).stroke({
+        width: 1.5,
+        color: this.palette.hoverNode,
+        alpha: 0.85,
+      });
     }
   }
 
   private updateHoverTargets(): void {
+    const prev = this.lastHoveredId;
+    this.lastHoveredId = this.hoveredNodeId;
+    this.updateAlphaTargets();
+    // Only the previously and newly hovered nodes change fill/ring.
+    if (prev) {
+      const n = this.nodeById.get(prev);
+      if (n) this.redrawNode(n);
+    }
+    if (this.hoveredNodeId && this.hoveredNodeId !== prev) {
+      const n = this.nodeById.get(this.hoveredNodeId);
+      if (n) this.redrawNode(n);
+    }
+  }
+
+  /** Recomputes per-node/link target alpha from hover focus and trail dimming. */
+  private updateAlphaTargets(): void {
     const hovered = this.hoveredNodeId;
     const neighbors = hovered ? this.adjacency.get(hovered) : undefined;
+    const trailOn = this.trailState.size > 0;
 
     for (const node of this.simNodes) {
-      if (!hovered) {
-        node.targetAlpha = 1;
-      } else if (node.id === hovered || neighbors?.has(node.id)) {
-        node.targetAlpha = 1;
-      } else {
-        node.targetAlpha = 0.15;
+      let alpha = trailOn && !this.trailOf(node) ? TRAIL_DIM_ALPHA : 1;
+      if (hovered && node.id !== hovered && !neighbors?.has(node.id)) {
+        alpha = Math.min(alpha, 0.15);
       }
+      node.targetAlpha = alpha;
     }
 
     for (const link of this.simLinks) {
-      if (!hovered) {
-        link.targetAlpha = 1;
-      } else if (link.sourceId === hovered || link.targetId === hovered) {
-        link.targetAlpha = 1;
-      } else {
-        link.targetAlpha = 0.15;
+      let alpha = trailOn && !link.trail ? TRAIL_DIM_ALPHA : 1;
+      if (hovered && link.sourceId !== hovered && link.targetId !== hovered) {
+        alpha = Math.min(alpha, 0.15);
       }
+      link.targetAlpha = alpha;
     }
-
-    this.redrawNodeGraphics();
   }
 
   private onTick = (): void => {
@@ -734,6 +928,7 @@ export class GraphEngine {
     const hovered = this.hoveredNodeId;
     const neighbors = hovered ? this.adjacency.get(hovered) : undefined;
     const labelScale = Math.min(1.6, Math.max(0.45, 1 / Math.pow(k, 0.75)));
+    const trailOn = this.trailState.size > 0;
 
     for (const node of this.simNodes) {
       const visible =
@@ -750,7 +945,8 @@ export class GraphEngine {
         const isFocus =
           node.id === hovered ||
           Boolean(neighbors?.has(node.id)) ||
-          (this.currentSlug === node.slug && node.slug !== "");
+          (this.currentSlug === node.slug && node.slug !== "") ||
+          (trailOn && this.trailOf(node) !== undefined);
         const targetLabelAlpha = isFocus
           ? 1
           : baseLabelAlpha * node.currentAlpha;
@@ -760,6 +956,12 @@ export class GraphEngine {
           node.labelGfx.scale.set(labelScale);
           node.labelGfx.alpha = targetLabelAlpha;
         }
+      }
+
+      if (node.orderGfx) {
+        node.orderGfx.visible = visible;
+        node.orderGfx.position.set(node.x, node.y);
+        node.orderGfx.scale.set(Math.max(0.6, Math.min(1, node.radius / 9)));
       }
     }
 
@@ -781,13 +983,24 @@ export class GraphEngine {
 
       const isHoverLink =
         hovered !== null && (link.sourceId === hovered || link.targetId === hovered);
-      const color = isHoverLink ? this.palette.hoverLink : this.palette.link;
-      const alpha = (isHoverLink ? 0.85 : 0.35) * link.currentAlpha;
+      const isTrailLink = link.trail === true;
+      const color = isTrailLink
+        ? this.palette.trail
+        : isHoverLink
+          ? this.palette.hoverLink
+          : this.palette.link;
+      const alpha =
+        (isTrailLink ? 0.95 : isHoverLink ? 0.85 : 0.35) * link.currentAlpha;
+      const width = isTrailLink
+        ? thickness * 2.5
+        : isHoverLink
+          ? thickness * 1.5
+          : thickness;
 
       lg.moveTo(s.x, s.y)
         .lineTo(t.x, t.y)
         .stroke({
-          width: isHoverLink ? thickness * 1.5 : thickness,
+          width,
           color,
           alpha,
         });

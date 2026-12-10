@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { CODEX_CLI_VERSIONS, cachedVersion, clearVersionCache, defaultWhich, isNodeModulesBin, listEngines, toPublicEngine } from "@/lib/agent/engines";
+
+const found = (b: string) => `/usr/bin/${b}`;
+const ok = (bin: string) => (bin.endsWith("codex") ? "0.164.0" : "2.1.319");
+
+describe("listEngines", () => {
+  it("defaults: claude models map to opus/sonnet/haiku ids; codex gpt-6.1-sol", () => {
+    const [claude, codex] = listEngines({ which: found, env: {}, version: ok });
+    expect(claude.models.map((m) => m.id)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(claude.models.map((m) => m.label)).toEqual(["opus", "sonnet", "haiku"]);
+    expect(claude).toMatchObject({ id: "claude", label: "Claude", available: true });
+    expect(codex.models.map((m) => m.id)).toEqual(["gpt-6.1-sol"]);
+    expect(codex).toMatchObject({ id: "codex", label: "Codex", available: true });
+  });
+  it("AGENT_CLAUDE_MODELS='a,b' overrides claude models", () => {
+    const [claude] = listEngines({ which: found, env: { AGENT_CLAUDE_MODELS: "a, b" }, version: ok });
+    expect(claude.models.map((m) => m.id)).toEqual(["a", "b"]);
+  });
+  it("AGENT_CODEX_MODELS overrides codex models", () => {
+    const [, codex] = listEngines({ which: found, env: { AGENT_CODEX_MODELS: "x" }, version: ok });
+    expect(codex.models.map((m) => m.id)).toEqual(["x"]);
+  });
+  it("missing codex binary -> available false with reason", () => {
+    const [claude, codex] = listEngines({ which: (b) => (b === "codex" ? null : found(b)), env: {}, version: ok });
+    expect(claude.available).toBe(true);
+    expect(codex).toMatchObject({ available: false, reason: "chưa cài codex" });
+  });
+  it("uses AGENT_*_BIN overrides", () => {
+    const seen: string[] = [];
+    const [claude] = listEngines({ which: (b) => (seen.push(b), null), env: { AGENT_CLAUDE_BIN: "/opt/c", AGENT_CODEX_BIN: "/opt/x" } });
+    expect(seen).toEqual(["/opt/c", "/opt/x"]);
+    expect(claude.reason).toBe("chưa cài /opt/c");
+  });
+  it("claude version mismatch -> unavailable; unknown version stays available", () => {
+    const [bad] = listEngines({ which: found, env: {}, version: () => "2.1.337" });
+    expect(bad.available).toBe(false);
+    expect(bad.reason).toContain("2.1.337");
+    const [unknown] = listEngines({ which: found, env: {}, version: () => null });
+    expect(unknown.available).toBe(true);
+  });
+  it("codex: allow-listed version available; other or unknown version unavailable", () => {
+    expect(CODEX_CLI_VERSIONS).toContain("0.164.0");
+    const [, good] = listEngines({ which: found, env: {}, version: ok });
+    expect(good.available).toBe(true);
+    const [, bad] = listEngines({ which: found, env: {}, version: (b) => (b.endsWith("codex") ? "0.999.0" : "2.1.319") });
+    expect(bad.available).toBe(false);
+    expect(bad.reason).toContain("0.999.0");
+    expect(bad.reason).toContain("chưa được kiểm chứng");
+    const [, unknown] = listEngines({ which: found, env: {}, version: (b) => (b.endsWith("codex") ? null : "2.1.319") });
+    expect(unknown.available).toBe(false);
+    expect(unknown.reason).toContain("không xác định được phiên bản");
+  });
+  it("toPublicEngine strips binary", () => {
+    const [claude] = listEngines({ which: found, env: {}, version: ok });
+    expect(claude.binary).toBe("/usr/bin/claude");
+    expect(toPublicEngine(claude)).not.toHaveProperty("binary");
+  });
+});
+
+describe("defaultWhich", () => {
+  it("skipNodeModulesBin ignores node_modules/.bin PATH entries", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "which-"));
+    try {
+      const nm = path.join(root, "app", "node_modules", ".bin");
+      const sys = path.join(root, "sys");
+      mkdirSync(nm, { recursive: true });
+      mkdirSync(sys);
+      for (const d of [nm, sys]) writeFileSync(path.join(d, "codex"), "#!/bin/sh\n", { mode: 0o755 });
+      const env = { PATH: [nm, sys].join(path.delimiter) };
+      expect(defaultWhich("codex", env)).toBe(path.join(nm, "codex"));
+      expect(defaultWhich("codex", env, { skipNodeModulesBin: true })).toBe(path.join(sys, "codex"));
+      expect(defaultWhich("codex", { PATH: nm }, { skipNodeModulesBin: true })).toBeNull();
+      expect(isNodeModulesBin(nm)).toBe(true);
+      expect(isNodeModulesBin(sys)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("cachedVersion", () => {
+  it("probes once per path + mtime; re-probes when the binary changes", () => {
+    clearVersionCache();
+    const root = mkdtempSync(path.join(os.tmpdir(), "ver-"));
+    try {
+      const bin = path.join(root, "codex");
+      writeFileSync(bin, "x");
+      let calls = 0;
+      const probe = () => (calls++, "0.164.0");
+      expect(cachedVersion(bin, probe)).toBe("0.164.0");
+      expect(cachedVersion(bin, probe)).toBe("0.164.0");
+      expect(calls).toBe(1);
+      utimesSync(bin, new Date(), new Date(Date.now() + 60_000));
+      cachedVersion(bin, probe);
+      expect(calls).toBe(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      clearVersionCache();
+    }
+  });
+});

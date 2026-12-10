@@ -27,6 +27,10 @@ type NoteStaticParams = { vault: string; slug: string[] };
  * snapshot instead of rebuilding the vault. During `next build` the service
  * starts no watcher.
  */
+// The title comes from the note (URL params + live vault index), so this route
+// cannot share one App Shell across links: allow navigations to it to block.
+export const instant = false;
+
 export async function generateStaticParams({
   params,
 }: { params?: { vault?: string } } = {}): Promise<NoteStaticParams[]> {

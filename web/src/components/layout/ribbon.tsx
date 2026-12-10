@@ -3,6 +3,7 @@
 import { useTheme } from "next-themes";
 import {
   GitFork,
+  MessageSquare,
   Moon,
   Search,
   Sun,
@@ -13,12 +14,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { useAgentAvailability } from "@/components/agent/use-agent-availability";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 import { cn } from "cn";
 
 /**
- * Desktop vertical icon bar (Obsidian Ribbon) for search, graph, and theme.
+ * Desktop vertical icon bar (Obsidian Ribbon) for search, graph, agent chat, and theme.
  */
 export function Ribbon() {
   const mounted = useMounted();
@@ -27,6 +29,17 @@ export function Ribbon() {
   const setCommandOpen = useWorkspaceStore((s) => s.setCommandOpen);
   const globalGraphActive = useWorkspaceStore((s) => s.globalGraphActive);
   const openGlobalGraphTab = useWorkspaceStore((s) => s.openGlobalGraphTab);
+  const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
+  const rightPanelTab = useWorkspaceStore((s) => s.rightPanelTab);
+  const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
+  const setRightPanelTab = useWorkspaceStore((s) => s.setRightPanelTab);
+  const { enabled: agentEnabled } = useAgentAvailability();
+  const chatActive = mounted && rightSidebarOpen && rightPanelTab === "chat";
+
+  const openChat = () => {
+    setRightPanelTab("chat");
+    if (!rightSidebarOpen) toggleRightSidebar();
+  };
 
   const isDark = mounted && resolvedTheme === "dark";
 
@@ -73,6 +86,28 @@ export function Ribbon() {
           </TooltipTrigger>
           <TooltipContent side="right">Open global graph (Ctrl/Cmd + G)</TooltipContent>
         </Tooltip>
+
+        {agentEnabled && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={openChat}
+                  aria-label="Chat"
+                  aria-pressed={mounted ? chatActive : undefined}
+                  className={cn(
+                    chatActive && "bg-sidebar-accent text-sidebar-accent-foreground",
+                  )}
+                />
+              }
+            >
+              <MessageSquare className="size-4" />
+            </TooltipTrigger>
+            <TooltipContent side="right">Chat</TooltipContent>
+          </Tooltip>
+        )}
       </div>
 
       <div className="flex flex-col items-center gap-1">

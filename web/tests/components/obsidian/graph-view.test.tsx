@@ -8,6 +8,7 @@ import type { GraphEngineCallbacks } from "@/components/obsidian/graph-engine";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { createDefaultGraphSettings } from "@/lib/obsidian/graph-settings";
 import type { GraphData } from "@/lib/obsidian/types";
+import { useAgentStore } from "@/stores/agent-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 const pushMock = vi.fn();
@@ -24,6 +25,7 @@ const zoomToFitMock = vi.fn();
 const zoomByMock = vi.fn();
 const toggleAnimateMock = vi.fn();
 const setDataMock = vi.fn();
+const setTrailMock = vi.fn();
 const engineInstances: Array<{ setData: ReturnType<typeof vi.fn> }> = [];
 
 vi.mock("@/components/obsidian/graph-engine", () => {
@@ -41,6 +43,7 @@ vi.mock("@/components/obsidian/graph-engine", () => {
       init = vi.fn().mockResolvedValue(undefined);
       resize = vi.fn();
       setData = vi.fn((...args: unknown[]) => setDataMock(...args));
+      setTrail = setTrailMock;
       setDisplay = vi.fn();
       setForces = vi.fn();
       setTheme = vi.fn();
@@ -73,6 +76,8 @@ describe("GraphView", () => {
     zoomByMock.mockReset();
     toggleAnimateMock.mockReset();
     setDataMock.mockReset();
+    setTrailMock.mockReset();
+    useAgentStore.setState({ trail: [] });
     engineInstances.length = 0;
     fetchNotePreviewMock.mockReset();
     capturedCallbacks = {};
@@ -191,5 +196,18 @@ describe("GraphView", () => {
     const [data, slug] = reloaded.setData.mock.calls[0] as [{ nodes: unknown[] }, string];
     expect(data.nodes.length).toBeGreaterThan(0);
     expect(slug).toBe("a");
+  });
+
+  it("overlays the agent trail and clears it with setTrail(null)", () => {
+    render(<GraphView graph={sampleGraph} mode="local" currentSlug="a" />);
+    // Feature off / no trail: only the harmless clear call.
+    expect(setTrailMock).toHaveBeenLastCalledWith(null);
+
+    const trail = [{ slug: "a", kind: "read" as const, order: 0 }];
+    act(() => useAgentStore.setState({ trail }));
+    expect(setTrailMock).toHaveBeenLastCalledWith(trail);
+
+    act(() => useAgentStore.setState({ trail: [] }));
+    expect(setTrailMock).toHaveBeenLastCalledWith(null);
   });
 });

@@ -55,7 +55,8 @@ export type RightPanelTab =
   | "graph"
   | "backlinks"
   | "outgoing"
-  | "tags";
+  | "tags"
+  | "chat";
 
 export interface WorkspaceState {
   leftSidebarOpen: boolean;
@@ -142,6 +143,7 @@ const RIGHT_PANEL_TABS: readonly RightPanelTab[] = [
   "backlinks",
   "outgoing",
   "tags",
+  "chat",
 ];
 
 type PersistedWorkspace = Pick<

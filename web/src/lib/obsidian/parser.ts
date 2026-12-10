@@ -11,10 +11,11 @@ import remarkWikiLink from "remark-wiki-link";
 import { unified } from "unified";
 import type { HeadingItem, ObsidianNote, ParsedNote, VaultIndex } from "./types";
 import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
-
+import { slugifyHeading } from "./heading-slug";
 import { sanitizeRenderedHtml } from "./sanitize";
 import { assetHref, noteHref } from "./url";
 export type { HeadingItem, ParsedNote } from "./types";
+export { slugifyHeading };
 
 const MAX_EMBED_DEPTH = 2;
 const MAX_EMBEDS_PER_RENDER = 100;
@@ -287,17 +288,6 @@ function extractTextFromHast(node: GenericAstNode): string {
     return "";
   }
   return node.children.map(extractTextFromHast).join("");
-}
-
-function slugifyHeading(text: string): string {
-  const normalized = text
-    .normalize("NFC")
-    .trim()
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s-]/gu, "")
-    .trim()
-    .replace(/[\s-]+/g, "-");
-  return normalized;
 }
 
 function escapeHtml(value: string): string {

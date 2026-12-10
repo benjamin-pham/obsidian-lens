@@ -2,9 +2,9 @@
 
 import { useVault } from "@/components/obsidian/vault-context";
 import { noteLinkSelector, parseNoteHref } from "@/lib/obsidian/url";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Star } from "lucide-react";
+import { Star, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BacklinksList } from "@/components/obsidian/backlinks-list";
@@ -20,6 +20,8 @@ import type {
   ObsidianNote,
 } from "@/lib/obsidian/types";
 import { useWorkspaceStore } from "@/stores/workspace-store";
+import { useAgentStore } from "@/stores/agent-store";
+import { applyQuoteHighlight, findQuoteRange } from "@/lib/agent/quote-match";
 import { cn } from "cn";
 
 export interface NoteReaderProps {
@@ -63,6 +65,18 @@ export function NoteReader({
   const openSearchWithQuery = useWorkspaceStore(
     (s) => s.openSearchWithQuery
   );
+
+  const pendingHighlight = useAgentStore((s) => s.pendingHighlight);
+  const clearHighlight = useAgentStore((s) => s.clearHighlight);
+  /** Slug for which the last agent quote could not be found (banner). */
+  const [quoteMissSlug, setQuoteMissSlug] = useState<string | null>(null);
+  /** Undo function of the agent quote highlight currently shown. */
+  const undoQuoteHighlightRef = useRef<(() => void) | null>(null);
+
+  const clearQuoteHighlight = useCallback(() => {
+    undoQuoteHighlightRef.current?.();
+    undoQuoteHighlightRef.current = null;
+  }, []);
 
   const isReadable = mounted ? readableLineLength : true;
   const isBookmarked = mounted && bookmarkedSlugs.includes(note.slug);
@@ -153,8 +167,36 @@ export function NoteReader({
     };
   }, [html, note.slug]);
 
+  // Drop the agent quote highlight/banner when the note or its HTML changes.
+  useEffect(() => {
+    return () => {
+      clearQuoteHighlight();
+      setQuoteMissSlug(null);
+    };
+  }, [html, note.slug, clearQuoteHighlight]);
+
+  // Highlight the passage the agent quoted when it opens this note.
+  useEffect(() => {
+    if (!pendingHighlight || pendingHighlight.slug !== note.slug) return;
+    const root = proseRef.current;
+    if (!root) return;
+
+    clearQuoteHighlight();
+    const match = findQuoteRange(
+      root,
+      pendingHighlight.quote,
+      pendingHighlight.heading
+    );
+    if (match) {
+      undoQuoteHighlightRef.current = applyQuoteHighlight(root, match);
+    }
+    setQuoteMissSlug(match ? null : note.slug);
+    clearHighlight();
+  }, [html, note.slug, pendingHighlight, clearHighlight, clearQuoteHighlight]);
+
   // Event delegation for inline #tag clicks and zoomable images
   const handleProseClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    clearQuoteHighlight();
     const target = event.target as HTMLElement | null;
     if (!target) return;
 
@@ -278,6 +320,24 @@ export function NoteReader({
           onInternalLinkClick={onInternalLinkClick}
         />
       </header>
+
+      {quoteMissSlug === note.slug && (
+        <div
+          role="status"
+          className="mb-4 flex items-center justify-between gap-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+        >
+          <span>Không tìm thấy đoạn trích</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Dismiss"
+            onClick={() => setQuoteMissSlug(null)}
+          >
+            <X className="size-4" />
+          </Button>
+        </div>
+      )}
 
       <div
         key={`${note.slug}:${html.length}`}

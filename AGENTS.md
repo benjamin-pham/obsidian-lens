@@ -23,6 +23,7 @@ npm run build                      # Production build
 npm run lint                       # Run ESLint
 npm test                           # Run all Vitest tests once
 npx vitest run tests/path/to.test.ts  # Run a single test file
+npm run agent:smoke                # Real-CLI smoke test against a running AGENT_ENABLED=1 dev server (set AGENT_MCP_BASE_URL to its URL)
 ```
 
 ## Architecture Map (`web/src/`)
@@ -35,13 +36,25 @@ npx vitest run tests/path/to.test.ts  # Run a single test file
   - `canvas.ts`, `canvas-geometry.ts` — `.canvas` parsing and geometry helpers.
   - `graph-filter.ts`, `graph-forces.ts`, `graph-settings.ts` — Obsidian-style graph query parser, color groups, force mapping, and settings schema.
   - `note-preview-cache.ts`, `url.ts`, `types.ts` — Shared types, URL helpers, and client preview cache.
+- `lib/agent/` — Vault Agent Chat (behind `AGENT_ENABLED=1`):
+  - `config.ts` (flag, budgets/limits, MCP base URL), `engines.ts` (Claude/Codex CLI discovery, model lists, env overrides).
+  - `vault-tools.ts`, `sections.ts`, `mcp-server.ts` — Read-only vault MCP tools (`vault_map`, `search_vault`, `get_outline`, `read_section`, `get_neighbors`, `open_note`, `show_sources`) with per-run budgets.
+  - `runner.ts`, `run-bus.ts` — Request validation, run registry (≤ 2 concurrent, 180 s timeout, abort kills the CLI), merging adapter + bus events into AG-UI.
+  - `adapters/` — `claude.ts` (Claude Agent SDK), `codex.ts` (Codex SDK with an isolated config; provider auth read from `~/.codex/config.toml`), `safe-dir.ts`, `toml-lite.ts`.
+  - `ag-ui.ts` (client-safe event types/SSE encoding, trail + stats types), `a2ui.ts` (Sources block), `prompt.ts`, `quote-match.ts` (quote highlight matching), `client.ts` (browser SSE client).
 - `stores/workspace-store.ts` — Zustand store managing tabs, split pane, navigation history, sidebars, and persisted local/global graph settings.
+- `stores/agent-store.ts` — Zustand store for the agent chat: messages, run state, trail; only `{ engine, model }` persists (localStorage `vault-agent-prefs`).
 - `app/page.tsx` — Vault picker at `/`. `app/v/[vault]/` — per-vault workspace shell (`layout.tsx`, `page.tsx`, `notes/[[...slug]]/page.tsx`); URLs are `/v/<vault>` and `/v/<vault>/notes/<slug>`. Unknown vault → `notFound()`.
 - `app/api/v/[vault]/` — Route handlers for notes (`notes/[...slug]`), search (`search`), and vault assets (`assets/[...path]`). Unknown vault → 404 JSON `{ "error": "Vault not found" }`.
+- Agent routes (404 unless `AGENT_ENABLED=1`, never cached):
+  - `app/api/agent/engines/route.ts` — `GET /api/agent/engines` → `{ engines: EngineInfo[] }`.
+  - `app/api/agent/mcp/route.ts` — `/api/agent/mcp`, the read-only vault MCP endpoint the CLIs call (via `AGENT_MCP_BASE_URL`).
+  - `app/api/v/[vault]/agent/run/route.ts` — `POST /api/v/<vault>/agent/run` → AG-UI events over SSE (429 when busy).
 - `components/` — Organized by responsibility:
   - `layout/` — Workspace shell, ribbon, left/right sidebars, file explorer, bookmarks, tab bar, empty tab state, status bar, mobile header.
   - `obsidian/` — Note reader, properties, breadcrumb, backlinks/outgoing links, tag pane, hover preview, lightbox, Mermaid block, split pane, Canvas viewer, WebGL `graph-engine.ts` (PixiJS + d3-force/d3-zoom), `graph-view.tsx`, `graph-settings-panel.tsx`, `graph-node-preview.tsx`.
   - `search/` — Quick switcher (`cmdk`) and full-text search panel.
+  - `agent/` — Chat panel, input, messages, engine/model picker, trail mini-graph, `a2ui/` Sources renderer, availability hook.
   - `ui/` — shadcn/ui primitives built on `@base-ui/react` and Tailwind CSS v4.
 - `tests/` — Mirrors `src/` (`app/`, `components/`, `lib/`, `stores/`).
 
@@ -53,3 +66,4 @@ npx vitest run tests/path/to.test.ts  # Run a single test file
 - **Path alias**: `@/*` maps to `web/src/*`.
 - **Vault safety**: Do not modify, delete, or commit unrelated draft files in `knowledge/` (tests use temp dirs, not real vaults) when working on `web/` unless explicitly asked.
 - **UI primitives**: `web/src/components/ui/` uses `@base-ui/react` (not Radix UI) with Tailwind CSS v4. Follow existing component patterns when adding UI elements.
+- **Agent chat**: Unit tests never spawn a real CLI; use `npm run agent:smoke` for end-to-end checks. Route handlers must not export segment config (`runtime`, `dynamic`) — `cacheComponents` rejects it. The CLIs run with the server's own login, so the feature is internal-only.

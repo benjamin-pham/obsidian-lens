@@ -1,0 +1,302 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { buildVaultIndex } from "@/lib/obsidian/vault";
+import type { VaultIndex } from "@/lib/obsidian/types";
+import { CUSTOM_AGENT_TRAIL, EventType, type AgUiEvent } from "@/lib/agent/ag-ui";
+import type { AdapterEvent, EngineAdapter, EngineRunInput } from "@/lib/agent/adapters/types";
+import type { EngineInfo } from "@/lib/agent/engines";
+import { BusyError, RunRegistry } from "@/lib/agent/run-bus";
+import { CONVERSATION_CAP, getConversationReadSet, parseRunRequest, runAgent, type RunRequest } from "@/lib/agent/runner";
+import { ToolError, readSection } from "@/lib/agent/vault-tools";
+
+let tmp: string;
+let index: VaultIndex;
+
+beforeAll(async () => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), "runner-vault-"));
+  fs.writeFileSync(path.join(tmp, "A.md"), "# A\nintro alpha\n## Details\nmore alpha\n");
+  index = await buildVaultIndex(tmp, "t");
+});
+afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+const ENGINES: EngineInfo[] = [
+  { id: "claude", label: "Claude", available: true, binary: "/bin/claude", models: [{ id: "claude-opus-5-5", label: "opus" }] },
+  { id: "codex", label: "Codex", available: false, reason: "chưa cài codex", binary: "codex", models: [{ id: "gpt-6.1-sol", label: "gpt-6.1-sol" }] },
+];
+
+const fake = (fn: (input: EngineRunInput, registry: RunRegistry) => AsyncIterable<AdapterEvent>, registry: RunRegistry) => {
+  const inputs: EngineRunInput[] = [];
+  const adapter: EngineAdapter = {
+    run(input) {
+      inputs.push(input);
+      return fn(input, registry);
+    },
+  };
+  return { adapter, inputs };
+};
+
+const waitAbort = (signal: AbortSignal) =>
+  new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener("abort", () => r(), { once: true })));
+
+function request(over: Partial<RunRequest & { vault: string }> = {}): RunRequest & { vault: string } {
+  return { engine: "claude", model: "claude-opus-5-5", message: "hi", runId: "r1", threadId: "t1", vault: "t", ...over };
+}
+
+async function collect(it: AsyncIterable<AgUiEvent>): Promise<AgUiEvent[]> {
+  const out: AgUiEvent[] = [];
+  for await (const e of it) out.push(e);
+  return out;
+}
+
+const types = (evs: AgUiEvent[]) => evs.map((e) => e.type);
+
+describe("runAgent", () => {
+  it("streams RUN_STARTED, TEXT_MESSAGE_*, tool CUSTOM events, RUN_FINISHED with sessionId and stats", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const sid = randomUUID();
+    let cwdDuring = "";
+    const { adapter, inputs } = fake(async function* (input, reg) {
+      cwdDuring = input.cwd;
+      expect(fs.statSync(input.cwd).isDirectory()).toBe(true);
+      yield { type: "session", sessionId: sid };
+      yield { type: "text", delta: "Hel" };
+      yield { type: "text", delta: "lo" };
+      // A tool call against the run, as the MCP route would do.
+      const run = reg.byToken(input.mcp.token)!;
+      run.stats.toolCalls += 1;
+      run.emit({ type: EventType.CUSTOM, name: CUSTOM_AGENT_TRAIL, value: { slug: "A", kind: "visited", order: 0 } });
+      yield { type: "text_end" };
+      yield { type: "text", delta: "Second" };
+      yield { type: "text_end" };
+      yield { type: "usage", inputTokens: 10, outputTokens: 5 };
+    }, registry);
+
+    const evs = await collect(
+      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal })
+    );
+
+    expect(evs[0]).toMatchObject({ type: EventType.RUN_STARTED, threadId: "t1", runId: "r1" });
+    const last = evs.at(-1)!;
+    expect(last).toMatchObject({
+      type: EventType.RUN_FINISHED,
+      threadId: "t1",
+      runId: "r1",
+      result: { sessionId: sid, aborted: false, stats: { toolCalls: 1, charsRead: 0, inputTokens: 10, outputTokens: 5 } },
+    });
+    expect(evs.some((e) => e.type === EventType.CUSTOM && e.name === CUSTOM_AGENT_TRAIL)).toBe(true);
+
+    const text = evs.filter((e) => e.type.startsWith("TEXT_MESSAGE")) as Array<AgUiEvent & { messageId: string; delta?: string }>;
+    expect(types(text)).toEqual([
+      EventType.TEXT_MESSAGE_START,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_END,
+      EventType.TEXT_MESSAGE_START,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_END,
+    ]);
+    expect(text.slice(0, 4).every((e) => e.messageId === text[0].messageId)).toBe(true);
+    expect(text[4].messageId).not.toBe(text[0].messageId);
+    expect(text.filter((e) => e.delta).map((e) => e.delta).join("")).toBe("HelloSecond");
+
+    // Adapter input
+    expect(inputs[0]).toMatchObject({ model: "claude-opus-5-5", prompt: "hi", binary: "/bin/claude", sessionId: undefined });
+    expect(inputs[0].mcp.url).toMatch(/\/api\/agent\/mcp$/);
+    expect(inputs[0].systemPrompt).toContain('"t"');
+    // Cleanup: cwd removed, slot freed, token invalid, signal aborted.
+    expect(fs.existsSync(cwdDuring)).toBe(false);
+    expect(registry.byToken(inputs[0].mcp.token)).toBeUndefined();
+    expect(inputs[0].signal.aborted).toBe(true);
+    expect(() => registry.finish(registry.create("t").id)).not.toThrow();
+  });
+
+  it("adapter error event -> RUN_ERROR with code, keeps prior text events", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter } = fake(async function* () {
+      yield { type: "text", delta: "partial" };
+      yield { type: "error", message: "rate limited", code: "quota" };
+      yield { type: "text", delta: "never" };
+    }, registry);
+    const evs = await collect(
+      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal })
+    );
+    expect(types(evs)).toEqual([
+      EventType.RUN_STARTED,
+      EventType.TEXT_MESSAGE_START,
+      EventType.TEXT_MESSAGE_CONTENT,
+      EventType.TEXT_MESSAGE_END,
+      EventType.RUN_ERROR,
+    ]);
+    expect(evs.at(-1)).toMatchObject({ message: "rate limited", code: "quota" });
+    expect(() => registry.create("t")).not.toThrow();
+  });
+
+  it("an adapter that throws -> RUN_ERROR and the slot is freed", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter } = fake(async function* () {
+      yield { type: "text", delta: "x" };
+      throw new Error("boom");
+    }, registry);
+    const evs = await collect(
+      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal })
+    );
+    expect(evs.at(-1)).toMatchObject({ type: EventType.RUN_ERROR, message: "boom" });
+    expect(() => registry.create("t")).not.toThrow();
+  });
+
+  it("timeout aborts the adapter signal and ends with RUN_FINISHED aborted:true", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter, inputs } = fake(async function* (input) {
+      yield { type: "text", delta: "thinking" };
+      await waitAbort(input.signal);
+    }, registry);
+    const evs = await collect(
+      runAgent(request(), {
+        registry,
+        adapters: { claude: adapter, codex: adapter },
+        engines: ENGINES,
+        timeoutMs: 30,
+        signal: new AbortController().signal,
+      })
+    );
+    expect(inputs[0].signal.aborted).toBe(true);
+    expect(evs.at(-2)).toMatchObject({ type: EventType.TEXT_MESSAGE_END });
+    expect(evs.at(-1)).toMatchObject({ type: EventType.RUN_FINISHED, result: { aborted: true } });
+    expect(() => registry.create("t")).not.toThrow();
+  });
+
+  it("an adapter that ignores abort still ends the run on timeout", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter } = fake(async function* () {
+      await new Promise(() => {}); // never resolves
+    }, registry);
+    const evs = await collect(
+      runAgent(request(), {
+        registry,
+        adapters: { claude: adapter, codex: adapter },
+        engines: ENGINES,
+        timeoutMs: 20,
+        signal: new AbortController().signal,
+      })
+    );
+    expect(evs.at(-1)).toMatchObject({ type: EventType.RUN_FINISHED, result: { aborted: true } });
+    expect(() => registry.create("t")).not.toThrow();
+  });
+
+  it("client abort (request signal) aborts the adapter and frees the slot: a following create() succeeds", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const client = new AbortController();
+    const { adapter, inputs } = fake(async function* (input) {
+      yield { type: "text", delta: "a" };
+      await waitAbort(input.signal);
+    }, registry);
+    const it = runAgent(request(), {
+      registry,
+      adapters: { claude: adapter, codex: adapter },
+      engines: ENGINES,
+      signal: client.signal,
+    })[Symbol.asyncIterator]();
+    expect((await it.next()).value).toMatchObject({ type: EventType.RUN_STARTED });
+    expect((await it.next()).value).toMatchObject({ type: EventType.TEXT_MESSAGE_START });
+    expect(() => registry.create("t")).toThrow(BusyError);
+
+    client.abort();
+    expect(inputs[0].signal.aborted).toBe(true);
+    expect(registry.byToken(inputs[0].mcp.token)).toBeUndefined();
+    const next = registry.create("t"); // slot already free, before the stream is drained
+    registry.finish(next.id);
+    await it.return?.();
+    expect(fs.existsSync(inputs[0].cwd)).toBe(false);
+  });
+
+  it("return() before the first next() still frees the slot", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter } = fake(async function* () {}, registry);
+    const it = runAgent(request(), {
+      registry,
+      adapters: { claude: adapter, codex: adapter },
+      engines: ENGINES,
+      signal: new AbortController().signal,
+    })[Symbol.asyncIterator]();
+    expect(() => registry.create("t")).toThrow(BusyError);
+    await it.return?.();
+    expect(() => registry.create("t")).not.toThrow();
+  });
+
+  it("throws BusyError synchronously when the registry is full", () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter } = fake(async function* () {}, registry);
+    const deps = { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal };
+    const first = runAgent(request(), deps);
+    expect(() => runAgent(request(), deps)).toThrow(BusyError);
+    void first[Symbol.asyncIterator]().return?.();
+  });
+
+  it("second turn with same sessionId gets already_read for a section read in turn one", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const sid = randomUUID();
+    const codes: (string | null)[] = [];
+    const { adapter } = fake(async function* (input, reg) {
+      yield { type: "session", sessionId: sid };
+      const run = reg.byToken(input.mcp.token)!;
+      try {
+        readSection(index, "A", run.ledger, "details");
+        codes.push(null);
+      } catch (e) {
+        codes.push((e as ToolError).code);
+      }
+      yield { type: "text", delta: "ok" };
+    }, registry);
+    const deps = { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal };
+
+    await collect(runAgent(request(), deps)); // turn 1: fresh read-set
+    await collect(runAgent(request({ sessionId: sid }), deps)); // turn 2: same conversation
+    await collect(runAgent(request(), deps)); // new conversation: fresh read-set again
+    expect(codes).toEqual([null, "already_read", null]);
+    expect(getConversationReadSet("t", sid)?.has("A#details")).toBe(true);
+    // Read-sets are per vault.
+    expect(getConversationReadSet("other", sid)).toBeUndefined();
+  });
+
+  it(`keeps at most ${CONVERSATION_CAP} conversation read-sets (LRU)`, async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const ids = Array.from({ length: CONVERSATION_CAP + 1 }, () => randomUUID());
+    let i = 0;
+    const { adapter } = fake(async function* () {
+      yield { type: "session", sessionId: ids[i++] };
+    }, registry);
+    const deps = { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal };
+    await collect(runAgent(request({ vault: "lru" }), deps));
+    for (let k = 1; k <= CONVERSATION_CAP; k++) {
+      if (k === CONVERSATION_CAP) expect(getConversationReadSet("lru", ids[0])).toBeDefined(); // touch: now most recent
+      await collect(runAgent(request({ vault: "lru" }), deps));
+    }
+    expect(getConversationReadSet("lru", ids[0])).toBeDefined();
+    expect(getConversationReadSet("lru", ids[1])).toBeUndefined();
+    expect(getConversationReadSet("lru", ids[CONVERSATION_CAP])).toBeDefined();
+  });
+});
+
+describe("parseRunRequest", () => {
+  const base = { engine: "claude", model: "claude-opus-5-5", message: "hi", runId: "r", threadId: "t" };
+  const err = (b: unknown) => {
+    const p = parseRunRequest(b, ENGINES);
+    return p.ok ? null : p.error;
+  };
+  it("accepts a valid request and rejects bad fields", () => {
+    expect(parseRunRequest({ ...base, sessionId: randomUUID() }, ENGINES).ok).toBe(true);
+    expect(err(null)).toBe("invalid_body");
+    expect(err({ ...base, engine: "gpt" })).toBe("unknown_engine");
+    expect(err({ ...base, model: "x" })).toBe("unknown_model");
+    expect(err({ ...base, message: "   " })).toBe("empty_message");
+    expect(err({ ...base, message: "x".repeat(4001) })).toBe("message_too_long");
+    expect(parseRunRequest({ ...base, message: "x".repeat(4000) }, ENGINES).ok).toBe(true);
+    expect(err({ ...base, sessionId: "--enable=shell_tool" })).toBe("invalid_session_id");
+    expect(err({ ...base, runId: "" })).toBe("invalid_run_id");
+    expect(err({ ...base, threadId: "t".repeat(129) })).toBe("invalid_thread_id");
+    expect(err({ ...base, engine: "codex", model: "gpt-6.1-sol" })).toBe("chưa cài codex");
+  });
+});
