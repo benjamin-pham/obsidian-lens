@@ -156,7 +156,7 @@ export function ChatMessage({ vault, item, running, onA2uiAction, onRetry }: Cha
               disabled={running}
               onClick={() => onRetry(item.retryText)}
             >
-              Thử lại
+              Retry
             </Button>
           )}
         </div>

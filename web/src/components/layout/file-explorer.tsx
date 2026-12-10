@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ChevronRight,
+  ChevronsDownUp,
   FileText,
   Folder,
   LayoutDashboard,
@@ -16,8 +17,14 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import type { TreeNode } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -159,6 +166,7 @@ export function FileExplorer({
   const [query, setQuery] = useState("");
   const expandedFolders = useWorkspaceStore((s) => s.expandedFolders);
   const toggleFolder = useWorkspaceStore((s) => s.toggleFolder);
+  const collapseAllFolders = useWorkspaceStore((s) => s.collapseAllFolders);
 
   const trimmedQuery = query.trim();
   const filteredTree = useMemo(
@@ -169,8 +177,8 @@ export function FileExplorer({
 
   return (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="border-b border-sidebar-border p-2">
-        <div className="relative flex items-center">
+      <div className="flex items-center gap-1 border-b border-sidebar-border p-2">
+        <div className="relative flex min-w-0 flex-1 items-center">
           <Search className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
           <Input
             type="search"
@@ -191,9 +199,28 @@ export function FileExplorer({
             </button>
           )}
         </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={collapseAllFolders}
+                aria-label="Collapse all folders"
+                // A filter forces every folder open, so collapsing would do nothing visible.
+                disabled={trimmedQuery.length > 0 || safeExpandedFolders.length === 0}
+                className="shrink-0 text-muted-foreground"
+              />
+            }
+          >
+            <ChevronsDownUp className="size-3.5" />
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Collapse all</TooltipContent>
+        </Tooltip>
       </div>
 
-      <ScrollArea className="flex-1">
+      <ScrollArea className="min-h-0 flex-1">
         <nav aria-label="Vault files" className="space-y-0.5 p-2">
           {filteredTree.length === 0 ? (
             <p className="px-2 py-4 text-center text-xs text-muted-foreground">

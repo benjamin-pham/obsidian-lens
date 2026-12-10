@@ -228,7 +228,7 @@ describe("CanvasViewer", () => {
       edges: [],
     };
     render(<CanvasViewer canvas={sampleCanvas} parsed={parsed} />);
-    expect(screen.getAllByText("Ghi chú không khả dụng").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Note unavailable").length).toBeGreaterThan(0);
     expect(screen.queryByText("File not found")).toBeNull();
   });
 });

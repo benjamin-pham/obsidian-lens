@@ -23,7 +23,7 @@ export async function VaultPicker() {
       <>
         {pruner}
         <p className="rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-          Chưa có vault nào trong{" "}
+          No vaults found in{" "}
           <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">
             knowledge/
           </code>

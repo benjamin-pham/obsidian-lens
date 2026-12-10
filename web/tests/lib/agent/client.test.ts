@@ -45,11 +45,11 @@ describe("agent client", () => {
     expect(S().status).toBe("idle");
   });
 
-  it("client maps HTTP 429 to error item 'Đang bận, thử lại sau'", async () => {
+  it("client maps HTTP 429 to error item 'Busy, try again later'", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"error":"busy"}', { status: 429 })));
     startRun({ vault: "demo", text: "again", onOpenNote: vi.fn() });
     await flush();
-    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "Đang bận, thử lại sau", retryText: "again" });
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "Busy, try again later", retryText: "again" });
     expect(S().status).toBe("idle");
   });
 

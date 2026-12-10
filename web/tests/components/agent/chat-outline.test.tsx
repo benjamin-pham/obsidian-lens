@@ -40,9 +40,9 @@ describe("ChatOutline", () => {
     render(<ChatOutline entries={ENTRIES} activeId="u2" onJump={vi.fn()} />);
     const points = screen.getAllByRole("button");
     expect(points.map((p) => p.getAttribute("aria-label"))).toEqual([
-      "Tới câu hỏi 1/3: First question",
-      "Tới câu hỏi 2/3: Second question",
-      "Tới câu hỏi 3/3: Third question",
+      "Go to question 1/3: First question",
+      "Go to question 2/3: Second question",
+      "Go to question 3/3: Third question",
     ]);
     expect(points.map((p) => p.getAttribute("aria-current"))).toEqual([null, "true", null]);
   });

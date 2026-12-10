@@ -448,12 +448,12 @@ describe("ensurePrivateDir", () => {
     await expect(ensurePrivateDir({ base, segments: ["link"] })).rejects.toBeInstanceOf(UnsafeDirError);
 
     await expect(ensurePrivateDir({ base, segments: ["real"] }, { uid: (process.getuid?.() ?? 0) + 1 })).rejects.toThrow(
-      /chủ sở hữu/,
+      /wrong owner/,
     );
 
     mkdirSync(path.join(base, "open"), { mode: 0o700 });
     chmodSync(path.join(base, "open"), 0o755);
-    await expect(ensurePrivateDir({ base, segments: ["open", "leaf"] })).rejects.toThrow(/quyền/);
+    await expect(ensurePrivateDir({ base, segments: ["open", "leaf"] })).rejects.toThrow(/permissions too broad/);
 
     writeFileSync(path.join(base, "real", "config.toml"), "x");
     await expect(ensurePrivateDir({ base, segments: ["real"] }, { forbid: ["config.toml"] })).rejects.toThrow(/config\.toml/);

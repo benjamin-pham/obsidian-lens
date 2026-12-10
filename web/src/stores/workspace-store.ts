@@ -95,6 +95,7 @@ export interface WorkspaceState {
   setRightPanelTab: (tab: RightPanelTab) => void;
   toggleFolder: (path: string) => void;
   expandFolder: (folderPath: string) => void;
+  collapseAllFolders: () => void;
   toggleBookmark: (slug: string) => void;
   bookmarkTabs: (slugs: string[]) => void;
   toggleReadableLineLength: () => void;
@@ -408,6 +409,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           }
           return { expandedFolders: Array.from(next) };
         }),
+      collapseAllFolders: () => set({ expandedFolders: [] }),
       toggleBookmark: (slug) =>
         set((state) => ({
           bookmarkedSlugs: state.bookmarkedSlugs.includes(slug)

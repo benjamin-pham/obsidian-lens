@@ -17,7 +17,7 @@ export interface ChatInputProps {
 /**
  * Claude Code–style composer: a rounded box with a borderless textarea and a
  * toolbar row below it. Enter sends, Shift+Enter inserts a newline; while
- * running the send button becomes `Dừng`.
+ * running the send button becomes `Stop`.
  */
 export function ChatInput({ running, canSend, onSend, onStop, toolbar }: ChatInputProps) {
   const [text, setText] = useState("");
@@ -40,8 +40,8 @@ export function ChatInput({ running, canSend, onSend, onStop, toolbar }: ChatInp
     >
       <div className="flex flex-col rounded-xl border border-input bg-background shadow-xs transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30 dark:bg-input/30">
         <textarea
-          aria-label="Hỏi về vault…"
-          placeholder="Hỏi về vault…"
+          aria-label="Ask about this vault…"
+          placeholder="Ask about this vault…"
           value={text}
           rows={2}
           className="field-sizing-content max-h-40 min-h-12 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-xs outline-none placeholder:text-muted-foreground"
@@ -57,13 +57,13 @@ export function ChatInput({ running, canSend, onSend, onStop, toolbar }: ChatInp
           {running ? (
             <Button type="button" size="xs" variant="outline" onClick={onStop}>
               <Square className="size-3" />
-              Dừng
+              Stop
             </Button>
           ) : (
             <Button
               type="submit"
               size="icon-xs"
-              aria-label="Gửi"
+              aria-label="Send"
               className="rounded-full"
               disabled={sendDisabled}
             >

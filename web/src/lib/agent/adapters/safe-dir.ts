@@ -50,16 +50,16 @@ export async function ensurePrivateDir(
       if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     }
     const st = await lstat(dir);
-    if (st.isSymbolicLink() || !st.isDirectory()) throw new UnsafeDirError(`Thư mục không an toàn (không phải thư mục thật): ${dir}`);
-    if (uid !== undefined && st.uid !== uid) throw new UnsafeDirError(`Thư mục không an toàn (sai chủ sở hữu): ${dir}`);
-    if ((st.mode & 0o077) !== 0) throw new UnsafeDirError(`Thư mục không an toàn (quyền quá rộng): ${dir}`);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new UnsafeDirError(`Unsafe directory (not a real directory): ${dir}`);
+    if (uid !== undefined && st.uid !== uid) throw new UnsafeDirError(`Unsafe directory (wrong owner): ${dir}`);
+    if ((st.mode & 0o077) !== 0) throw new UnsafeDirError(`Unsafe directory (permissions too broad): ${dir}`);
   }
   for (const name of opts.forbid ?? []) {
     const exists = await lstat(path.join(dir, name)).then(
       () => true,
       () => false,
     );
-    if (exists) throw new UnsafeDirError(`Thư mục không an toàn (có ${name}): ${dir}`);
+    if (exists) throw new UnsafeDirError(`Unsafe directory (contains ${name}): ${dir}`);
   }
   return dir;
 }

@@ -80,6 +80,7 @@ export function QuickSwitcher({ notes }: QuickSwitcherProps) {
       onOpenChange={handleOpenChange}
       title="Quick Switcher"
       description="Search notes by title, alias, or tag"
+      className="sm:max-w-2xl"
     >
       <Command>
         <CommandInput

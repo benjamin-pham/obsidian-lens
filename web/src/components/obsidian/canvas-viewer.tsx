@@ -23,7 +23,7 @@ export interface CanvasViewerProps {
   parsed: ParsedCanvas;
 }
 
-const UNAVAILABLE_NOTE_TEXT = "Ghi chú không khả dụng";
+const UNAVAILABLE_NOTE_TEXT = "Note unavailable";
 const MIN_SCALE = 0.15;
 const MAX_SCALE = 2.5;
 

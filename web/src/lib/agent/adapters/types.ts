@@ -54,14 +54,14 @@ export function isValidSessionId(id: unknown): id is string {
 /** Error event for a rejected `sessionId`, or null when it is absent or valid. */
 export function sessionIdError(sessionId: string | undefined): AdapterEvent | null {
   if (sessionId === undefined || isValidSessionId(sessionId)) return null;
-  return { type: "error", message: "sessionId không hợp lệ", code: "unknown" };
+  return { type: "error", message: "Invalid sessionId", code: "unknown" };
 }
 
 /** Error for a built-in tool the CLI must never use. The adapter stops the run after yielding it. */
 export function forbiddenToolError(what: string): AdapterEvent {
   return {
     type: "error",
-    message: trimErrorMessage(`Agent dùng công cụ không được phép (${what}); đã dừng.`),
+    message: trimErrorMessage(`Agent used a disallowed tool (${what}); stopped.`),
     code: "forbidden_tool",
   };
 }

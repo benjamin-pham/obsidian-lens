@@ -208,7 +208,7 @@ describe("ChatPanel / sidebar integration", () => {
     mockEngines(200);
     const { container } = renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
-    const toggle = screen.getByRole("button", { name: "Đường đi" });
+    const toggle = screen.getByRole("button", { name: "Agent trail" });
     expect(toggle.closest("form")).toBeTruthy();
     expect((toggle as HTMLButtonElement).disabled).toBe(true);
 
@@ -218,7 +218,7 @@ describe("ChatPanel / sidebar integration", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(toggle);
-    const dialog = await screen.findByRole("dialog", { name: "Đường đi (1 note · 1 đã đọc)" });
+    const dialog = await screen.findByRole("dialog", { name: "Trail (1 note · 1 read)" });
     expect(container.querySelector('[data-slot="chat-panel"]')!.contains(dialog)).toBe(true);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
 
@@ -239,23 +239,23 @@ describe("ChatPanel / sidebar integration", () => {
     mockEngines(200, [{ ...ENGINES[1] }]);
     renderPanel();
     await screen.findByText(/codex CLI not found/, { selector: "li" });
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "hello" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(startRunMock).not.toHaveBeenCalled();
     expect(
-      (screen.getByRole("button", { name: "Gửi" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "Send" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
   });
 
-  it("Enter sends, shows user item, button switches to Dừng; Dừng calls abort", async () => {
+  it("Enter sends, shows user item, button switches to Stop; Stop calls abort", async () => {
     mockEngines(200);
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     expect(
-      (screen.getByRole("button", { name: "Gửi" }) as HTMLButtonElement)
+      (screen.getByRole("button", { name: "Send" }) as HTMLButtonElement)
         .disabled,
     ).toBe(true);
 
@@ -272,26 +272,26 @@ describe("ChatPanel / sidebar integration", () => {
     expect(screen.getByText("line one")).toBeTruthy();
     expect((input as HTMLTextAreaElement).value).toBe("");
 
-    const stop = screen.getByRole("button", { name: "Dừng" });
+    const stop = screen.getByRole("button", { name: "Stop" });
     fireEvent.click(stop);
     expect(abort).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole("button", { name: "Dừng" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
   });
 
   it("shows animated typing dots while the agent is answering", async () => {
     mockEngines(200);
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
-    expect(screen.queryByRole("status", { name: "Đang trả lời…" })).toBeNull();
+    expect(screen.queryByRole("status", { name: "Responding…" })).toBeNull();
 
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "q" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    const dots = screen.getByRole("status", { name: "Đang trả lời…" });
+    const dots = screen.getByRole("status", { name: "Responding…" });
     expect(dots.querySelectorAll("span").length).toBe(3);
 
-    fireEvent.click(screen.getByRole("button", { name: "Dừng" }));
-    expect(screen.queryByRole("status", { name: "Đang trả lời…" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(screen.queryByRole("status", { name: "Responding…" })).toBeNull();
   });
 
   it("outline points on the left jump to each user question", async () => {
@@ -314,39 +314,39 @@ describe("ChatPanel / sidebar integration", () => {
       .mockImplementation(function (this: Element) {
         scrolled.push(this);
       });
-    const nav = screen.getByRole("navigation", { name: "Các câu hỏi trong cuộc trò chuyện" });
+    const nav = screen.getByRole("navigation", { name: "Questions in this conversation" });
     expect(nav.querySelectorAll("button")).toHaveLength(3);
-    fireEvent.click(screen.getByRole("button", { name: "Tới câu hỏi 2/3: Q2" }));
+    fireEvent.click(screen.getByRole("button", { name: "Go to question 2/3: Q2" }));
     expect(scrolled.at(-1)?.getAttribute("data-chat-anchor")).toBe("u2");
     expect(scrolled.at(-1)?.textContent).toBe("Q2");
     spy.mockRestore();
   });
 
-  it("Mới clears items and trail and aborts the in-flight run", async () => {
+  it("New clears items and trail and aborts the in-flight run", async () => {
     mockEngines(200);
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "q" } });
     fireEvent.keyDown(input, { key: "Enter" });
     act(() => {
       useAgentStore.setState({ trail: [{ slug: "a", kind: "read" } as never] });
     });
-    fireEvent.click(screen.getByRole("button", { name: "Mới" }));
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
     expect(abort).toHaveBeenCalledTimes(1);
     expect(useAgentStore.getState().items).toEqual([]);
     expect(useAgentStore.getState().trail).toEqual([]);
     expect(useAgentStore.getState().vault).toBe(VAULT);
   });
 
-  it("Xóa hội thoại is disabled when empty; Hủy keeps, Xóa clears and aborts", async () => {
+  it("Clear conversation is disabled when empty; Cancel keeps, Delete clears and aborts", async () => {
     mockEngines(200);
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
-    const trash = screen.getByRole("button", { name: "Xóa hội thoại" });
+    const trash = screen.getByRole("button", { name: "Clear conversation" });
     expect((trash as HTMLButtonElement).disabled).toBe(true);
 
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "q" } });
     fireEvent.keyDown(input, { key: "Enter" });
     act(() => {
@@ -355,26 +355,26 @@ describe("ChatPanel / sidebar integration", () => {
     expect((trash as HTMLButtonElement).disabled).toBe(false);
 
     fireEvent.click(trash);
-    expect(await screen.findByText("Xóa hội thoại?")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
-    await waitFor(() => expect(screen.queryByText("Xóa hội thoại?")).toBeNull());
+    expect(await screen.findByText("Clear conversation?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByText("Clear conversation?")).toBeNull());
     expect(abort).not.toHaveBeenCalled();
     expect(useAgentStore.getState().items.length).toBeGreaterThan(0);
 
     fireEvent.click(trash);
-    await screen.findByText("Xóa hội thoại?");
-    fireEvent.click(screen.getByRole("button", { name: "Xóa" }));
+    await screen.findByText("Clear conversation?");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(abort).toHaveBeenCalledTimes(1);
     expect(useAgentStore.getState().items).toEqual([]);
     expect(useAgentStore.getState().trail).toEqual([]);
-    await waitFor(() => expect(screen.queryByText("Xóa hội thoại?")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Clear conversation?")).toBeNull());
   });
 
   it("aborts the run on unmount and resets on vault change", async () => {
     mockEngines(200);
     const { rerender, unmount } = renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "q" } });
     fireEvent.keyDown(input, { key: "Enter" });
     rerender(
@@ -386,17 +386,17 @@ describe("ChatPanel / sidebar integration", () => {
     expect(useAgentStore.getState().vault).toBe("other");
     expect(useAgentStore.getState().items).toEqual([]);
 
-    fireEvent.change(screen.getByPlaceholderText("Hỏi về vault…"), {
+    fireEvent.change(screen.getByPlaceholderText("Ask about this vault…"), {
       target: { value: "q2" },
     });
-    fireEvent.keyDown(screen.getByPlaceholderText("Hỏi về vault…"), {
+    fireEvent.keyDown(screen.getByPlaceholderText("Ask about this vault…"), {
       key: "Enter",
     });
     unmount();
     expect(abort).toHaveBeenCalledTimes(2);
   });
 
-  it("clicking Mở in sources pushes noteHref and requests highlight", async () => {
+  it("clicking Open in sources pushes noteHref and requests highlight", async () => {
     mockEngines(200);
     useAgentStore.setState({ vault: VAULT });
     renderPanel();
@@ -418,7 +418,7 @@ describe("ChatPanel / sidebar integration", () => {
         ],
       });
     });
-    fireEvent.click(screen.getByRole("button", { name: "Mở" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
     expect(push).toHaveBeenCalledWith(noteHref(VAULT, "Folder/Note"));
     expect(useAgentStore.getState().pendingHighlight).toMatchObject({
       slug: "Folder/Note",
@@ -427,7 +427,7 @@ describe("ChatPanel / sidebar integration", () => {
     });
   });
 
-  it("an error item shows Thử lại, which re-runs the retry text", async () => {
+  it("an error item shows Retry, which re-runs the retry text", async () => {
     mockEngines(200);
     useAgentStore.setState({ vault: VAULT });
     renderPanel();
@@ -438,13 +438,13 @@ describe("ChatPanel / sidebar integration", () => {
           {
             kind: "error",
             id: "e-1",
-            message: "Đang bận, thử lại sau",
+            message: "Busy, try again later",
             retryText: "again",
           },
         ],
       });
     });
-    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(startRunMock).toHaveBeenCalledTimes(1);
     expect(startRunMock.mock.calls[0][0]).toMatchObject({
       vault: VAULT,
@@ -475,7 +475,7 @@ describe("ChatPanel / sidebar integration", () => {
     expect(
       screen.getByRole("navigation", { name: "Note outline" }),
     ).toBeTruthy();
-    expect(screen.queryByPlaceholderText("Hỏi về vault…")).toBeNull();
+    expect(screen.queryByPlaceholderText("Ask about this vault…")).toBeNull();
   });
 });
 
@@ -500,8 +500,8 @@ function seed(over: Partial<SavedSession> & { id: string; question: string }): v
 }
 
 async function openHistory() {
-  fireEvent.click(screen.getByRole("button", { name: "Lịch sử chat" }));
-  return screen.findByRole("dialog", { name: "Lịch sử chat" });
+  fireEvent.click(screen.getByRole("button", { name: "Chat history" }));
+  return screen.findByRole("dialog", { name: "Chat history" });
 }
 
 describe("ChatPanel / session history", () => {
@@ -510,9 +510,9 @@ describe("ChatPanel / session history", () => {
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
     let pop = await openHistory();
-    expect(pop.textContent).toContain("Chưa có phiên nào");
+    expect(pop.textContent).toContain("No sessions yet");
     fireEvent.keyDown(pop, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lịch sử chat" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat history" })).toBeNull());
 
     act(() => {
       seed({ id: "old", question: "Câu cũ", updatedAt: 1 });
@@ -520,7 +520,7 @@ describe("ChatPanel / session history", () => {
       seed({ id: "x", question: "Vault khác", vault: "other" });
     });
     pop = await openHistory();
-    const rows = screen.getAllByRole("button", { name: /^Mở phiên / });
+    const rows = screen.getAllByRole("button", { name: /^Open session / });
     expect(rows.map((r) => r.textContent)).toEqual([
       expect.stringContaining("Câu mới"),
       expect.stringContaining("Câu cũ"),
@@ -534,14 +534,14 @@ describe("ChatPanel / session history", () => {
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().model).toBe("claude-opus-5-5"));
     await openHistory();
-    fireEvent.click(screen.getByRole("button", { name: "Mở phiên Câu cũ" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Lịch sử chat" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Open session Câu cũ" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Chat history" })).toBeNull());
     expect(await screen.findByText("Trả lời Câu cũ")).toBeTruthy();
     const st = useAgentStore.getState();
     expect(st).toMatchObject({ threadId: "s1", sessionId: SAVED_SID, engine: "claude", model: "claude-sonnet-5-5" });
 
     // Continuing: the next question is appended to the same conversation.
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "Hỏi tiếp" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(startRunMock).toHaveBeenCalledWith(expect.objectContaining({ text: "Hỏi tiếp" }));
@@ -556,20 +556,20 @@ describe("ChatPanel / session history", () => {
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
     await openHistory();
 
-    fireEvent.click(screen.getByRole("button", { name: "Đổi tên phiên Câu cũ" }));
-    let box = screen.getByRole("textbox", { name: "Tên phiên" }) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Rename session Câu cũ" }));
+    let box = screen.getByRole("textbox", { name: "Session name" }) as HTMLInputElement;
     expect(box.value).toBe("Câu cũ");
     fireEvent.change(box, { target: { value: "Bỏ đi" } });
     fireEvent.keyDown(box, { key: "Escape" });
-    expect(screen.queryByRole("textbox", { name: "Tên phiên" })).toBeNull();
-    expect(screen.getByRole("dialog", { name: "Lịch sử chat" })).toBeTruthy();
+    expect(screen.queryByRole("textbox", { name: "Session name" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Chat history" })).toBeTruthy();
     expect(listSessions(localStorage, VAULT)[0].customTitle).toBeUndefined();
 
-    fireEvent.click(screen.getByRole("button", { name: "Đổi tên phiên Câu cũ" }));
-    box = screen.getByRole("textbox", { name: "Tên phiên" }) as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Rename session Câu cũ" }));
+    box = screen.getByRole("textbox", { name: "Session name" }) as HTMLInputElement;
     fireEvent.change(box, { target: { value: "Ghi chú dự án" } });
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(await screen.findByRole("button", { name: "Mở phiên Ghi chú dự án" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Open session Ghi chú dự án" })).toBeTruthy();
     expect(listSessions(localStorage, VAULT)[0].customTitle).toBe("Ghi chú dự án");
     expect(useAgentStore.getState().threadId).not.toBe("s1");
   });
@@ -580,11 +580,11 @@ describe("ChatPanel / session history", () => {
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
     await openHistory();
-    fireEvent.click(screen.getByRole("button", { name: "Xóa phiên Câu cũ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete session Câu cũ" }));
     expect(listSessions(localStorage, VAULT)).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "Xác nhận xóa phiên Câu cũ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete session Câu cũ" }));
     expect(listSessions(localStorage, VAULT)).toEqual([]);
-    expect(await screen.findByText("Chưa có phiên nào")).toBeTruthy();
+    expect(await screen.findByText("No sessions yet")).toBeTruthy();
     expect(useAgentStore.getState().items).toEqual([]);
   });
 
@@ -594,27 +594,27 @@ describe("ChatPanel / session history", () => {
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
     await openHistory();
-    fireEvent.click(screen.getByRole("button", { name: "Mở phiên Câu codex" }));
-    expect(await screen.findByText(/Codex không khả dụng — chỉ xem/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open session Câu codex" }));
+    expect(await screen.findByText(/Codex is unavailable — read-only/)).toBeTruthy();
     await act(async () => {});
     expect(useAgentStore.getState().engine).toBe("codex");
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "tiếp" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(startRunMock).not.toHaveBeenCalled();
   });
 
-  it("Xóa hội thoại also removes the open session from history", async () => {
+  it("Clear conversation also removes the open session from history", async () => {
     mockEngines(200);
     seed({ id: "s1", question: "Câu cũ" });
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
     await openHistory();
-    fireEvent.click(screen.getByRole("button", { name: "Mở phiên Câu cũ" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open session Câu cũ" }));
     await screen.findByText("Trả lời Câu cũ");
-    fireEvent.click(screen.getByRole("button", { name: "Xóa hội thoại" }));
-    await screen.findByText("Xóa hội thoại?");
-    fireEvent.click(screen.getByRole("button", { name: "Xóa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear conversation" }));
+    await screen.findByText("Clear conversation?");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(listSessions(localStorage, VAULT)).toEqual([]);
   });
 
@@ -622,10 +622,10 @@ describe("ChatPanel / session history", () => {
     mockEngines(200);
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
-    const input = screen.getByPlaceholderText("Hỏi về vault…");
+    const input = screen.getByPlaceholderText("Ask about this vault…");
     fireEvent.change(input, { target: { value: "q" } });
     fireEvent.keyDown(input, { key: "Enter" });
-    expect((screen.getByRole("button", { name: "Lịch sử chat" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Chat history" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 

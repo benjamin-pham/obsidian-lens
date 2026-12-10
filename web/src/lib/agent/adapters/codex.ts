@@ -52,20 +52,20 @@ export function parseCodexUserConfig(
   try {
     doc = parseTomlLite(tomlText);
   } catch {
-    return { ok: false, reason: "Codex config.toml không đọc được" };
+    return { ok: false, reason: "Codex config.toml could not be parsed" };
   }
   const providerId = typeof doc.model_provider === "string" ? doc.model_provider : "";
-  if (!providerId) return { ok: false, reason: "Codex config.toml thiếu model_provider" };
+  if (!providerId) return { ok: false, reason: "Codex config.toml is missing model_provider" };
   const providers = isRecord(doc.model_providers) ? doc.model_providers : {};
   const p = providers[providerId];
-  if (!isRecord(p)) return { ok: false, reason: `Codex config.toml thiếu [model_providers.${providerId}]` };
+  if (!isRecord(p)) return { ok: false, reason: `Codex config.toml is missing [model_providers.${providerId}]` };
   const baseUrl = typeof p.base_url === "string" ? p.base_url : "";
-  if (!baseUrl) return { ok: false, reason: `Provider ${providerId} thiếu base_url` };
+  if (!baseUrl) return { ok: false, reason: `Provider ${providerId} is missing base_url` };
   const headers = isRecord(p.http_headers) ? p.http_headers : {};
   const headerKey = Object.keys(headers).find((k) => k.toLowerCase() === "authorization");
   const fromFile = headerKey && typeof headers[headerKey] === "string" ? (headers[headerKey] as string) : "";
   const authorization = env.AGENT_CODEX_PROVIDER_AUTHORIZATION || fromFile;
-  if (!authorization) return { ok: false, reason: `Provider ${providerId} thiếu Authorization header` };
+  if (!authorization) return { ok: false, reason: `Provider ${providerId} is missing the Authorization header` };
   return {
     ok: true,
     config: {
@@ -88,7 +88,7 @@ export function readCodexUserConfig(
   try {
     text = readFile(file);
   } catch {
-    return { ok: false, reason: "Không đọc được Codex config.toml" };
+    return { ok: false, reason: "Could not read Codex config.toml" };
   }
   return parseCodexUserConfig(text, env);
 }
@@ -294,7 +294,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
       try {
         codexHome = await ensurePrivateDir(isolatedCodexHomePlan(env), { forbid: CODEX_HOME_FORBIDDEN });
       } catch (err) {
-        const message = err instanceof UnsafeDirError ? err.message : `Không tạo được CODEX_HOME: ${(err as Error).message}`;
+        const message = err instanceof UnsafeDirError ? err.message : `Could not create CODEX_HOME: ${(err as Error).message}`;
         yield { type: "error", message, code: "exit" };
         return;
       }

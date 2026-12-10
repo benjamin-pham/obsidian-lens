@@ -117,7 +117,7 @@ describe("TrailGraphDialog", () => {
   it("opens inside the given container with the trail header and graph", () => {
     act(() => useAgentStore.setState({ trail: TRAIL }));
     const { container } = renderDialog(true);
-    const dialog = screen.getByRole("dialog", { name: "Đường đi (3 note · 1 đã đọc)" });
+    const dialog = screen.getByRole("dialog", { name: "Trail (3 notes · 1 read)" });
     expect(container.contains(dialog)).toBe(true);
     expect(screen.getByTestId("trail-mini-graph")).toBeTruthy();
     expect(engineCalls.setTrail).toHaveBeenLastCalledWith(TRAIL);

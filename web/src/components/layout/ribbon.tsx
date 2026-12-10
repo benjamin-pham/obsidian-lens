@@ -15,12 +15,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAgentAvailability } from "@/components/agent/use-agent-availability";
+import { VaultSwitcher } from "@/components/layout/vault-switcher";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 import { cn } from "cn";
 
 /**
- * Desktop vertical icon bar (Obsidian Ribbon) for search, graph, agent chat, and theme.
+ * Desktop vertical icon bar (Obsidian Ribbon) for search, graph, agent chat,
+ * and — at the bottom — the vault switcher and theme toggle.
  */
 export function Ribbon() {
   const mounted = useMounted();
@@ -111,6 +113,8 @@ export function Ribbon() {
       </div>
 
       <div className="flex flex-col items-center gap-1">
+        <VaultSwitcher variant="icon" />
+
         <Tooltip>
           <TooltipTrigger
             render={

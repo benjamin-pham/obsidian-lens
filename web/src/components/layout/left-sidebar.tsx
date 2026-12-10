@@ -3,7 +3,6 @@
 import { Bookmark, FolderTree, Search } from "lucide-react";
 import { BookmarksPanel } from "@/components/layout/bookmarks-panel";
 import { FileExplorer } from "@/components/layout/file-explorer";
-import { VaultSwitcher } from "@/components/layout/vault-switcher";
 import { SearchPanel } from "@/components/search/search-panel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -87,7 +86,9 @@ export function LeftSidebar({
         </TabsList>
       </div>
 
-      <TabsContent value="files" className="min-h-0 flex-1">
+      {/* overflow-hidden: only each panel's own ScrollArea scrolls, so the
+          tab header stays fixed. */}
+      <TabsContent value="files" className="min-h-0 flex-1 overflow-hidden">
         <FileExplorer
           tree={tree}
           currentSlug={currentSlug}
@@ -95,21 +96,17 @@ export function LeftSidebar({
         />
       </TabsContent>
 
-      <TabsContent value="search" className="min-h-0 flex-1">
+      <TabsContent value="search" className="min-h-0 flex-1 overflow-hidden">
         <SearchPanel onNavigate={onNavigate} />
       </TabsContent>
 
-      <TabsContent value="bookmarks" className="min-h-0 flex-1">
+      <TabsContent value="bookmarks" className="min-h-0 flex-1 overflow-hidden">
         <BookmarksPanel
           notes={notes}
           currentSlug={currentSlug}
           onNavigate={onNavigate}
         />
       </TabsContent>
-
-      <div className="shrink-0 border-t border-sidebar-border p-2">
-        <VaultSwitcher className="w-full" />
-      </div>
     </Tabs>
   );
 }

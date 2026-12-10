@@ -101,12 +101,12 @@ describe("NoteReader agent quote highlight", () => {
     expect(highlights.get("agent-quote")!.ranges[0].toString()).toBe("beta gamma");
   });
 
-  it("unmatched quote shows toast 'Không tìm thấy đoạn trích' and clears pendingHighlight", () => {
+  it("unmatched quote shows toast 'Quote not found' and clears pendingHighlight", () => {
     render(reader("one"));
     act(() => {
       useAgentStore.getState().requestHighlight({ slug: "one", quote: "nothing like this here" });
     });
-    expect(screen.getByRole("status").textContent).toContain("Không tìm thấy đoạn trích");
+    expect(screen.getByRole("status").textContent).toContain("Quote not found");
     expect(useAgentStore.getState().pendingHighlight).toBeNull();
     expect(highlights.has("agent-quote")).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));

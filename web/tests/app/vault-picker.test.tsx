@@ -29,13 +29,13 @@ describe("vault picker", () => {
     expect(links[0].textContent).toContain("demo");
     expect(links[1].getAttribute("href")).toBe(`/v/${encodeURIComponent("Sổ tay")}`);
     expect(links[1].textContent).toContain("Sổ tay");
-    expect(screen.queryByText("Chưa có vault nào trong knowledge/")).toBeNull();
+    expect(screen.queryByText("No vaults found in knowledge/")).toBeNull();
   });
 
   it("shows the empty state when there is no vault", async () => {
     mocks.listVaults.mockResolvedValue([]);
     const { container } = render(await VaultPicker());
-    expect(container.textContent).toContain("Chưa có vault nào trong knowledge/");
+    expect(container.textContent).toContain("No vaults found in knowledge/");
     expect(screen.queryAllByRole("link")).toHaveLength(0);
   });
 

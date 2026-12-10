@@ -163,7 +163,7 @@ export function NoteReader({
           role="status"
           className="mb-4 flex items-center justify-between gap-2 rounded-md border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
         >
-          <span>Không tìm thấy đoạn trích</span>
+          <span>Quote not found</span>
           <Button
             type="button"
             variant="ghost"

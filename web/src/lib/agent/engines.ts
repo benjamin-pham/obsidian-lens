@@ -150,13 +150,13 @@ export function listEngines(deps: EngineDeps = {}): EngineInfo[] {
     binary: claudePath ?? claudeBin,
     models: parseModels(env.AGENT_CLAUDE_MODELS, DEFAULT_CLAUDE_MODELS),
   };
-  if (!claudePath) claude.reason = `chưa cài ${claudeBin}`;
+  if (!claudePath) claude.reason = `${claudeBin} is not installed`;
   else {
     const v = version(claudePath);
     // Unknown version (probe failed) is not treated as a mismatch.
     if (v && v !== CLAUDE_CLI_VERSION) {
       claude.available = false;
-      claude.reason = `${claudeBin} ${v} không khớp SDK (cần ${CLAUDE_CLI_VERSION})`;
+      claude.reason = `${claudeBin} ${v} does not match the SDK (requires ${CLAUDE_CLI_VERSION})`;
     }
   }
 
@@ -168,7 +168,7 @@ export function listEngines(deps: EngineDeps = {}): EngineInfo[] {
     binary: codexPath ?? codexBin,
     models: parseModels(env.AGENT_CODEX_MODELS, DEFAULT_CODEX_MODELS),
   };
-  if (!codexPath) codex.reason = `chưa cài ${codexBin}`;
+  if (!codexPath) codex.reason = `${codexBin} is not installed`;
   else {
     const v = version(codexPath);
     // Unlike Claude, an unknown Codex version is refused: the tool inventory
@@ -176,8 +176,8 @@ export function listEngines(deps: EngineDeps = {}): EngineInfo[] {
     if (!v || !CODEX_CLI_VERSIONS.includes(v)) {
       codex.available = false;
       codex.reason = v
-        ? `${codexBin} ${v} chưa được kiểm chứng (cần ${CODEX_CLI_VERSIONS.join(" hoặc ")})`
-        : `không xác định được phiên bản ${codexBin} (cần ${CODEX_CLI_VERSIONS.join(" hoặc ")})`;
+        ? `${codexBin} ${v} has not been verified (requires ${CODEX_CLI_VERSIONS.join(" or ")})`
+        : `could not determine the ${codexBin} version (requires ${CODEX_CLI_VERSIONS.join(" or ")})`;
     }
   }
 

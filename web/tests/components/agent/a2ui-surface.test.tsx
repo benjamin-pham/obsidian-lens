@@ -12,18 +12,18 @@ describe("A2uiSurface", () => {
     { path: "b.md", quote: "quote B" },
   ];
 
-  it("renders heading, cards and Mở buttons", () => {
+  it("renders heading, cards and Open buttons", () => {
     render(<A2uiSurface messages={buildSourcesSurface("s", sources)} onAction={() => {}} />);
-    expect(screen.getByText("Nguồn tham khảo")).toBeTruthy();
+    expect(screen.getByText("Sources")).toBeTruthy();
     expect(screen.getByText("Title A")).toBeTruthy();
     expect(screen.getByText("quote B")).toBeTruthy();
-    expect(screen.getAllByRole("button", { name: "Mở" })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: "Open" })).toHaveLength(2);
   });
 
   it("calls onAction with context", () => {
     const onAction = vi.fn();
     render(<A2uiSurface messages={buildSourcesSurface("s", sources)} onAction={onAction} />);
-    fireEvent.click(screen.getAllByRole("button", { name: "Mở" })[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Open" })[0]);
     expect(onAction).toHaveBeenCalledWith("open_note", {
       path: "a.md",
       quote: "quote A",

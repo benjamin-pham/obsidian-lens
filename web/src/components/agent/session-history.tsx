@@ -24,11 +24,11 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
 
 function relativeTime(ts: number, now = Date.now()): string {
   const secs = Math.round((ts - now) / 1000);
-  const fmt = new Intl.RelativeTimeFormat("vi", { numeric: "auto" });
+  const fmt = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   for (const [unit, size] of UNITS) {
     if (Math.abs(secs) >= size) return fmt.format(Math.round(secs / size), unit);
   }
-  return "vừa xong";
+  return "just now";
 }
 
 export interface SessionHistoryProps {
@@ -41,7 +41,7 @@ export interface SessionHistoryProps {
 }
 
 /**
- * `Lịch sử chat` header button: a popover listing this vault's saved sessions.
+ * `Chat history` header button: a popover listing this vault's saved sessions.
  * A row opens its session; hovering (or focusing) it shows rename and delete.
  */
 export function SessionHistory({ vault, engines, currentId, disabled, onOpen }: SessionHistoryProps) {
@@ -83,8 +83,8 @@ export function SessionHistory({ vault, engines, currentId, disabled, onOpen }: 
             type="button"
             size="icon-xs"
             variant="ghost"
-            aria-label="Lịch sử chat"
-            title="Lịch sử chat"
+            aria-label="Chat history"
+            title="Chat history"
             disabled={disabled}
             className="text-muted-foreground"
           />
@@ -94,9 +94,9 @@ export function SessionHistory({ vault, engines, currentId, disabled, onOpen }: 
       </Popover.Trigger>
       <Popover.Portal>
       <Popover.Positioner side="bottom" align="end" sideOffset={4} className="isolate z-50">
-      <Popover.Popup aria-label="Lịch sử chat" className={POPUP_CLASS}>
+      <Popover.Popup aria-label="Chat history" className={POPUP_CLASS}>
         {sessions.length === 0 ? (
-          <p className="px-2 py-3 text-center text-xs text-muted-foreground">Chưa có phiên nào</p>
+          <p className="px-2 py-3 text-center text-xs text-muted-foreground">No sessions yet</p>
         ) : (
           <ScrollArea className="max-h-80">
             <ul className="flex flex-col gap-0.5">
@@ -171,7 +171,7 @@ function SessionRow({ title, meta, active, confirming, onOpen, onRename, onDelet
     >
       <button
         type="button"
-        aria-label={`Mở phiên ${title}`}
+        aria-label={`Open session ${title}`}
         aria-current={active ? "true" : undefined}
         className="flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-sm px-2 py-1.5 pr-14 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         onClick={onOpen}
@@ -189,8 +189,8 @@ function SessionRow({ title, meta, active, confirming, onOpen, onRename, onDelet
           type="button"
           size="icon-xs"
           variant="ghost"
-          aria-label={`Đổi tên phiên ${title}`}
-          title="Đổi tên"
+          aria-label={`Rename session ${title}`}
+          title="Rename"
           className="text-muted-foreground"
           onClick={onRename}
         >
@@ -200,12 +200,12 @@ function SessionRow({ title, meta, active, confirming, onOpen, onRename, onDelet
           type="button"
           size={confirming ? "xs" : "icon-xs"}
           variant={confirming ? "destructive" : "ghost"}
-          aria-label={confirming ? `Xác nhận xóa phiên ${title}` : `Xóa phiên ${title}`}
-          title={confirming ? "Bấm lần nữa để xóa" : "Xóa"}
+          aria-label={confirming ? `Confirm delete session ${title}` : `Delete session ${title}`}
+          title={confirming ? "Click again to delete" : "Delete"}
           className={cn(!confirming && "text-muted-foreground hover:text-destructive")}
           onClick={onDelete}
         >
-          {confirming ? "Xóa?" : <Trash2 />}
+          {confirming ? "Delete?" : <Trash2 />}
         </Button>
       </div>
     </div>
@@ -240,7 +240,7 @@ function RenameInput({
   return (
     <input
       ref={ref}
-      aria-label="Tên phiên"
+      aria-label="Session name"
       value={value}
       maxLength={120}
       className="h-8 w-full rounded-sm border border-ring bg-background px-2 text-xs outline-none"

@@ -4,7 +4,7 @@ import type { AgUiEvent } from "@/lib/agent/ag-ui";
 import { CUSTOM_OPEN_NOTE, EventType } from "@/lib/agent/ag-ui";
 import { newUuid, useAgentStore } from "@/stores/agent-store";
 
-export const BUSY_MESSAGE = "Đang bận, thử lại sau";
+export const BUSY_MESSAGE = "Busy, try again later";
 
 /** Splits a buffer on blank lines; returns complete events' data and the remainder. */
 export function drainSse(buffer: string): { events: string[]; rest: string } {

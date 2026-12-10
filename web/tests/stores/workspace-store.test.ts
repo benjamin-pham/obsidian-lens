@@ -91,6 +91,15 @@ describe("useWorkspaceStore", () => {
     expect(useWorkspaceStore.getState().expandedFolders).toEqual([]);
   });
 
+  it("collapseAllFolders clears every expanded folder", () => {
+    useWorkspaceStore.getState().expandFolder("Notes/Daily/2026");
+    useWorkspaceStore.getState().toggleFolder("Projects");
+    expect(useWorkspaceStore.getState().expandedFolders.length).toBe(4);
+
+    useWorkspaceStore.getState().collapseAllFolders();
+    expect(useWorkspaceStore.getState().expandedFolders).toEqual([]);
+  });
+
   it("updates transient modal flags commandOpen and globalGraphActive", () => {
     expect(useWorkspaceStore.getState().commandOpen).toBe(false);
     expect(useWorkspaceStore.getState().globalGraphActive).toBe(false);

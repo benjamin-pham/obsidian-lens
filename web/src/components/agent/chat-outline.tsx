@@ -69,7 +69,7 @@ export function ChatOutline({ entries, activeId, onJump }: ChatOutlineProps) {
 
   return (
     <nav
-      aria-label="Các câu hỏi trong cuộc trò chuyện"
+      aria-label="Questions in this conversation"
       className="absolute top-1/2 left-0.5 z-10 flex max-h-full -translate-y-1/2 flex-col items-center gap-1.5 overflow-visible py-2"
     >
       {entries.map((entry, i) => {
@@ -79,7 +79,7 @@ export function ChatOutline({ entries, activeId, onJump }: ChatOutlineProps) {
           <div key={entry.id} className="relative flex">
             <button
               type="button"
-              aria-label={`Tới câu hỏi ${i + 1}/${total}: ${entry.question}`}
+              aria-label={`Go to question ${i + 1}/${total}: ${entry.question}`}
               aria-current={active ? "true" : undefined}
               aria-describedby={open ? cardId : undefined}
               onClick={() => onJump(entry.id)}

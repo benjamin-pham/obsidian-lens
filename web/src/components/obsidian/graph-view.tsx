@@ -68,7 +68,7 @@ export function GraphView({
   const canvasHostRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<GraphEngine | null>(null);
   const settingsRef = useRef(settings);
-  // Agent trail overlay; empty (feature off / "Mới") restores normal rendering.
+  // Agent trail overlay; empty (feature off / "New") restores normal rendering.
   const agentTrail = useAgentStore((s) => s.trail);
 
   const [controlsOpen, setControlsOpen] = useState(false);

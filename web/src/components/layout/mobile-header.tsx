@@ -1,7 +1,7 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import { GitFork, Menu, Moon, PanelRight, Search, Sun } from "lucide-react";
+import { GitFork, Moon, PanelLeft, PanelRight, Search, Sun } from "lucide-react";
 import { VaultSwitcher } from "@/components/layout/vault-switcher";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -36,7 +36,8 @@ export function MobileHeader({
         onClick={onOpenLeft}
         aria-label="Open file explorer"
       >
-        <Menu className="size-4" />
+        {/* Same icon as the desktop tab-bar toggle (PanelRight mirrors it on the right). */}
+        <PanelLeft className="size-4" />
       </Button>
 
       <VaultSwitcher className="max-w-28 shrink-0" />

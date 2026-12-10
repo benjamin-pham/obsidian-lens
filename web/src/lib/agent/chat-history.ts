@@ -123,7 +123,7 @@ export function sessionTitle(s: SavedSession): string {
   if (s.customTitle?.trim()) return s.customTitle.trim();
   const first = s.items.find((i) => i.kind === "user");
   const text = first && first.kind === "user" ? first.text.trim().replace(/\s+/g, " ") : "";
-  return text ? cut(text, MAX_TITLE_CHARS) : "Phiên chat";
+  return text ? cut(text, MAX_TITLE_CHARS) : "Chat session";
 }
 
 export function listSessions(storage: HistoryStorage, vault: string): SavedSession[] {

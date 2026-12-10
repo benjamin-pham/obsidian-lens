@@ -153,7 +153,7 @@ export interface TrailGraphDialogProps {
 }
 
 /**
- * `Đường đi (N note · M đã đọc)` dialog with the agent trail graph, confined to
+ * `Trail (N notes · M read)` dialog with the agent trail graph, confined to
  * `container` (absolute, non-modal: the rest of the app stays usable). Clicking a
  * node opens that note and closes the dialog.
  */
@@ -172,7 +172,7 @@ export function TrailGraphDialog({ vault, graph, open, onOpenChange, container }
   );
 
   if (!container) return null;
-  const header = `Đường đi (${trail.length} note · ${countRead(trail)} đã đọc)`;
+  const header = `Trail (${trail.length} ${trail.length === 1 ? "note" : "notes"} · ${countRead(trail)} read)`;
 
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={false}>
@@ -187,7 +187,7 @@ export function TrailGraphDialog({ vault, graph, open, onOpenChange, container }
               {header}
             </DialogPrimitive.Title>
             <DialogPrimitive.Close
-              render={<Button type="button" variant="ghost" size="icon-xs" aria-label="Đóng" />}
+              render={<Button type="button" variant="ghost" size="icon-xs" aria-label="Close" />}
             >
               <XIcon />
             </DialogPrimitive.Close>

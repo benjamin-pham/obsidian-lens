@@ -43,7 +43,7 @@ export function buildSourcesSurface(surfaceId: string, sources: SourceRef[]): A2
         child: label,
         action: { event: { name: "open_note", context } },
       },
-      { id: label, component: "Text", text: "Mở" }
+      { id: label, component: "Text", text: "Open" }
     );
   });
   const rootId = "root";

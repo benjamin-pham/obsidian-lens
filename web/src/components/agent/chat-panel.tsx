@@ -58,14 +58,14 @@ export function parseOpenNoteAction(
 
 export interface ChatPanelProps {
   vault: string;
-  /** Vault graph for the `Đường đi` trail mini-graph. */
+  /** Vault graph for the `Agent trail` trail mini-graph. */
   graph?: GraphData;
 }
 
 /**
- * Vault agent chat: `Mới` on top, messages in the middle, and a Claude Code–style
+ * Vault agent chat: `New` on top, messages in the middle, and a Claude Code–style
  * composer at the bottom with the model dropdown, the trail-graph toggle and send.
- * Conversations are saved per vault in localStorage and reopened from `Lịch sử chat`.
+ * Conversations are saved per vault in localStorage and reopened from `Chat history`.
  */
 export function ChatPanel({ vault, graph }: ChatPanelProps) {
   const router = useRouter();
@@ -218,7 +218,7 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
       <div className="flex shrink-0 items-center justify-end gap-0.5 border-b border-sidebar-border p-1.5">
         <Button type="button" size="xs" variant="ghost" onClick={onNew}>
           <Plus className="size-3" />
-          Mới
+          New
         </Button>
         <SessionHistory
           vault={vault}
@@ -231,8 +231,8 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
           type="button"
           size="icon-xs"
           variant="ghost"
-          aria-label="Xóa hội thoại"
-          title="Xóa hội thoại"
+          aria-label="Clear conversation"
+          title="Clear conversation"
           disabled={items.length === 0 && !running}
           className="text-muted-foreground hover:text-destructive"
           onClick={() => setConfirmClear(true)}
@@ -244,17 +244,17 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
       <Dialog open={confirmClear} onOpenChange={setConfirmClear}>
         <DialogContent showCloseButton={false} className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Xóa hội thoại?</DialogTitle>
+            <DialogTitle>Clear conversation?</DialogTitle>
             <DialogDescription>
-              Toàn bộ tin nhắn và đường đi sẽ bị xóa. Không thể hoàn tác.
+              All messages and the agent trail will be deleted. This cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <DialogClose render={<Button type="button" size="sm" variant="outline" />}>
-              Hủy
+              Cancel
             </DialogClose>
             <Button type="button" size="sm" variant="destructive" onClick={onClear}>
-              Xóa
+              Delete
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -304,7 +304,7 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
 
       {readOnlyEngine && (
         <p className="shrink-0 px-3 pb-1 text-[11px] text-muted-foreground">
-          {readOnlyEngine} không khả dụng — chỉ xem. Chọn model khác để hỏi tiếp trong phiên mới của engine đó.
+          {readOnlyEngine} is unavailable — read-only. Pick another model to continue in a new session with that engine.
         </p>
       )}
 
@@ -326,8 +326,8 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
               type="button"
               size="icon-xs"
               variant="ghost"
-              aria-label="Đường đi"
-              title="Đường đi của agent"
+              aria-label="Agent trail"
+              title="Agent trail"
               aria-pressed={graphOpen}
               disabled={trailCount === 0}
               className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"

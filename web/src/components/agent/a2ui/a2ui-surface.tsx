@@ -93,7 +93,7 @@ export function A2uiSurface({ messages, onAction }: Props) {
 
   return (
     <section className="flex flex-col gap-2">
-      <h4 className="text-xs font-semibold text-muted-foreground">Nguồn tham khảo</h4>
+      <h4 className="text-xs font-semibold text-muted-foreground">Sources</h4>
       {render("root", 0, new Set())}
     </section>
   );

@@ -5,7 +5,7 @@ export function TypingDots() {
   return (
     <div
       role="status"
-      aria-label="Đang trả lời…"
+      aria-label="Responding…"
       className="flex h-5 items-center gap-1 px-1"
     >
       {DELAYS.map((delay) => (

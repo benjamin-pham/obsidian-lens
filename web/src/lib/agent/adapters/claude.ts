@@ -250,7 +250,7 @@ export function createClaudeAdapter(deps: { query?: QueryFn; env?: Record<string
       try {
         cwd = await ensurePrivateDir(claudeCwdPlan(env), { forbid: CLAUDE_CWD_FORBIDDEN });
       } catch (err) {
-        const message = err instanceof UnsafeDirError ? err.message : `Không tạo được thư mục làm việc: ${(err as Error).message}`;
+        const message = err instanceof UnsafeDirError ? err.message : `Could not create working directory: ${(err as Error).message}`;
         yield { type: "error", message, code: "exit" };
         return;
       }

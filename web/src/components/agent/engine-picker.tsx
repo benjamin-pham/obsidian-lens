@@ -14,7 +14,7 @@ const GROUP_LABEL_CLASS =
   "px-2 pt-1.5 pb-0.5 text-[11px] font-medium text-muted-foreground";
 
 const ITEM_CLASS =
-  "relative flex w-full cursor-default items-center rounded-sm py-1 pr-7 pl-2 text-xs outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50";
+  "relative flex w-full cursor-pointer items-center rounded-sm py-1 pr-7 pl-2 text-xs outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50";
 
 const SEP = "\u0000";
 
@@ -69,7 +69,7 @@ export function EnginePicker({
       }}
     >
       <Select.Trigger aria-label="Model" className={TRIGGER_CLASS}>
-        <Select.Value placeholder="Chọn model" className="truncate text-left" />
+        <Select.Value placeholder="Select model" className="truncate text-left" />
         <Select.Icon render={<ChevronDownIcon className="size-3 shrink-0" />} />
       </Select.Trigger>
       <Select.Portal>
