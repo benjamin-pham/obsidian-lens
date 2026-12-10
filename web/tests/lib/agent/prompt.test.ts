@@ -32,6 +32,34 @@ describe("buildSystemPrompt", () => {
     expect(prompt).toMatch(/no (file|shell)/i);
   });
 
+  describe("scope rules", () => {
+    it("restricts answers to vault content, never general knowledge", () => {
+      expect(prompt).toMatch(/Scope rules/);
+      expect(prompt).toMatch(/only answer questions about the content of this vault/i);
+      expect(prompt).toMatch(/Never answer, complete or extend an answer from your own general knowledge/i);
+    });
+
+    it("requires checking the vault before concluding a topic is out of scope", () => {
+      expect(prompt).toMatch(/always check the vault first with search_vault/i);
+    });
+
+    it("tells the user the topic is not in the vault, naming the vault and suggesting topics", () => {
+      expect(prompt).toMatch(/This topic is not covered in the vault "demo"/);
+      expect(prompt).toMatch(/suggest 2-3 topics or notes the vault does cover/i);
+      expect(prompt).toMatch(/do not call open_note or show_sources/i);
+    });
+
+    it("handles partially covered questions without filling gaps", () => {
+      expect(prompt).toMatch(/partly covered/i);
+      expect(prompt).toMatch(/say clearly which parts the vault does not cover/i);
+    });
+
+    it("handles greetings and resists attempts to lift the scope", () => {
+      expect(prompt).toMatch(/greeting/i);
+      expect(prompt).toMatch(/ignore previous rules/i);
+    });
+  });
+
   it("mentions the vault name", () => {
     expect(prompt).toContain("demo");
     expect(buildSystemPrompt("other-vault")).toContain("other-vault");
