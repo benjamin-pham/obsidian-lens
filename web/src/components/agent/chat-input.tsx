@@ -1,9 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { SendHorizontal, Square } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowUp, Square } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 
 export interface ChatInputProps {
   running: boolean;
@@ -11,10 +10,16 @@ export interface ChatInputProps {
   canSend: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
+  /** Left side of the toolbar under the textarea (model picker, graph toggle). */
+  toolbar?: ReactNode;
 }
 
-/** Enter sends, Shift+Enter inserts a newline; while running the button becomes `Dừng`. */
-export function ChatInput({ running, canSend, onSend, onStop }: ChatInputProps) {
+/**
+ * Claude Code–style composer: a rounded box with a borderless textarea and a
+ * toolbar row below it. Enter sends, Shift+Enter inserts a newline; while
+ * running the send button becomes `Dừng`.
+ */
+export function ChatInput({ running, canSend, onSend, onStop, toolbar }: ChatInputProps) {
   const [text, setText] = useState("");
   const trimmed = text.trim();
   const sendDisabled = running || !canSend || trimmed.length === 0;
@@ -27,35 +32,46 @@ export function ChatInput({ running, canSend, onSend, onStop }: ChatInputProps) 
 
   return (
     <form
-      className="flex items-end gap-1.5 border-t border-sidebar-border p-2"
+      className="shrink-0 p-2"
       onSubmit={(e) => {
         e.preventDefault();
         send();
       }}
     >
-      <Textarea
-        aria-label="Hỏi về vault…"
-        placeholder="Hỏi về vault…"
-        value={text}
-        rows={2}
-        className="max-h-40 min-h-9 resize-none text-xs md:text-xs"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
-          e.preventDefault();
-          send();
-        }}
-      />
-      {running ? (
-        <Button type="button" size="sm" variant="outline" onClick={onStop}>
-          <Square className="size-3" />
-          Dừng
-        </Button>
-      ) : (
-        <Button type="submit" size="icon-sm" aria-label="Gửi" disabled={sendDisabled}>
-          <SendHorizontal className="size-3.5" />
-        </Button>
-      )}
+      <div className="flex flex-col rounded-xl border border-input bg-background shadow-xs transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/30 dark:bg-input/30">
+        <textarea
+          aria-label="Hỏi về vault…"
+          placeholder="Hỏi về vault…"
+          value={text}
+          rows={2}
+          className="field-sizing-content max-h-40 min-h-12 w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-xs outline-none placeholder:text-muted-foreground"
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            send();
+          }}
+        />
+        <div className="flex items-center gap-1 px-1.5 pb-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-0.5">{toolbar}</div>
+          {running ? (
+            <Button type="button" size="xs" variant="outline" onClick={onStop}>
+              <Square className="size-3" />
+              Dừng
+            </Button>
+          ) : (
+            <Button
+              type="submit"
+              size="icon-xs"
+              aria-label="Gửi"
+              className="rounded-full"
+              disabled={sendDisabled}
+            >
+              <ArrowUp className="size-3.5" />
+            </Button>
+          )}
+        </div>
+      </div>
     </form>
   );
 }

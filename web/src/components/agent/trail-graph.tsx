@@ -1,16 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { ChevronRight } from "lucide-react";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
+import { XIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { GraphEngine } from "@/components/obsidian/graph-engine";
-import { useVault } from "@/components/obsidian/vault-context";
 import type { TrailStep } from "@/lib/agent/ag-ui";
 import { prepareGraphData } from "@/lib/obsidian/graph-filter";
 import { createDefaultGraphSettings } from "@/lib/obsidian/graph-settings";
@@ -67,9 +63,15 @@ export function countRead(trail: TrailStep[]): number {
 
 const MINI_SETTINGS = createDefaultGraphSettings("global");
 
-function MiniTrailGraph({ data, trail }: { data: GraphData; trail: TrailStep[] }) {
-  const router = useRouter();
-  const vault = useVault();
+function MiniTrailGraph({
+  data,
+  trail,
+  onOpenNote,
+}: {
+  data: GraphData;
+  trail: TrailStep[];
+  onOpenNote: (slug: string) => void;
+}) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const hostRef = useRef<HTMLDivElement>(null);
@@ -79,7 +81,7 @@ function MiniTrailGraph({ data, trail }: { data: GraphData; trail: TrailStep[] }
 
   useEffect(() => {
     isDarkRef.current = isDark;
-    navRef.current = (slug) => router.push(noteHref(vault, slug));
+    navRef.current = onOpenNote;
   });
 
   const prepared = useMemo(
@@ -135,24 +137,33 @@ function MiniTrailGraph({ data, trail }: { data: GraphData; trail: TrailStep[] }
     <div
       ref={hostRef}
       data-testid="trail-mini-graph"
-      className="h-44 w-full overflow-hidden rounded-md border border-sidebar-border bg-background"
+      className="h-full min-h-0 w-full overflow-hidden rounded-md border border-sidebar-border bg-background"
     />
   );
 }
 
-export interface TrailGraphProps {
+export interface TrailGraphDialogProps {
+  vault: string;
   /** Vault graph; without it only the header is shown. */
   graph?: GraphData;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Element the dialog is confined to (the chat panel root). */
+  container: HTMLElement | null;
 }
 
-/** Collapsible `Đường đi (N note · M đã đọc)` block with the agent trail mini-graph. */
-export function TrailGraph({ graph }: TrailGraphProps) {
+/**
+ * `Đường đi (N note · M đã đọc)` dialog with the agent trail graph, confined to
+ * `container` (absolute, non-modal: the rest of the app stays usable). Clicking a
+ * node opens that note and closes the dialog.
+ */
+export function TrailGraphDialog({ vault, graph, open, onOpenChange, container }: TrailGraphDialogProps) {
+  const router = useRouter();
   const trail = useAgentStore((s) => s.trail);
   const mounted = useMounted();
-  const [open, setOpen] = useState(true);
 
   // Keyed on the slug list so a kind upgrade (visited -> read) only restyles
-  // the mini-graph instead of feeding it new data.
+  // the graph instead of feeding it new data.
   const slugKey = trail.map((s) => s.slug).join("\u0000");
   const data = useMemo(
     () =>
@@ -160,27 +171,41 @@ export function TrailGraph({ graph }: TrailGraphProps) {
     [graph, slugKey]
   );
 
-  if (trail.length === 0) return null;
-
+  if (!container) return null;
   const header = `Đường đi (${trail.length} note · ${countRead(trail)} đã đọc)`;
 
   return (
-    <Collapsible
-      open={open}
-      onOpenChange={setOpen}
-      className="shrink-0 border-b border-sidebar-border px-2 py-1"
-    >
-      <CollapsibleTrigger className="flex w-full items-center gap-1 rounded px-1 py-0.5 text-left text-[11px] font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-foreground">
-        <ChevronRight
-          className={`size-3 transition-transform ${open ? "rotate-90" : ""}`}
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange} modal={false}>
+      <DialogPrimitive.Portal container={container}>
+        <DialogPrimitive.Backdrop
+          className="absolute inset-0 z-40 bg-black/10 duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0"
+          onClick={() => onOpenChange(false)}
         />
-        <span>{header}</span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="pt-1">
-        {mounted && data && data.nodes.length > 0 && (
-          <MiniTrailGraph data={data} trail={trail} />
-        )}
-      </CollapsibleContent>
-    </Collapsible>
+        <DialogPrimitive.Popup className="absolute inset-2 z-50 flex flex-col gap-1.5 rounded-lg bg-popover p-2 text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-none duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95">
+          <div className="flex shrink-0 items-center justify-between gap-2 pl-1">
+            <DialogPrimitive.Title className="text-xs font-medium text-muted-foreground">
+              {header}
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Close
+              render={<Button type="button" variant="ghost" size="icon-xs" aria-label="Đóng" />}
+            >
+              <XIcon />
+            </DialogPrimitive.Close>
+          </div>
+          <div className="min-h-0 flex-1">
+            {mounted && data && data.nodes.length > 0 && (
+              <MiniTrailGraph
+                data={data}
+                trail={trail}
+                onOpenNote={(slug) => {
+                  router.push(noteHref(vault, slug));
+                  onOpenChange(false);
+                }}
+              />
+            )}
+          </div>
+        </DialogPrimitive.Popup>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }

@@ -15,9 +15,16 @@ import {
 } from "@/lib/agent/ag-ui";
 import type { A2uiMessage } from "@/lib/agent/a2ui";
 import type { EngineId } from "@/lib/agent/engines";
+import {
+  deleteSession as deleteSaved,
+  getSession,
+  renameSession as renameSaved,
+  saveSession,
+  type HistoryStorage,
+} from "@/lib/agent/chat-history";
 
 export type ChatItem =
-  | { kind: "user"; id: string; text: string }
+  | { kind: "user"; id: string; text: string; /** Send time, ms since epoch. */ createdAt: number }
   | { kind: "assistant"; id: string; text: string; done: boolean }
   | { kind: "tool"; id: string; name: string; args: string; result?: string; error?: boolean }
   | { kind: "a2ui"; id: string; messages: A2uiMessage[] }
@@ -44,6 +51,8 @@ interface AgentState {
   pendingHighlight: PendingHighlight | null;
   engine: EngineId | null;
   model: string | null;
+  /** Bumped whenever saved sessions change, so history lists can re-read. */
+  historyRev: number;
   reset: (vault: string) => void;
   beginRun: (runId: string, text: string) => void;
   applyEvent: (runId: string, e: AgUiEvent) => void;
@@ -54,13 +63,23 @@ interface AgentState {
   finishRun: (runId: string) => void;
   /** Appends an error item for the current run and sets idle. */
   failRun: (runId: string, message: string, retryText?: string) => void;
+  /** Opens a saved session (messages, trail, CLI session and its engine/model). */
+  loadSession: (id: string) => void;
+  /** Deletes a saved session; deleting the open one starts a fresh conversation. */
+  deleteSession: (id: string) => void;
+  renameSession: (id: string, title: string) => void;
 }
 
-const noopStorage: StateStorage = {
+const noopStorage: StateStorage & HistoryStorage = {
   getItem: () => null,
   setItem: () => {},
   removeItem: () => {},
 };
+
+/** localStorage when available (browser), else a no-op store. */
+export function getHistoryStorage(): HistoryStorage {
+  return typeof window !== "undefined" && window.localStorage ? window.localStorage : noopStorage;
+}
 
 let idCounter = 0;
 export function newId(prefix = "i"): string {
@@ -113,7 +132,36 @@ function patchItem(
 
 export const useAgentStore = create<AgentState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      /** Saves the current conversation and bumps `historyRev`. */
+      const saveCurrent = () => {
+        const s = get();
+        if (!s.vault) return;
+        const first = s.items.find((i) => i.kind === "user");
+        saveSession(getHistoryStorage(), {
+          id: s.threadId,
+          vault: s.vault,
+          createdAt: first && first.kind === "user" ? first.createdAt : Date.now(),
+          updatedAt: Date.now(),
+          engine: s.engine,
+          model: s.model,
+          ...(s.sessionId ? { sessionId: s.sessionId } : {}),
+          items: s.items,
+          trail: s.trail,
+        });
+        set((st) => ({ historyRev: st.historyRev + 1 }));
+      };
+      const freshConversation = (vault: string) => ({
+        vault,
+        threadId: newUuid(),
+        sessionId: undefined,
+        runId: undefined,
+        status: "idle" as const,
+        items: [],
+        trail: [],
+        pendingHighlight: null,
+      });
+      return {
       vault: null,
       threadId: newUuid(),
       sessionId: undefined,
@@ -124,24 +172,45 @@ export const useAgentStore = create<AgentState>()(
       pendingHighlight: null,
       engine: null,
       model: null,
+      historyRev: 0,
 
-      reset: (vault) =>
+      reset: (vault) => set(freshConversation(vault)),
+
+      loadSession: (id) => {
+        const saved = getSession(getHistoryStorage(), id);
+        if (!saved) return;
         set({
-          vault,
-          threadId: newUuid(),
-          sessionId: undefined,
+          vault: saved.vault,
+          threadId: saved.id,
+          sessionId: saved.sessionId,
           runId: undefined,
           status: "idle",
-          items: [],
-          trail: [],
+          items: saved.items,
+          trail: saved.trail,
           pendingHighlight: null,
-        }),
+          ...(saved.engine && saved.model ? { engine: saved.engine, model: saved.model } : {}),
+        });
+      },
+
+      deleteSession: (id) => {
+        deleteSaved(getHistoryStorage(), id);
+        const s = get();
+        set({
+          historyRev: s.historyRev + 1,
+          ...(s.threadId === id && s.vault ? freshConversation(s.vault) : {}),
+        });
+      },
+
+      renameSession: (id, title) => {
+        renameSaved(getHistoryStorage(), id, title);
+        set((s) => ({ historyRev: s.historyRev + 1 }));
+      },
 
       beginRun: (runId, text) =>
         set((s) => ({
           runId,
           status: "running",
-          items: [...s.items, { kind: "user", id: newId("u"), text }],
+          items: [...s.items, { kind: "user", id: newId("u"), text, createdAt: Date.now() }],
         })),
 
       finishRun: (runId) => {
@@ -152,6 +221,7 @@ export const useAgentStore = create<AgentState>()(
             i.kind === "assistant" && !i.done ? { ...i, done: true } : i,
           ),
         }));
+        saveCurrent();
       },
 
       failRun: (runId, message, retryText) => {
@@ -168,6 +238,7 @@ export const useAgentStore = create<AgentState>()(
             },
           ],
         }));
+        saveCurrent();
       },
 
       applyEvent: (runId, e) => {
@@ -280,6 +351,7 @@ export const useAgentStore = create<AgentState>()(
                 ...(stats ? [{ kind: "stats" as const, id: newId("s"), stats }] : []),
               ],
             }));
+            saveCurrent();
             return;
           }
           case EventType.RUN_ERROR: {
@@ -303,7 +375,8 @@ export const useAgentStore = create<AgentState>()(
       // A model change within the same engine keeps the session.
       setEngine: (engine, model) =>
         set((s) => (s.engine === engine ? { engine, model } : { engine, model, sessionId: undefined })),
-    }),
+      };
+    },
     {
       name: AGENT_PREFS_KEY,
       storage: createJSONStorage(() =>

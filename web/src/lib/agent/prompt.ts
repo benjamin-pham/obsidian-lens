@@ -37,5 +37,9 @@ Quotes and sources:
 
 Answering:
 - Answer in the same language the user wrote in.
-- Be concise and ground every claim in what you read. Mention the note titles you used.`;
+- Be concise and ground every claim in what you read. Mention the note titles you used.
+- Format the answer as an Obsidian note. Link every note you mention as [[Note title]], or [[Note title#Heading]] for a section, using titles exactly as the tools return them.
+- You may use callouts (> [!note], > [!tip], > [!warning]) and math ($...$ inline, $$...$$ block).
+- Embed a note with ![[...]] only when the user asks to see its content inline.
+- Never use remote images, iframes or raw HTML.`;
 }

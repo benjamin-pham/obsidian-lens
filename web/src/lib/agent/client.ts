@@ -125,3 +125,28 @@ export function startRun(opts: {
     },
   };
 }
+
+/**
+ * Renders a finished answer through the note pipeline (`/agent/render`).
+ * Resolves to the HTML, or null on any failure (error status, network, abort,
+ * empty result): the caller then keeps its lightweight render. Never throws.
+ */
+export async function renderAnswer(
+  vault: string,
+  markdown: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  try {
+    const res = await fetch(`/api/v/${encodeURIComponent(vault)}/agent/render`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ markdown }),
+      signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { html?: unknown };
+    return typeof data.html === "string" && data.html.length > 0 ? data.html : null;
+  } catch {
+    return null;
+  }
+}

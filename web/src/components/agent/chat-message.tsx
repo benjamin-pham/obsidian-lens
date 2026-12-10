@@ -1,6 +1,7 @@
 "use client";
 
-import { memo, useMemo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronRight, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -9,13 +10,17 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { A2uiSurface } from "@/components/agent/a2ui/a2ui-surface";
+import { NoteProse } from "@/components/obsidian/note-prose";
+import { renderAnswer } from "@/lib/agent/client";
 import { renderAssistantMarkdown } from "@/lib/agent/markdown";
+import { noteHref } from "@/lib/obsidian/url";
 import type { ChatItem } from "@/stores/agent-store";
 import { cn } from "cn";
 
 export const TOOL_ARGS_PREVIEW_CHARS = 60;
 
 export interface ChatMessageProps {
+  vault: string;
   item: ChatItem;
   running: boolean;
   onA2uiAction: (name: string, ctx: Record<string, unknown>) => void;
@@ -23,12 +28,48 @@ export interface ChatMessageProps {
 }
 
 /**
- * Assistant text is model output: rendered as Markdown through a sanitizing
- * pipeline (no raw HTML, no images, no `javascript:` links). Memoized per text,
- * so only the message that is streaming re-renders on each delta.
+ * Assistant text is model output. While it streams it is rendered as Markdown
+ * through a strict sanitizing pipeline (no raw HTML, no images, no `javascript:`
+ * links). Once done, it is rendered server-side through the note pipeline
+ * (`renderAnswer`: note sanitizer + remote-resource filter) and shown as an
+ * interactive note; on any failure the lightweight render stays. Memoized, so
+ * only the message that is streaming re-renders on each delta.
  */
-const AssistantText = memo(function AssistantText({ text, done }: { text: string; done: boolean }) {
+const AssistantText = memo(function AssistantText({
+  vault,
+  id,
+  text,
+  done,
+}: {
+  vault: string;
+  id: string;
+  text: string;
+  done: boolean;
+}) {
+  const router = useRouter();
   const html = useMemo(() => renderAssistantMarkdown(text), [text]);
+  const [note, setNote] = useState<{ text: string; html: string } | null>(null);
+
+  useEffect(() => {
+    if (!done || !text.trim()) return;
+    const controller = new AbortController();
+    void renderAnswer(vault, text, controller.signal).then((rendered) => {
+      if (rendered && !controller.signal.aborted) setNote({ text, html: rendered });
+    });
+    return () => controller.abort();
+  }, [vault, text, done]);
+
+  if (note && note.text === text) {
+    return (
+      <NoteProse
+        html={note.html}
+        idPrefix={`chat-${id}`}
+        className="agent-note"
+        onInternalLinkClick={(slug) => router.push(noteHref(vault, slug))}
+      />
+    );
+  }
+
   return (
     <div
       data-testid="assistant-markdown"
@@ -39,7 +80,6 @@ const AssistantText = memo(function AssistantText({ text, done }: { text: string
         "[&_p]:my-1 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-muted [&_pre]:p-1.5 [&_ul]:list-disc [&_ul]:pl-4",
         "[&_blockquote]:border-l-2 [&_blockquote]:pl-2 [&_blockquote]:text-muted-foreground",
         "[&_table]:border-collapse [&_td]:border [&_td]:px-1 [&_th]:border [&_th]:px-1",
-        !done && "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:animate-pulse [&>*:last-child]:after:content-['▍']",
       )}
       // Sanitized by renderAssistantMarkdown (rehype-sanitize, default schema minus images).
       dangerouslySetInnerHTML={{ __html: html }}
@@ -48,16 +88,16 @@ const AssistantText = memo(function AssistantText({ text, done }: { text: string
 });
 
 /** One chat item. */
-export function ChatMessage({ item, running, onA2uiAction, onRetry }: ChatMessageProps) {
+export function ChatMessage({ vault, item, running, onA2uiAction, onRetry }: ChatMessageProps) {
   switch (item.kind) {
     case "user":
       return (
-        <div className="ml-6 self-end rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs whitespace-pre-wrap break-words text-foreground">
+        <div data-chat-anchor={item.id} className="ml-6 scroll-mt-2 self-end rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs whitespace-pre-wrap break-words text-foreground">
           {item.text}
         </div>
       );
     case "assistant":
-      return <AssistantText text={item.text} done={item.done} />;
+      return <AssistantText vault={vault} id={item.id} text={item.text} done={item.done} />;
     case "tool": {
       const preview = item.args.slice(0, TOOL_ARGS_PREVIEW_CHARS);
       return (

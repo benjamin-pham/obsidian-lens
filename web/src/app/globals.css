@@ -402,3 +402,22 @@
     animation: none;
   }
 }
+
+/* Agent chat answers rendered as notes: compact prose for the sidebar. */
+.agent-note.obsidian-prose {
+  @apply text-xs leading-relaxed break-words;
+}
+.agent-note.obsidian-prose h1 { @apply mt-2 mb-1 text-[0.95rem]; }
+.agent-note.obsidian-prose h2 { @apply mt-2 mb-1 pb-0.5 text-sm; }
+.agent-note.obsidian-prose h3 { @apply mt-2 mb-1 text-[0.8rem]; }
+.agent-note.obsidian-prose h4,
+.agent-note.obsidian-prose h5,
+.agent-note.obsidian-prose h6 { @apply mt-1.5 mb-1 text-xs; }
+.agent-note.obsidian-prose p,
+.agent-note.obsidian-prose ul,
+.agent-note.obsidian-prose ol,
+.agent-note.obsidian-prose blockquote,
+.agent-note.obsidian-prose table { @apply my-1.5; }
+.agent-note.obsidian-prose pre,
+.agent-note.obsidian-prose [data-callout] { @apply my-1.5 text-[0.7rem]; }
+.agent-note.obsidian-prose .obsidian-embed { @apply max-h-64 overflow-auto; }

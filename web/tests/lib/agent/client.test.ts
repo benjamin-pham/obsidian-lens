@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startRun } from "@/lib/agent/client";
+import { renderAnswer, startRun } from "@/lib/agent/client";
 import { useAgentStore } from "@/stores/agent-store";
 
 const S = () => useAgentStore.getState();
@@ -69,5 +69,29 @@ describe("agent client", () => {
     expect(signal!.aborted).toBe(true);
     expect(S().status).toBe("idle");
     expect(S().items.some((i) => i.kind === "error")).toBe(false);
+  });
+});
+
+describe("renderAnswer", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("posts the markdown as JSON and returns the html", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ html: "<p>x</p>" }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(renderAnswer("demo vault", "m")).resolves.toBe("<p>x</p>");
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/api/v/demo%20vault/agent/render");
+    expect(init.method).toBe("POST");
+    expect(new Headers(init.headers).get("content-type")).toBe("application/json");
+    expect(init.body).toBe('{"markdown":"m"}');
+  });
+
+  it("returns null on an error status, a network error or empty html", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "x" }, { status: 500 })));
+    await expect(renderAnswer("v", "m")).resolves.toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("offline"); }));
+    await expect(renderAnswer("v", "m")).resolves.toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ html: "" })));
+    await expect(renderAnswer("v", "m")).resolves.toBeNull();
   });
 });

@@ -43,7 +43,7 @@ npm run agent:smoke                # Real-CLI smoke test against a running AGENT
   - `adapters/` — `claude.ts` (Claude Agent SDK), `codex.ts` (Codex SDK with an isolated config; provider auth read from `~/.codex/config.toml`), `safe-dir.ts`, `toml-lite.ts`.
   - `ag-ui.ts` (client-safe event types/SSE encoding, trail + stats types), `a2ui.ts` (Sources block), `prompt.ts`, `quote-match.ts` (quote highlight matching), `client.ts` (browser SSE client).
 - `stores/workspace-store.ts` — Zustand store managing tabs, split pane, navigation history, sidebars, and persisted local/global graph settings.
-- `stores/agent-store.ts` — Zustand store for the agent chat: messages, run state, trail; only `{ engine, model }` persists (localStorage `vault-agent-prefs`).
+- `stores/agent-store.ts` — Zustand store for the agent chat: messages, run state, trail; `{ engine, model }` persists in localStorage `vault-agent-prefs`. Finished runs also save the whole conversation (with its CLI `sessionId` and engine, so it can be resumed) via `lib/agent/chat-history.ts` under localStorage `vault-agent-sessions` (≤ 30 per vault); `components/agent/session-history.tsx` is the `Lịch sử chat` popover to open, rename and delete them.
 - `app/page.tsx` — Vault picker at `/`. `app/v/[vault]/` — per-vault workspace shell (`layout.tsx`, `page.tsx`, `notes/[[...slug]]/page.tsx`); URLs are `/v/<vault>` and `/v/<vault>/notes/<slug>`. Unknown vault → `notFound()`.
 - `app/api/v/[vault]/` — Route handlers for notes (`notes/[...slug]`), search (`search`), and vault assets (`assets/[...path]`). Unknown vault → 404 JSON `{ "error": "Vault not found" }`.
 - Agent routes (404 unless `AGENT_ENABLED=1`, never cached):

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventType, type AgUiEvent } from "@/lib/agent/ag-ui";
 import { useAgentStore, AGENT_PREFS_KEY } from "@/stores/agent-store";
+import { listSessions } from "@/lib/agent/chat-history";
 
 const ev = (e: Record<string, unknown>) => e as unknown as AgUiEvent;
 const S = () => useAgentStore.getState();
@@ -12,6 +13,15 @@ beforeEach(() => {
 });
 
 describe("agent store", () => {
+  it("beginRun stamps the user message with its send time", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-10T06:20:00Z"));
+    S().beginRun("r9", "when?");
+    vi.useRealTimers();
+    const user = S().items.at(-1)!;
+    expect(user).toMatchObject({ kind: "user", text: "when?", createdAt: Date.parse("2026-12-10T06:20:00Z") });
+  });
+
   it("TEXT_MESSAGE_CONTENT deltas accumulate into one assistant item", () => {
     S().applyEvent("r1", ev({ type: EventType.TEXT_MESSAGE_START, messageId: "m1", role: "assistant" }));
     S().applyEvent("r1", ev({ type: EventType.TEXT_MESSAGE_CONTENT, messageId: "m1", delta: "Hel" }));
@@ -81,5 +91,85 @@ describe("agent store", () => {
     S().setEngine("codex", "gpt-6.1-sol");
     expect(S().sessionId).toBeUndefined();
     expect(S().engine).toBe("codex");
+  });
+});
+
+describe("agent store — saved sessions", () => {
+  const SID = "22222222-2222-4222-8222-222222222222";
+  const finish = (runId = "r1", sessionId = SID) =>
+    S().applyEvent(runId, ev({ type: EventType.RUN_FINISHED, result: { sessionId, stats: { toolCalls: 0, charsRead: 0 }, aborted: false } }));
+
+  beforeEach(() => {
+    localStorage.clear();
+    S().setEngine("claude", "claude-opus-5-5");
+    S().reset("demo");
+    S().beginRun("r1", "hello");
+  });
+
+  it("saves the conversation when a run finishes", () => {
+    const rev = S().historyRev;
+    finish();
+    const list = listSessions(localStorage, "demo");
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: S().threadId, engine: "claude", model: "claude-opus-5-5", sessionId: SID });
+    expect(list[0].items[0]).toMatchObject({ kind: "user", text: "hello" });
+    expect(S().historyRev).toBeGreaterThan(rev);
+  });
+
+  it("also saves on failRun and finishRun (stop)", () => {
+    S().failRun("r1", "boom");
+    expect(listSessions(localStorage, "demo")[0].items.at(-1)).toMatchObject({ kind: "error" });
+    S().beginRun("r2", "again");
+    S().finishRun("r2");
+    expect(listSessions(localStorage, "demo")[0].items.filter((i) => i.kind === "user")).toHaveLength(2);
+  });
+
+  it("loadSession restores messages, trail, sessionId and the session's engine/model", () => {
+    S().applyEvent("r1", ev({ type: EventType.CUSTOM, name: "agent_trail", value: { slug: "a", kind: "read", order: 1 } }));
+    finish();
+    const id = S().threadId;
+    S().setEngine("codex", "gpt-6.1-sol");
+    S().reset("demo");
+    expect(S().items).toEqual([]);
+    S().loadSession(id);
+    expect(S()).toMatchObject({ threadId: id, sessionId: SID, engine: "claude", model: "claude-opus-5-5", status: "idle", vault: "demo" });
+    expect(S().items[0]).toMatchObject({ kind: "user", text: "hello" });
+    expect(S().trail).toEqual([{ slug: "a", kind: "read", order: 1 }]);
+  });
+
+  it("continuing a loaded session updates the same saved entry", () => {
+    finish();
+    const id = S().threadId;
+    S().reset("demo");
+    S().loadSession(id);
+    S().beginRun("r5", "tiếp");
+    finish("r5");
+    const list = listSessions(localStorage, "demo");
+    expect(list).toHaveLength(1);
+    expect(list[0].items.filter((i) => i.kind === "user").map((i) => (i.kind === "user" ? i.text : ""))).toEqual(["hello", "tiếp"]);
+  });
+
+  it("loadSession of an unknown id changes nothing", () => {
+    const before = S().items;
+    S().loadSession("missing");
+    expect(S().items).toBe(before);
+  });
+
+  it("deleteSession removes it; deleting the open session starts a fresh one", () => {
+    finish();
+    const id = S().threadId;
+    S().deleteSession(id);
+    expect(listSessions(localStorage, "demo")).toEqual([]);
+    expect(S().threadId).not.toBe(id);
+    expect(S().items).toEqual([]);
+  });
+
+  it("renameSession stores a custom title that survives later saves", () => {
+    finish();
+    const id = S().threadId;
+    S().renameSession(id, "Tên của tôi");
+    S().beginRun("r6", "next");
+    finish("r6");
+    expect(listSessions(localStorage, "demo")[0].customTitle).toBe("Tên của tôi");
   });
 });

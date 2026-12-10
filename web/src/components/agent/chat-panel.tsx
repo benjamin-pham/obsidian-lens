@@ -1,19 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, Trash2, Waypoints } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ChatInput } from "@/components/agent/chat-input";
 import { ChatMessage } from "@/components/agent/chat-message";
+import { ChatOutline, buildOutline } from "@/components/agent/chat-outline";
 import { EnginePicker } from "@/components/agent/engine-picker";
-import { TrailGraph } from "@/components/agent/trail-graph";
+import { SessionHistory } from "@/components/agent/session-history";
+import { TrailGraphDialog } from "@/components/agent/trail-graph";
+import { TypingDots } from "@/components/agent/typing-dots";
 import { useAgentAvailability } from "@/components/agent/use-agent-availability";
 import { startRun } from "@/lib/agent/client";
 import type { GraphData } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
 import { useAgentStore } from "@/stores/agent-store";
+import { cn } from "cn";
 
 export { useAgentAvailability } from "@/components/agent/use-agent-availability";
 
@@ -49,7 +62,11 @@ export interface ChatPanelProps {
   graph?: GraphData;
 }
 
-/** Vault agent chat: engine/model picker, `Mới`, message list and input. Never persisted. */
+/**
+ * Vault agent chat: `Mới` on top, messages in the middle, and a Claude Code–style
+ * composer at the bottom with the model dropdown, the trail-graph toggle and send.
+ * Conversations are saved per vault in localStorage and reopened from `Lịch sử chat`.
+ */
 export function ChatPanel({ vault, graph }: ChatPanelProps) {
   const router = useRouter();
   const { enabled, engines } = useAgentAvailability();
@@ -59,8 +76,49 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
   const engine = useAgentStore((s) => s.engine);
   const model = useAgentStore((s) => s.model);
   const reset = useAgentStore((s) => s.reset);
+  const threadId = useAgentStore((s) => s.threadId);
+  const loadSession = useAgentStore((s) => s.loadSession);
+  const deleteSession = useAgentStore((s) => s.deleteSession);
   const setEngine = useAgentStore((s) => s.setEngine);
   const requestHighlight = useAgentStore((s) => s.requestHighlight);
+
+  const [graphOpen, setGraphOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [panelEl, setPanelEl] = useState<HTMLDivElement | null>(null);
+  const trailCount = useAgentStore((s) => s.trail.length);
+
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const outline = useMemo(() => buildOutline(items), [items]);
+  const [activeQuestion, setActiveQuestion] = useState<string | null>(null);
+
+  // The question nearest the top of the visible area is the active outline point.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || outline.length < 2 || typeof IntersectionObserver === "undefined") return;
+    const root = list.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
+    const visible = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const id = e.target.getAttribute("data-chat-anchor");
+          if (!id) continue;
+          if (e.isIntersecting) visible.add(id);
+          else visible.delete(id);
+        }
+        const first = outline.find((o) => visible.has(o.id));
+        if (first) setActiveQuestion(first.id);
+      },
+      { root },
+    );
+    list.querySelectorAll("[data-chat-anchor]").forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [outline]);
+
+  const jumpTo = useCallback((id: string) => {
+    const el = listRef.current?.querySelector(`[data-chat-anchor="${CSS.escape(id)}"]`);
+    el?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+    setActiveQuestion(id);
+  }, []);
 
   const runRef = useRef<{ abort(): void } | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -83,18 +141,22 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
   useEffect(() => abortRun, [abortRun]);
 
   // Hydrate engine/model: fall back to the first available engine + its first model.
+  // A conversation in progress (e.g. a reopened session) keeps its own engine,
+  // since its CLI session can only be resumed by that engine.
+  const hasItems = items.length > 0;
   useEffect(() => {
+    if (hasItems) return;
     const usable = engines.filter((e) => e.available && e.models.length > 0);
     if (usable.length === 0) return;
     const cur = usable.find((e) => e.id === engine);
     if (cur && cur.models.some((m) => m.id === model)) return;
     const pick = cur ?? usable[0];
     setEngine(pick.id, pick.models[0].id);
-  }, [engines, engine, model, setEngine]);
+  }, [engines, engine, model, setEngine, hasItems]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: "end" });
-  }, [items]);
+  }, [items, status]);
 
   const currentEngine = engines.find((e) => e.id === engine);
   const canSend =
@@ -102,6 +164,10 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
     !!currentEngine?.available &&
     currentEngine.models.some((m) => m.id === model);
   const running = status === "running";
+  const readOnlyEngine =
+    enabled && hasItems && engines.length > 0 && engine !== null && !currentEngine?.available
+      ? (currentEngine?.label ?? engine)
+      : null;
 
   const send = useCallback(
     (text: string) => {
@@ -132,28 +198,76 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
     reset(vault);
   };
 
+  const onOpenSession = (id: string) => {
+    abortRun();
+    loadSession(id);
+  };
+
+  const onClear = () => {
+    abortRun();
+    deleteSession(threadId);
+    reset(vault);
+    setGraphOpen(false);
+    setConfirmClear(false);
+  };
+
   const noEngine = enabled && engines.length > 0 && !engines.some((e) => e.available);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center gap-1 border-b border-sidebar-border p-2">
-        <EnginePicker
-          engines={engines}
-          engine={engine}
-          model={model}
-          disabled={running}
-          onChange={setEngine}
-        />
+    <div ref={setPanelEl} data-slot="chat-panel" className="relative flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center justify-end gap-0.5 border-b border-sidebar-border p-1.5">
         <Button type="button" size="xs" variant="ghost" onClick={onNew}>
           <Plus className="size-3" />
           Mới
         </Button>
+        <SessionHistory
+          vault={vault}
+          engines={engines}
+          currentId={threadId}
+          disabled={running}
+          onOpen={onOpenSession}
+        />
+        <Button
+          type="button"
+          size="icon-xs"
+          variant="ghost"
+          aria-label="Xóa hội thoại"
+          title="Xóa hội thoại"
+          disabled={items.length === 0 && !running}
+          className="text-muted-foreground hover:text-destructive"
+          onClick={() => setConfirmClear(true)}
+        >
+          <Trash2 />
+        </Button>
       </div>
 
-      <TrailGraph graph={graph} />
+      <Dialog open={confirmClear} onOpenChange={setConfirmClear}>
+        <DialogContent showCloseButton={false} className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Xóa hội thoại?</DialogTitle>
+            <DialogDescription>
+              Toàn bộ tin nhắn và đường đi sẽ bị xóa. Không thể hoàn tác.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" size="sm" variant="outline" />}>
+              Hủy
+            </DialogClose>
+            <Button type="button" size="sm" variant="destructive" onClick={onClear}>
+              Xóa
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <ChatOutline entries={outline} activeId={activeQuestion} onJump={jumpTo} />
       <ScrollArea className="min-h-0 flex-1">
-        <div className="flex flex-col gap-2 p-2" aria-live="polite">
+        <div
+          ref={listRef}
+          className={cn("flex flex-col gap-2 p-2", outline.length >= 2 && "pl-5")}
+          aria-live="polite"
+        >
           {noEngine && (
             <ul className="space-y-1 text-[11px] text-muted-foreground">
               {engines.map((e) => (
@@ -167,17 +281,63 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
           {items.map((item) => (
             <ChatMessage
               key={item.id}
+              vault={vault}
               item={item}
               running={running}
               onA2uiAction={onA2uiAction}
               onRetry={send}
             />
           ))}
+          {running && <TypingDots />}
           <div ref={endRef} />
         </div>
       </ScrollArea>
+      </div>
 
-      <ChatInput running={running} canSend={canSend} onSend={send} onStop={abortRun} />
+      <TrailGraphDialog
+        vault={vault}
+        graph={graph}
+        open={graphOpen && trailCount > 0}
+        onOpenChange={setGraphOpen}
+        container={panelEl}
+      />
+
+      {readOnlyEngine && (
+        <p className="shrink-0 px-3 pb-1 text-[11px] text-muted-foreground">
+          {readOnlyEngine} không khả dụng — chỉ xem. Chọn model khác để hỏi tiếp trong phiên mới của engine đó.
+        </p>
+      )}
+
+      <ChatInput
+        running={running}
+        canSend={canSend}
+        onSend={send}
+        onStop={abortRun}
+        toolbar={
+          <>
+            <EnginePicker
+              engines={engines}
+              engine={engine}
+              model={model}
+              disabled={running}
+              onChange={setEngine}
+            />
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="ghost"
+              aria-label="Đường đi"
+              title="Đường đi của agent"
+              aria-pressed={graphOpen}
+              disabled={trailCount === 0}
+              className="text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
+              onClick={() => setGraphOpen((v) => !v)}
+            >
+              <Waypoints />
+            </Button>
+          </>
+        }
+      />
     </div>
   );
 }
