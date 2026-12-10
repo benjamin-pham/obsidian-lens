@@ -1,4 +1,4 @@
-# Obsidian Web (Knowledge Viewer)
+# Obsidian Lens (Knowledge Viewer)
 
 Ứng dụng web chỉ-đọc (read-only) mang trải nghiệm đọc, tìm kiếm và khám phá ghi chú của Obsidian lên trình duyệt. Chỉ cần đặt các vault Obsidian vào thư mục `knowledge/`, bạn có thể duyệt trực tiếp toàn bộ ghi chú, biểu đồ, Canvas và đồ thị liên kết mà không cần cài đặt ứng dụng Obsidian.
 
