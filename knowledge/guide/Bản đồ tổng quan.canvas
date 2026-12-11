@@ -1,0 +1,182 @@
+{
+  "nodes": [
+    {
+      "id": "group-web",
+      "type": "group",
+      "x": -560,
+      "y": -280,
+      "width": 440,
+      "height": 340,
+      "color": "5",
+      "label": "01 Sử dụng Obsidian Lens (Đọc trên Web)"
+    },
+    {
+      "id": "group-author",
+      "type": "group",
+      "x": 120,
+      "y": -280,
+      "width": 440,
+      "height": 340,
+      "color": "4",
+      "label": "02 Soạn tài liệu Obsidian (Viết nội dung)"
+    },
+    {
+      "id": "group-ops",
+      "type": "group",
+      "x": -560,
+      "y": 180,
+      "width": 440,
+      "height": 300,
+      "color": "2",
+      "label": "03 Cài đặt & Vận hành (Admin / Dev)"
+    },
+    {
+      "id": "group-showcase",
+      "type": "group",
+      "x": 120,
+      "y": 180,
+      "width": 440,
+      "height": 300,
+      "color": "6",
+      "label": "04 Mẫu & Trưng bày (Thực hành)"
+    },
+    {
+      "id": "node-home",
+      "type": "file",
+      "file": "Bắt đầu ở đây.md",
+      "x": -140,
+      "y": 20,
+      "width": 280,
+      "height": 110,
+      "color": "1"
+    },
+    {
+      "id": "node-web-moc",
+      "type": "file",
+      "file": "01 Sử dụng Obsidian Lens/MOC Sử dụng Obsidian Lens.md",
+      "x": -530,
+      "y": -230,
+      "width": 380,
+      "height": 90
+    },
+    {
+      "id": "node-web-graph",
+      "type": "file",
+      "file": "01 Sử dụng Obsidian Lens/Khám phá Graph View.md",
+      "x": -530,
+      "y": -120,
+      "width": 380,
+      "height": 90
+    },
+    {
+      "id": "node-web-note",
+      "type": "text",
+      "text": "Dành cho **người đọc**: làm quen giao diện, Quick Switcher (`Ctrl+K`), Graph View và Vault Agent Chat.",
+      "x": -530,
+      "y": -10,
+      "width": 380,
+      "height": 55
+    },
+    {
+      "id": "node-author-moc",
+      "type": "file",
+      "file": "02 Soạn tài liệu Obsidian/MOC Soạn tài liệu Obsidian.md",
+      "x": 150,
+      "y": -230,
+      "width": 380,
+      "height": 90
+    },
+    {
+      "id": "node-author-compat",
+      "type": "file",
+      "file": "02 Soạn tài liệu Obsidian/Tổ chức vault và tương thích web.md",
+      "x": 150,
+      "y": -120,
+      "width": 380,
+      "height": 90
+    },
+    {
+      "id": "node-author-note",
+      "type": "text",
+      "text": "Dành cho **người viết**: Markdown, Wiki-links, Embed, Properties, Callout, Mermaid, Canvas và giới hạn web.",
+      "x": 150,
+      "y": -10,
+      "width": 380,
+      "height": 55
+    },
+    {
+      "id": "node-ops-moc",
+      "type": "file",
+      "file": "03 Cài đặt & Vận hành/MOC Cài đặt và Vận hành.md",
+      "x": -530,
+      "y": 230,
+      "width": 380,
+      "height": 90
+    },
+    {
+      "id": "node-ops-agent",
+      "type": "file",
+      "file": "03 Cài đặt & Vận hành/Cấu hình Vault Agent Chat và bảo mật.md",
+      "x": -530,
+      "y": 340,
+      "width": 380,
+      "height": 90
+    },
+    {
+      "id": "node-showcase-gallery",
+      "type": "file",
+      "file": "04 Mẫu & Trưng bày/Phòng trưng bày cú pháp.md",
+      "x": 150,
+      "y": 230,
+      "width": 380,
+      "height": 90
+    },
+    {
+      "id": "node-showcase-embed",
+      "type": "file",
+      "file": "04 Mẫu & Trưng bày/Đoạn trích mẫu để nhúng.md",
+      "x": 150,
+      "y": 340,
+      "width": 380,
+      "height": 90
+    }
+  ],
+  "edges": [
+    {
+      "id": "edge-home-web",
+      "fromNode": "node-home",
+      "fromSide": "left",
+      "toNode": "node-web-moc",
+      "toSide": "right",
+      "toEnd": "arrow",
+      "label": "1. Đọc trên Web"
+    },
+    {
+      "id": "edge-home-author",
+      "fromNode": "node-home",
+      "fromSide": "right",
+      "toNode": "node-author-moc",
+      "toSide": "left",
+      "toEnd": "arrow",
+      "label": "2. Soạn tài liệu"
+    },
+    {
+      "id": "edge-home-ops",
+      "fromNode": "node-home",
+      "fromSide": "bottom",
+      "toNode": "node-ops-moc",
+      "toSide": "right",
+      "toEnd": "arrow",
+      "label": "3. Vận hành"
+    },
+    {
+      "id": "edge-author-showcase",
+      "fromNode": "node-author-moc",
+      "fromSide": "bottom",
+      "toNode": "node-showcase-gallery",
+      "toSide": "top",
+      "toEnd": "arrow",
+      "label": "4. Xem mẫu trực tiếp"
+    }
+  ]
+}
