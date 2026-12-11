@@ -1,0 +1,51 @@
+{
+  "collapse-filter": false,
+  "search": "",
+  "showTags": false,
+  "showAttachments": false,
+  "hideUnresolved": false,
+  "showOrphans": true,
+  "collapse-color-groups": false,
+  "colorGroups": [
+    {
+      "query": "path:\"01 Sử dụng Obsidian Lens\"",
+      "color": {
+        "a": 1,
+        "rgb": 4555495
+      }
+    },
+    {
+      "query": "path:\"02 Soạn tài liệu Obsidian\"",
+      "color": {
+        "a": 1,
+        "rgb": 5749100
+      }
+    },
+    {
+      "query": "path:\"03 Cài đặt & Vận hành\"",
+      "color": {
+        "a": 1,
+        "rgb": 14772545
+      }
+    },
+    {
+      "query": "path:\"04 Mẫu & Trưng bày\"",
+      "color": {
+        "a": 1,
+        "rgb": 11695580
+      }
+    }
+  ],
+  "collapse-display": false,
+  "showArrow": false,
+  "textFadeMultiplier": 0,
+  "nodeSizeMultiplier": 1,
+  "lineSizeMultiplier": 1,
+  "collapse-forces": false,
+  "centerStrength": 0.5,
+  "repelStrength": 10,
+  "linkStrength": 1,
+  "linkDistance": 250,
+  "scale": 1,
+  "close": true
+}
