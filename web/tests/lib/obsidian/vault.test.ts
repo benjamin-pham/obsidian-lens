@@ -54,7 +54,7 @@ describe("vault indexer & wikilink engine", () => {
     expect(index.notesBySlug["public-note"].title).toBe("Public Note");
     expect(index.notesBySlug["public-note"].tags).toEqual(["demo", "test"]);
     expect(index.tree).toEqual([
-      { name: "Public Note", slug: "public-note", type: "file" },
+      { name: "Public Note", slug: "public-note", path: "public-note.md", type: "file" },
     ]);
     expect(index.backlinksBySlug["public-note"]).toBeUndefined();
     expect(index.graph.nodes).toHaveLength(1);
@@ -86,17 +86,19 @@ describe("vault indexer & wikilink engine", () => {
       {
         name: "guides",
         slug: "guides",
+        path: "guides",
         type: "folder",
         children: [
           {
             name: "getting-started",
             slug: "guides/getting-started",
+            path: "guides/getting-started.md",
             type: "file",
           },
         ],
       },
-      { name: "alpha", slug: "alpha", type: "file" },
-      { name: "Home", slug: "index", type: "file" },
+      { name: "alpha", slug: "alpha", path: "alpha.md", type: "file" },
+      { name: "Home", slug: "index", path: "index.md", type: "file" },
     ]);
 
     expect(resolveWikiLink("guides", index).note?.slug).toBe("guides");
@@ -460,10 +462,11 @@ describe("vault indexer & wikilink engine", () => {
 
     const projectsFolder = index.tree.find((n) => n.name === "Projects");
     expect(projectsFolder?.children).toEqual([
-      { name: "Architecture", slug: "Projects/Architecture", type: "file" },
+      { name: "Architecture", slug: "Projects/Architecture", path: "Projects/Architecture.md", type: "file" },
       {
         name: "Architecture",
         slug: "Projects/Architecture.canvas",
+        path: "Projects/Architecture.canvas",
         type: "file",
         kind: "canvas",
       },

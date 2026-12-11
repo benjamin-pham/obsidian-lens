@@ -173,4 +173,42 @@ describe("chat history", () => {
     renameSession(store, "a", "Đổi");
     expect(listSessions(store, "demo").map((s) => s.id)).toEqual(["b", "a"]);
   });
+
+  it("round-trips attachment metadata on user items", () => {
+    const attachments = [
+      { name: "a.md", kind: "text" as const, size: 12 },
+      { name: "p.png", kind: "image" as const, size: 3400 },
+    ];
+    saveSession(store, session({ items: [{ kind: "user", id: "u1", text: "hi", createdAt: 1, attachments }] }));
+    const item = getSession(store, "s1")!.items[0];
+    expect(item.kind === "user" && item.attachments).toEqual(attachments);
+  });
+
+  it("strips malformed attachments and extra keys without dropping the message", () => {
+    const raw = session({
+      items: [
+        {
+          kind: "user",
+          id: "u1",
+          text: "hi",
+          createdAt: 1,
+          attachments: [
+            { name: "ok.md", kind: "text", size: 5, data: "SECRET" },
+            { name: "nosize.md", kind: "text" },
+            { name: "neg.md", kind: "text", size: -1 },
+            { name: "inf.md", kind: "text", size: null },
+            { name: "bad.md", kind: "video", size: 1 },
+            { name: 5, kind: "text", size: 1 },
+            "junk",
+          ],
+        },
+        { kind: "user", id: "u2", text: "none", createdAt: 2, attachments: [{ name: "x" }, 7] },
+      ] as unknown as SavedSession["items"],
+    });
+    store.setItem(SESSIONS_KEY, JSON.stringify([raw]));
+    const items = getSession(store, "s1")!.items;
+    expect(items).toHaveLength(2);
+    expect(items[0].kind === "user" && items[0].attachments).toEqual([{ name: "ok.md", kind: "text", size: 5 }]);
+    expect("attachments" in items[1]).toBe(false);
+  });
 });

@@ -73,6 +73,27 @@ describe("agent store", () => {
     expect(S().status).toBe("idle");
   });
 
+  it("failRun with a draft keeps it for that error's Retry; restoreDraft gives it back", () => {
+    const draft = { text: "", attachments: [{ id: "a1", kind: "text" as const, file: new File(["x"], "n.md") }] };
+    S().failRun("r1", "boom", "", draft);
+    const err = S().items.at(-1)!;
+    expect(err).toMatchObject({ kind: "error", message: "boom" });
+    expect(S().draft).toBe(draft);
+    expect(S().takeDraft()).toBe(draft);
+    expect(S().retryDrafts[err.id]).toBe(draft);
+    expect(S().restoreDraft(err.id)).toBe(true);
+    expect(S().draft).toBe(draft);
+    expect(S().restoreDraft("missing")).toBe(false);
+  });
+
+  it("reset clears the draft and the retry drafts", () => {
+    const draft = { text: "t", attachments: [] };
+    S().failRun("r1", "boom", "t", draft);
+    S().reset("demo");
+    expect(S().draft).toBeNull();
+    expect(S().retryDrafts).toEqual({});
+  });
+
   it("persist partialize stores only engine and model under 'vault-agent-prefs'", () => {
     S().setEngine("codex", "gpt-6.1-sol");
     const opts = useAgentStore.persist.getOptions();
@@ -147,6 +168,24 @@ describe("agent store — saved sessions", () => {
     const list = listSessions(localStorage, "demo");
     expect(list).toHaveLength(1);
     expect(list[0].items.filter((i) => i.kind === "user").map((i) => (i.kind === "user" ? i.text : ""))).toEqual(["hello", "tiếp"]);
+  });
+
+  it("loadSession clears a pending draft and the retry drafts of the old conversation", () => {
+    finish();
+    const id = S().threadId;
+    S().reset("demo");
+    S().beginRun("r7", "other");
+    S().failRun("r7", "boom", "other", { text: "other", attachments: [] });
+    expect(S().draft).not.toBeNull();
+    S().loadSession(id);
+    expect(S().draft).toBeNull();
+    expect(S().retryDrafts).toEqual({});
+  });
+
+  it("the saved error item never carries the draft", () => {
+    S().failRun("r1", "boom", "hello", { text: "hello", attachments: [{ id: "a1", kind: "text", file: new File(["secret"], "n.md") }] });
+    const saved = listSessions(localStorage, "demo")[0].items.at(-1)!;
+    expect(Object.keys(saved).sort()).toEqual(["id", "kind", "message", "retryText"]);
   });
 
   it("loadSession of an unknown id changes nothing", () => {

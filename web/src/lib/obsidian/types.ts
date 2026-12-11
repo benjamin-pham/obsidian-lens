@@ -94,6 +94,7 @@ export interface NoteSummary {
 }
 
 export interface TreeNode {
+  path: string;
   name: string;
   slug: string;
   type: "file" | "folder";

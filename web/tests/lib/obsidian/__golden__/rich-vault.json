@@ -179,11 +179,13 @@
     {
       "name": "archive",
       "slug": "archive",
+      "path": "archive",
       "type": "folder",
       "children": [
         {
           "name": "alpha",
           "slug": "archive/alpha",
+          "path": "archive/alpha.md",
           "type": "file"
         }
       ]
@@ -191,11 +193,13 @@
     {
       "name": "links",
       "slug": "links",
+      "path": "links",
       "type": "folder",
       "children": [
         {
           "name": "Link Hub",
           "slug": "links/hub",
+          "path": "links/hub.md",
           "type": "file"
         }
       ]
@@ -203,16 +207,19 @@
     {
       "name": "mentions",
       "slug": "mentions",
+      "path": "mentions",
       "type": "folder",
       "children": [
         {
           "name": "hidden",
           "slug": "mentions/hidden",
+          "path": "mentions/hidden.md",
           "type": "file"
         },
         {
           "name": "repeat",
           "slug": "mentions/repeat",
+          "path": "mentions/repeat.md",
           "type": "file"
         }
       ]
@@ -220,11 +227,13 @@
     {
       "name": "people",
       "slug": "people",
+      "path": "people",
       "type": "folder",
       "children": [
         {
           "name": "Nguyễn Văn A",
           "slug": "people/nguyen-van-a",
+          "path": "people/nguyen-van-a.md",
           "type": "file"
         }
       ]
@@ -232,16 +241,19 @@
     {
       "name": "projects",
       "slug": "projects",
+      "path": "projects",
       "type": "folder",
       "children": [
         {
           "name": "alpha",
           "slug": "projects/alpha",
+          "path": "projects/alpha.md",
           "type": "file"
         },
         {
           "name": "beta",
           "slug": "projects/beta",
+          "path": "projects/beta.md",
           "type": "file"
         }
       ]
@@ -249,16 +261,19 @@
     {
       "name": "terms",
       "slug": "terms",
+      "path": "terms",
       "type": "folder",
       "children": [
         {
           "name": "Go",
           "slug": "terms/go",
+          "path": "terms/go.md",
           "type": "file"
         },
         {
           "name": "user-of-go",
           "slug": "terms/user-of-go",
+          "path": "terms/user-of-go.md",
           "type": "file"
         }
       ]
@@ -266,11 +281,13 @@
     {
       "name": "topics",
       "slug": "topics",
+      "path": "topics",
       "type": "folder",
       "children": [
         {
           "name": "quasar",
           "slug": "topics/quasar",
+          "path": "topics/quasar.md",
           "type": "file"
         }
       ]
@@ -278,6 +295,7 @@
     {
       "name": "board",
       "slug": "board.canvas",
+      "path": "board.canvas",
       "type": "file",
       "kind": "canvas"
     }

@@ -2,9 +2,21 @@
 
 import type { AgUiEvent } from "@/lib/agent/ag-ui";
 import { CUSTOM_OPEN_NOTE, EventType } from "@/lib/agent/ag-ui";
+import {
+  toAttachmentMeta,
+  toRawAttachments,
+  type PendingAttachment,
+} from "@/lib/agent/attachment-client";
 import { newUuid, useAgentStore } from "@/stores/agent-store";
 
 export const BUSY_MESSAGE = "Busy, try again later";
+
+/** Events that show assistant output; after one, a failed run no longer gives back its draft. */
+const OUTPUT_EVENTS = new Set<string>([
+  EventType.TEXT_MESSAGE_START,
+  EventType.TEXT_MESSAGE_CONTENT,
+  EventType.TOOL_CALL_START,
+]);
 
 /** Splits a buffer on blank lines; returns complete events' data and the remainder. */
 export function drainSse(buffer: string): { events: string[]; rest: string } {
@@ -26,16 +38,29 @@ export function drainSse(buffer: string): { events: string[]; rest: string } {
 export function startRun(opts: {
   vault: string;
   text: string;
+  /** Files to send with this message; given back as the draft if the run fails before any output. */
+  attachments?: PendingAttachment[];
   onOpenNote: (slug: string) => void;
 }): { abort(): void } {
   const store = useAgentStore;
   const runId = newUuid();
   const controller = new AbortController();
   const { threadId, sessionId, engine, model } = store.getState();
-  store.getState().beginRun(runId, opts.text);
+  const files = opts.attachments ?? [];
+  const draft = { text: opts.text, attachments: files };
+  store.getState().beginRun(runId, opts.text, toAttachmentMeta(files));
+  // The draft (text + files) is held until the first assistant output: any
+  // failure before it gives the draft back to the composer.
+  let output = false;
+  const keep = () => (output ? undefined : draft);
 
   const handle = (e: AgUiEvent) => {
     if (store.getState().runId !== runId) return;
+    if (e.type === EventType.RUN_ERROR && !output) {
+      store.getState().failRun(runId, e.message, opts.text, draft);
+      return;
+    }
+    if (OUTPUT_EVENTS.has(e.type)) output = true;
     store.getState().applyEvent(runId, e);
     if (e.type === EventType.CUSTOM && e.name === CUSTOM_OPEN_NOTE) {
       const v: unknown = e.value;
@@ -47,6 +72,8 @@ export function startRun(opts: {
 
   const run = async () => {
     try {
+      const attachments = files.length ? await toRawAttachments(files) : [];
+      if (controller.signal.aborted) return;
       const res = await fetch(`/api/v/${encodeURIComponent(opts.vault)}/agent/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -55,30 +82,34 @@ export function startRun(opts: {
           model,
           message: opts.text,
           ...(sessionId ? { sessionId } : {}),
+          ...(attachments.length ? { attachments } : {}),
           runId,
           threadId,
         }),
         signal: controller.signal,
       });
       if (!res.ok) {
+        // The text and files are kept so the user can fix and resend.
         if (res.status === 429) {
-          store.getState().failRun(runId, BUSY_MESSAGE, opts.text);
+          store.getState().failRun(runId, BUSY_MESSAGE, opts.text, draft);
           return;
         }
         let msg = `HTTP ${res.status}`;
         try {
           const j: unknown = await res.json();
-          if (typeof j === "object" && j !== null && typeof (j as { error?: unknown }).error === "string") {
-            msg = (j as { error: string }).error;
+          if (typeof j === "object" && j !== null) {
+            const { error, detail } = j as { error?: unknown; detail?: unknown };
+            if (typeof detail === "string" && detail) msg = detail;
+            else if (typeof error === "string") msg = error;
           }
         } catch {
           /* keep default */
         }
-        store.getState().failRun(runId, msg, opts.text);
+        store.getState().failRun(runId, msg, opts.text, draft);
         return;
       }
       if (!res.body) {
-        store.getState().failRun(runId, "Empty response", opts.text);
+        store.getState().failRun(runId, "Empty response", opts.text, draft);
         return;
       }
       const reader = res.body.getReader();
@@ -113,7 +144,7 @@ export function startRun(opts: {
       if (controller.signal.aborted) return;
       store
         .getState()
-        .failRun(runId, err instanceof Error ? err.message : "Network error", opts.text);
+        .failRun(runId, err instanceof Error ? err.message : "Network error", opts.text, keep());
     }
   };
   void run();

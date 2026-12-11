@@ -1,6 +1,4 @@
-/**
- * @vitest-environment jsdom
- */
+// @vitest-environment jsdom
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +6,7 @@ import type { GraphEngineCallbacks } from "@/components/obsidian/graph-engine";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { createDefaultGraphSettings } from "@/lib/obsidian/graph-settings";
 import type { GraphData } from "@/lib/obsidian/types";
+import { usePathMenuStore } from "@/stores/path-menu-store";
 import { useAgentStore } from "@/stores/agent-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
@@ -71,6 +70,8 @@ const sampleGraph: GraphData = {
 
 describe("GraphView", () => {
   beforeEach(() => {
+    usePathMenuStore.getState().close();
+    usePathMenuStore.getState().setTree([]);
     pushMock.mockReset();
     zoomToFitMock.mockReset();
     zoomByMock.mockReset();
@@ -90,6 +91,38 @@ describe("GraphView", () => {
   });
 
   afterEach(cleanup);
+
+  it("opens the path menu for a graph note at client coordinates without navigating", () => {
+    usePathMenuStore.getState().setTree([
+      { type: "file", name: "Alpha", path: "a.md", slug: "a" },
+    ]);
+    render(<GraphView graph={sampleGraph} mode="global" currentSlug="a" />);
+    const node = { ...sampleGraph.nodes[0], kind: "note" as const, degree: 1 };
+
+    act(() => capturedCallbacks.onContextMenuNode!(node, 10, 20));
+
+    expect(usePathMenuStore.getState()).toMatchObject({
+      open: true, x: 10, y: 20,
+      target: { kind: "file", path: "a.md", slug: "a", fileKind: "note" },
+    });
+    expect(pushMock).not.toHaveBeenCalled();
+    expect(useWorkspaceStore.getState().globalGraphActive).toBe(true);
+  });
+
+  it("declines the path menu for a note missing from the seeded tree", () => {
+    usePathMenuStore.getState().close();
+    usePathMenuStore.getState().setTree([
+      { type: "file", name: "Alpha", path: "a.md", slug: "a" },
+    ]);
+    render(<GraphView graph={sampleGraph} mode="global" currentSlug="a" />);
+    const node = { ...sampleGraph.nodes[0], slug: "subfolder", kind: "note" as const, degree: 1 };
+
+    let accepted: boolean | undefined;
+    act(() => { accepted = capturedCallbacks.onContextMenuNode!(node, 10, 20); });
+
+    expect(accepted!).toBe(false);
+    expect(usePathMenuStore.getState().open).toBe(false);
+  });
 
   it("navigates on note or canvas click and searches on tag click", () => {
     render(<GraphView graph={sampleGraph} mode="global" currentSlug="a" />);

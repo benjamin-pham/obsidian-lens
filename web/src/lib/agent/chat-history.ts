@@ -1,4 +1,5 @@
 import type { TrailStep } from "@/lib/agent/ag-ui";
+import type { AttachmentMeta } from "@/lib/agent/attachment-client";
 import type { EngineId } from "@/lib/agent/engines";
 import type { ChatItem } from "@/stores/agent-store";
 
@@ -44,6 +45,23 @@ function isItem(v: unknown): v is ChatItem {
   return isRecord(v) && typeof v.id === "string" && typeof v.kind === "string" && ITEM_KINDS.has(v.kind);
 }
 
+function toAttachment(v: unknown): AttachmentMeta | null {
+  if (!isRecord(v)) return null;
+  const { name, kind, size } = v;
+  if (typeof name !== "string" || (kind !== "text" && kind !== "image")) return null;
+  if (typeof size !== "number" || !Number.isFinite(size) || size < 0) return null;
+  return { name, kind, size };
+}
+
+/** Keeps only well-formed attachment metadata on user items (drops extras such as `data`). */
+function sanitizeItem(item: ChatItem): ChatItem {
+  if (item.kind !== "user") return item;
+  const { attachments: raw, ...rest } = item as ChatItem & { attachments?: unknown };
+  if (!Array.isArray(raw)) return rest as ChatItem;
+  const attachments = raw.map(toAttachment).filter((a): a is AttachmentMeta => a !== null);
+  return (attachments.length ? { ...rest, attachments } : rest) as ChatItem;
+}
+
 function isTrailStep(v: unknown): v is TrailStep {
   return isRecord(v) && typeof v.slug === "string" && typeof v.kind === "string";
 }
@@ -61,7 +79,7 @@ function parseSession(v: unknown): SavedSession | null {
     updatedAt,
     engine: v.engine === "claude" || v.engine === "codex" ? v.engine : null,
     model: typeof v.model === "string" ? v.model : null,
-    items: items.filter(isItem),
+    items: items.filter(isItem).map(sanitizeItem),
     trail: Array.isArray(trail) ? trail.filter(isTrailStep) : [],
   };
   if (typeof v.sessionId === "string") s.sessionId = v.sessionId;

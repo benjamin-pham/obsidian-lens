@@ -31,6 +31,7 @@ import type { GraphData } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
 import { useMounted } from "@/lib/use-mounted";
 import { useAgentStore } from "@/stores/agent-store";
+import { usePathMenuStore } from "@/stores/path-menu-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 
 export interface GraphViewProps {
@@ -222,6 +223,11 @@ export function GraphView({
       isDarkRef.current,
       {
         onClickNode: (node) => handleClickNodeRef.current(node),
+        onContextMenuNode: (node, x, y) =>
+          usePathMenuStore.getState().openPathMenu(
+            { preventDefault() {}, clientX: x, clientY: y },
+            { kind: "slug", slug: node.slug }
+          ),
         onHoverNode: (node, pos) => handleHoverNodeRef.current(node, pos),
         onAnimateStateChange: (next) => setAnimating(next),
         onContextLost: () => setContextLost(true),

@@ -14,12 +14,17 @@ import {
   type EngineAdapter,
 } from "@/lib/agent/adapters/types";
 
+import { validateAttachments, type ValidatedAttachment } from "@/lib/agent/attachments";
+import { composePrompt } from "@/lib/agent/compose-prompt";
+
 export type { RunStats };
 
 export interface RunRequest {
   engine: EngineId;
   model: string;
   message: string;
+  attachments: ValidatedAttachment[];
+  mentionBlock?: string;
   sessionId?: string;
   runId: string;
   threadId: string;
@@ -73,7 +78,7 @@ function registerConversation(vault: string, sessionId: string, seen: Set<string
 // ---------------------------------------------------------------------------
 // Request validation
 
-export type ParsedRunRequest = { ok: true; req: RunRequest } | { ok: false; error: string };
+export type ParsedRunRequest = { ok: true; req: RunRequest } | { ok: false; error: string; detail?: string };
 
 const isBoundedId = (v: unknown): v is string =>
   typeof v === "string" && v.length > 0 && v.length <= MAX_ID_CHARS && !/[\u0000-\u001f]/.test(v);
@@ -87,7 +92,11 @@ export function parseRunRequest(body: unknown, engines: EngineInfo[]): ParsedRun
   if (typeof b.model !== "string" || !engine.models.some((m) => m.id === b.model)) {
     return { ok: false, error: "unknown_model" };
   }
-  if (typeof b.message !== "string" || !b.message.trim()) return { ok: false, error: "empty_message" };
+  const validated = validateAttachments(b.attachments);
+  if (!validated.ok) return { ok: false, error: "invalid_attachment", detail: validated.detail };
+  if (typeof b.message !== "string" || (!b.message.trim() && !validated.attachments.length)) {
+    return { ok: false, error: "empty_message" };
+  }
   if (b.message.length > MAX_MESSAGE_CHARS) return { ok: false, error: "message_too_long" };
   if (b.sessionId !== undefined && b.sessionId !== null && !isValidSessionId(b.sessionId)) {
     return { ok: false, error: "invalid_session_id" };
@@ -98,7 +107,8 @@ export function parseRunRequest(body: unknown, engines: EngineInfo[]): ParsedRun
   const req: RunRequest = {
     engine: engine.id,
     model: b.model,
-    message: b.message,
+    message: b.message.trim() ? b.message : "Analyse the attached file(s).",
+    attachments: validated.attachments,
     runId: b.runId,
     threadId: b.threadId,
   };
@@ -257,7 +267,12 @@ export function runAgent(req: RunRequest & { vault: string }, deps: RunDeps): As
       adapterIt = adapter
         .run({
           model: req.model,
-          prompt: req.message,
+          prompt: composePrompt({
+            mentionBlock: req.mentionBlock ?? "",
+            texts: req.attachments.filter(a => a.kind === "text"),
+            message: req.message,
+          }),
+          images: req.attachments.filter(a => a.kind === "image").map(({ mime, data }) => ({ mime, data })),
           systemPrompt: buildSystemPrompt(req.vault),
           sessionId: req.sessionId,
           mcp: { url: `${mcpBaseUrl()}/api/agent/mcp`, token: run.token },

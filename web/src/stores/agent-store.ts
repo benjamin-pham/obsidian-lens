@@ -14,6 +14,7 @@ import {
   type TrailStep,
 } from "@/lib/agent/ag-ui";
 import type { A2uiMessage } from "@/lib/agent/a2ui";
+import type { AttachmentMeta, PendingAttachment } from "@/lib/agent/attachment-client";
 import type { EngineId } from "@/lib/agent/engines";
 import {
   deleteSession as deleteSaved,
@@ -24,7 +25,15 @@ import {
 } from "@/lib/agent/chat-history";
 
 export type ChatItem =
-  | { kind: "user"; id: string; text: string; /** Send time, ms since epoch. */ createdAt: number }
+  | {
+      kind: "user";
+      id: string;
+      text: string;
+      /** Send time, ms since epoch. */
+      createdAt: number;
+      /** Metadata of the files sent with this message (never their content). */
+      attachments?: AttachmentMeta[];
+    }
   | { kind: "assistant"; id: string; text: string; done: boolean }
   | { kind: "tool"; id: string; name: string; args: string; result?: string; error?: boolean }
   | { kind: "a2ui"; id: string; messages: A2uiMessage[] }
@@ -37,6 +46,9 @@ export interface PendingHighlight {
   heading?: string;
   nonce: number;
 }
+
+/** Text and files of a message whose run failed before any output, for the composer to restore. */
+export type ChatDraft = { text: string; attachments: PendingAttachment[] };
 
 export const AGENT_PREFS_KEY = "vault-agent-prefs";
 
@@ -53,16 +65,27 @@ interface AgentState {
   model: string | null;
   /** Bumped whenever saved sessions change, so history lists can re-read. */
   historyRev: number;
+  /** Set when a run fails before any output; the composer takes it back. */
+  draft: ChatDraft | null;
+  /**
+   * Drafts by error item id, so that error's Retry can put the text and files
+   * back into the composer. In memory only (never saved with the session).
+   */
+  retryDrafts: Record<string, ChatDraft>;
   reset: (vault: string) => void;
-  beginRun: (runId: string, text: string) => void;
+  beginRun: (runId: string, text: string, attachments?: AttachmentMeta[]) => void;
   applyEvent: (runId: string, e: AgUiEvent) => void;
   requestHighlight: (h: Omit<PendingHighlight, "nonce">) => void;
   clearHighlight: () => void;
   setEngine: (e: EngineId, model: string) => void;
   /** Marks the run idle if it is still the current one (used by the client). */
   finishRun: (runId: string) => void;
-  /** Appends an error item for the current run and sets idle. */
-  failRun: (runId: string, message: string, retryText?: string) => void;
+  /** Appends an error item for the current run and sets idle; `draft` is kept for the composer. */
+  failRun: (runId: string, message: string, retryText?: string, draft?: ChatDraft) => void;
+  /** Returns the pending draft and clears it. */
+  takeDraft: () => ChatDraft | null;
+  /** Makes the draft kept for error `errorId` pending again; false when there is none. */
+  restoreDraft: (errorId: string) => boolean;
   /** Opens a saved session (messages, trail, CLI session and its engine/model). */
   loadSession: (id: string) => void;
   /** Deletes a saved session; deleting the open one starts a fresh conversation. */
@@ -160,6 +183,8 @@ export const useAgentStore = create<AgentState>()(
         items: [],
         trail: [],
         pendingHighlight: null,
+        draft: null,
+        retryDrafts: {},
       });
       return {
       vault: null,
@@ -173,6 +198,8 @@ export const useAgentStore = create<AgentState>()(
       engine: null,
       model: null,
       historyRev: 0,
+      draft: null,
+      retryDrafts: {},
 
       reset: (vault) => set(freshConversation(vault)),
 
@@ -188,6 +215,8 @@ export const useAgentStore = create<AgentState>()(
           items: saved.items,
           trail: saved.trail,
           pendingHighlight: null,
+          draft: null,
+          retryDrafts: {},
           ...(saved.engine && saved.model ? { engine: saved.engine, model: saved.model } : {}),
         });
       },
@@ -206,11 +235,22 @@ export const useAgentStore = create<AgentState>()(
         set((s) => ({ historyRev: s.historyRev + 1 }));
       },
 
-      beginRun: (runId, text) =>
+      beginRun: (runId, text, attachments) =>
         set((s) => ({
           runId,
           status: "running",
-          items: [...s.items, { kind: "user", id: newId("u"), text, createdAt: Date.now() }],
+          items: [
+            ...s.items,
+            {
+              kind: "user",
+              id: newId("u"),
+              text,
+              createdAt: Date.now(),
+              ...(attachments?.length
+                ? { attachments: attachments.map(({ name, kind, size }) => ({ name, kind, size })) }
+                : {}),
+            },
+          ],
         })),
 
       finishRun: (runId) => {
@@ -224,21 +264,36 @@ export const useAgentStore = create<AgentState>()(
         saveCurrent();
       },
 
-      failRun: (runId, message, retryText) => {
+      failRun: (runId, message, retryText, draft) => {
         if (get().runId !== runId) return;
+        const id = newId("e");
         set((s) => ({
           status: "idle",
+          ...(draft ? { draft, retryDrafts: { ...s.retryDrafts, [id]: draft } } : {}),
           items: [
             ...s.items,
             {
               kind: "error",
-              id: newId("e"),
+              id,
               message,
               retryText: retryText ?? lastUserText(s.items),
             },
           ],
         }));
         saveCurrent();
+      },
+
+      takeDraft: () => {
+        const draft = get().draft;
+        if (draft) set({ draft: null });
+        return draft;
+      },
+
+      restoreDraft: (errorId) => {
+        const draft = get().retryDrafts[errorId];
+        if (!draft) return false;
+        set({ draft });
+        return true;
       },
 
       applyEvent: (runId, e) => {

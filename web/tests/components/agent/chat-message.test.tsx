@@ -108,3 +108,49 @@ describe("ChatMessage note rendering", () => {
     errors.mockRestore();
   });
 });
+
+describe("ChatMessage user attachments", () => {
+  const user = (attachments?: { name: string; kind: "text" | "image"; size: number }[]) =>
+    ({ kind: "user", id: "u1", text: "Xem file", createdAt: 1, ...(attachments ? { attachments } : {}) }) as unknown as ChatItem;
+
+  it("shows read-only chips with names and sizes", () => {
+    renderMessage(user([{ name: "ke-hoach.md", kind: "text", size: 2048 }]));
+    expect(screen.getByText("Xem file")).toBeTruthy();
+    expect(screen.getByText("ke-hoach.md")).toBeTruthy();
+    expect(screen.getByText("2 KB")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("renders no chip row without attachments", () => {
+    const { container } = renderMessage(user());
+    expect(container.querySelector("ul")).toBeNull();
+    const { container: c2 } = renderMessage(user([]));
+    expect(c2.querySelector("ul")).toBeNull();
+  });
+});
+
+describe("ChatMessage error Retry", () => {
+  const error = (retryText: string) =>
+    ({ kind: "error", id: "e-1", message: "boom", retryText }) as ChatItem;
+
+  it("Retry passes the error id and its retry text", () => {
+    const onRetry = vi.fn();
+    render(<ChatMessage vault={VAULT} item={error("again")} running={false} onA2uiAction={vi.fn()} onRetry={onRetry} />);
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledWith("e-1", "again");
+  });
+
+  it("an attachment-only message (empty text) with a kept draft still offers Retry", () => {
+    const onRetry = vi.fn();
+    render(
+      <ChatMessage vault={VAULT} item={error("")} running={false} onA2uiAction={vi.fn()} onRetry={onRetry} hasRetryDraft />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledWith("e-1", "");
+  });
+
+  it("offers no Retry with neither retry text nor a kept draft", () => {
+    renderMessage(error(""));
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+});

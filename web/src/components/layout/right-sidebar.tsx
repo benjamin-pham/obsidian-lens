@@ -36,6 +36,7 @@ import type {
   HeadingItem,
   OutgoingLinkItem,
   TagTreeNode,
+  TreeNode,
   UnlinkedMentionItem,
 } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
@@ -53,6 +54,7 @@ export interface RightSidebarProps {
   outgoingLinks: OutgoingLinkItem[];
   tagTree: TagTreeNode[];
   graph: GraphData;
+  tree?: TreeNode[];
   currentSlug?: string;
   onNavigate?: () => void;
 }
@@ -83,6 +85,7 @@ export function RightSidebar({
   outgoingLinks,
   tagTree,
   graph,
+  tree,
   currentSlug,
   onNavigate,
 }: RightSidebarProps) {
@@ -322,7 +325,7 @@ export function RightSidebar({
       {agentEnabled && (
         // Kept mounted so switching tabs does not abort an in-flight run.
         <TabsContent value="chat" keepMounted className="min-h-0 flex-1 data-hidden:hidden">
-          <ChatPanel vault={vault} graph={graph} />
+          <ChatPanel vault={vault} graph={graph} tree={tree} />
         </TabsContent>
       )}
     </Tabs>

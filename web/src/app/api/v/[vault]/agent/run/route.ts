@@ -13,6 +13,8 @@ import {
   originAllowed,
   readCappedText,
 } from "@/lib/agent/request-guards";
+import { buildMentionBlock, parseMentions, resolveMentions } from "@/lib/agent/mention-resolve";
+import type { VaultIndex } from "@/lib/obsidian/types";
 import { parseRunRequest, runAgent } from "@/lib/agent/runner";
 import {
   isVaultNotFound,
@@ -37,8 +39,8 @@ export interface RunRouteDeps {
 
 type RunContext = { params: Promise<{ vault: string }> };
 
-/** Upper bound on the raw body in bytes; a 4,000-char message fits with room for JSON escapes / UTF-8. */
-export const MAX_BODY_BYTES = 32_768;
+/** Upper bound on JSON bytes, including base64 attachments. */
+export const MAX_BODY_BYTES = 17 * 1024 * 1024;
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
@@ -99,8 +101,9 @@ export function createRunPostHandler(
 
       const vault = vaultFromRouteParam(raw);
       if (vault === null) return vaultNotFoundResponse();
+      let index: VaultIndex;
       try {
-        await load(vault);
+        index = await load(vault);
       } catch (error) {
         if (isVaultNotFound(error)) return vaultNotFoundResponse();
         throw error;
@@ -114,7 +117,11 @@ export function createRunPostHandler(
       }
       const engineList = engines();
       const parsed = parseRunRequest(body, engineList);
-      if (!parsed.ok) return json(400, { error: parsed.error });
+      if (!parsed.ok) return json(400, {
+        error: parsed.error,
+        ...(parsed.detail !== undefined ? { detail: parsed.detail } : {}),
+      });
+      const mentionBlock = buildMentionBlock(resolveMentions(parseMentions(parsed.req.message), index));
 
       // Aborted on client disconnect (request signal) or when the stream is cancelled.
       const disconnect = new AbortController();
@@ -122,7 +129,7 @@ export function createRunPostHandler(
       let events: AsyncIterable<AgUiEvent>;
       try {
         events = runAgent(
-          { ...parsed.req, vault },
+          { ...parsed.req, mentionBlock, vault },
           { registry, adapters, engines: engineList, timeoutMs: deps.timeoutMs, signal: disconnect.signal }
         );
       } catch (error) {

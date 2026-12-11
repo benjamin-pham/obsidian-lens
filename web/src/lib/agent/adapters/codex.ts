@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { Codex, type CodexOptions, type ThreadOptions } from "@openai/codex-sdk";
@@ -255,23 +256,50 @@ export function mapCodexEvent(evt: unknown): AdapterEvent[] {
   }
 }
 
+const IMAGE_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+
+/** Writes user images to a private temp dir for Codex `local_image` input. Caller must remove `dir`. */
+export async function writeCodexImages(
+  images: EngineRunInput["images"],
+): Promise<{ dir: string; paths: string[] } | null> {
+  if (images.length === 0) return null;
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vault-agent-img-"));
+  try {
+    await fs.chmod(dir, 0o700);
+    const paths: string[] = [];
+    for (const [n, img] of images.entries()) {
+      const file = path.join(dir, `img-${n}.${IMAGE_EXT[img.mime] ?? "png"}`);
+      await fs.writeFile(file, img.data, { mode: 0o600 });
+      paths.push(file);
+    }
+    return { dir, paths };
+  } catch (err) {
+    await fs.rm(dir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+type CodexUserInput = { type: "text"; text: string } | { type: "local_image"; path: string };
+
 interface CodexLike {
   startThread(options?: ThreadOptions): ThreadLike;
   resumeThread(id: string, options?: ThreadOptions): ThreadLike;
 }
 interface ThreadLike {
   readonly id: string | null;
-  runStreamed(input: string, turnOptions?: { signal?: AbortSignal }): Promise<{ events: AsyncIterable<unknown> }>;
+  runStreamed(input: string | CodexUserInput[], turnOptions?: { signal?: AbortSignal }): Promise<{ events: AsyncIterable<unknown> }>;
 }
 
 export interface CodexAdapterDeps {
   createCodex?: (options: CodexOptions) => CodexLike;
   readUserConfig?: () => CodexUserConfigResult;
   env?: Record<string, string | undefined>;
+  writeImages?: (images: EngineRunInput["images"]) => Promise<{ dir: string; paths: string[] } | null>;
 }
 
 export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
   const createCodex = deps.createCodex ?? ((o: CodexOptions) => new Codex(o));
+  const writeImages = deps.writeImages ?? writeCodexImages;
   return {
     async *run(input) {
       if (input.signal.aborted) return;
@@ -298,6 +326,21 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
         yield { type: "error", message, code: "exit" };
         return;
       }
+      let imageDir: string | undefined;
+      let turnInput: string | CodexUserInput[] = buildCodexPrompt(input);
+      try {
+        const written = await writeImages(input.images);
+        if (written) {
+          imageDir = written.dir;
+          turnInput = [
+            { type: "text", text: turnInput },
+            ...written.paths.map((p): CodexUserInput => ({ type: "local_image", path: p })),
+          ];
+        }
+      } catch (err) {
+        yield { type: "error", message: `Could not write image attachments: ${(err as Error).message}`, code: "exit" };
+        return;
+      }
       let thread: ThreadLike | undefined;
       try {
         const { codexOptions, threadOptions } = buildCodexConfig(input, user.config, { codexHome, env });
@@ -306,7 +349,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
           ? codex.resumeThread(input.sessionId, threadOptions)
           : codex.startThread(threadOptions);
         // The SDK kills the child when the signal aborts or the consumer stops iterating.
-        const { events } = await thread.runStreamed(buildCodexPrompt(input), { signal: input.signal });
+        const { events } = await thread.runStreamed(turnInput, { signal: input.signal });
         outer: for await (const evt of events) {
           for (const e of mapCodexEvent(evt)) {
             if (e.type === "error" && e.code === "forbidden_tool") {
@@ -328,6 +371,8 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
         if (!sawSession && !tripped && thread.id) yield { type: "session", sessionId: thread.id };
       } catch (err) {
         if (!input.signal.aborted && !failed) yield thrownError(err);
+      } finally {
+        if (imageDir) await fs.rm(imageDir, { recursive: true, force: true }).catch(() => {});
       }
     },
   };

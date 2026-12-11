@@ -13,6 +13,7 @@ import { StatusBar } from "@/components/layout/status-bar";
 import { TabBar } from "@/components/layout/tab-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { VaultProvider } from "@/components/obsidian/vault-context";
+import { PathContextMenu } from "@/components/layout/path-context-menu";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import {
   Dialog,
@@ -248,6 +249,7 @@ function WorkspaceShellContent({
                     outgoingLinks={outgoingLinks}
                     tagTree={tagTree}
                     graph={graph}
+                    tree={tree}
                     currentSlug={activeSlug}
                   />
                 </ResizablePanel>
@@ -305,6 +307,7 @@ function WorkspaceShellContent({
             outgoingLinks={outgoingLinks}
             tagTree={tagTree}
             graph={graph}
+            tree={tree}
             currentSlug={activeSlug}
             onNavigate={() => setRightSheetOpen(false)}
           />
@@ -349,6 +352,7 @@ function WorkspaceShellContent({
       </Dialog>
 
       <QuickSwitcher notes={notes} />
+      <PathContextMenu tree={tree} />
     </div>
   );
 }

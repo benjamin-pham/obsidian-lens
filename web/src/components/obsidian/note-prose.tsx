@@ -8,6 +8,7 @@ import { MermaidBlock } from "@/components/obsidian/mermaid-block";
 import { useVault } from "@/components/obsidian/vault-context";
 import { noteLinkSelector, parseNoteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
+import { usePathMenuStore } from "@/stores/path-menu-store";
 import { cn } from "cn";
 
 interface MermaidHost {
@@ -48,6 +49,7 @@ export function NoteProse({
   const [mermaidHosts, setMermaidHosts] = useState<MermaidHost[]>([]);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
+  const openPathMenu = usePathMenuStore((s) => s.openPathMenu);
 
   // Hydrate Mermaid code blocks
   useEffect(() => {
@@ -184,12 +186,21 @@ export function NoteProse({
     }
   };
 
+  const handleProseContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const anchor = target?.closest<HTMLAnchorElement>(noteLinkSelector(vault));
+    if (!anchor || anchor.getAttribute("data-unresolved") === "true") return;
+    const parsed = parseNoteHref(vault, anchor.getAttribute("href") ?? "");
+    if (parsed) openPathMenu(event, { kind: "slug", slug: parsed.slug });
+  };
+
   return (
     <>
       <div
         key={`${idPrefix}:${html.length}`}
         ref={proseRef}
         onClick={handleProseClick}
+        onContextMenu={handleProseContextMenu}
         className={cn("obsidian-prose vault-content", className)}
         dangerouslySetInnerHTML={{ __html: html }}
       />

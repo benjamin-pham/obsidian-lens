@@ -1,11 +1,11 @@
-/**
- * @vitest-environment jsdom
- */
+// @vitest-environment jsdom
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { render } from "@/../tests/helpers/render-in-vault";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TabBar } from "@/components/layout/tab-bar";
 import { useWorkspaceStore } from "@/stores/workspace-store";
+
+import { usePathMenuStore } from "@/stores/path-menu-store";
 
 const pushMock = vi.fn();
 
@@ -16,6 +16,10 @@ vi.mock("next/navigation", () => ({
 describe("TabBar", () => {
   beforeEach(() => {
     pushMock.mockReset();
+    usePathMenuStore.setState({ open: false, target: null, x: 0, y: 0 });
+    usePathMenuStore.getState().setTree([
+      { type: "file", kind: "note", name: "Alpha", slug: "alpha", path: "alpha.md" },
+    ]);
     useWorkspaceStore.setState({
       openTabs: [
         { slug: "alpha", title: "Alpha" },
@@ -30,6 +34,29 @@ describe("TabBar", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("opens a note tab target by slug from its container", () => {
+    render(<TabBar currentSlug="alpha" currentTitle="Alpha" notes={[
+      { slug: "alpha", title: "Alpha", tags: [], aliases: [], excerpt: "" },
+    ]} />);
+    const tab = screen.getByRole("button", { name: "Pin Alpha" }).parentElement!;
+    expect(fireEvent.contextMenu(tab, { clientX: 20, clientY: 40 })).toBe(false);
+    expect(usePathMenuStore.getState()).toMatchObject({
+      open: true, x: 20, y: 40,
+      target: { kind: "file", slug: "alpha", path: "alpha.md" },
+    });
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the native menu for a tab whose slug has no file node", () => {
+    render(<TabBar currentSlug="beta" currentTitle="Beta" notes={[
+      { slug: "beta", title: "Beta", tags: [], aliases: [], excerpt: "" },
+    ]} />);
+    expect(fireEvent.contextMenu(screen.getByRole("link", { name: "Beta" }))).toBe(true);
+    expect(usePathMenuStore.getState().open).toBe(false);
+    expect(usePathMenuStore.getState().target).toBeNull();
+    expect(pushMock).not.toHaveBeenCalled();
   });
 
   it("renders valid tabs, handles Back/Forward, Pin/Unpin, and Close active tab", () => {

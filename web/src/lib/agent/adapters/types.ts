@@ -3,6 +3,7 @@ import { VAULT_TOOL_NAMES } from "@/lib/agent/mcp-server";
 export interface EngineRunInput {
   model: string;
   prompt: string;
+  images: { mime: string; data: Buffer }[];
   systemPrompt: string;
   /** Claude session_id / Codex thread_id from a previous `session` event (multi-turn). */
   sessionId?: string;

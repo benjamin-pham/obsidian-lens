@@ -56,6 +56,7 @@ export interface GraphEngineCallbacks {
     screenPos: { x: number; y: number } | null
   ) => void;
   onClickNode?: (node: PreparedGraphNode, mods: GraphClickModifiers) => void;
+  onContextMenuNode?: (node: PreparedGraphNode, clientX: number, clientY: number) => boolean;
   onAnimateStateChange?: (animating: boolean) => void;
   onContextLost?: () => void;
 }
@@ -223,6 +224,7 @@ export class GraphEngine {
   private onPointerUpBound: ((e: PointerEvent) => void) | null = null;
   private onPointerLeaveBound: (() => void) | null = null;
   private onDblClickBound: ((e: MouseEvent) => void) | null = null;
+  private onContextMenuBound: ((e: MouseEvent) => void) | null = null;
   private onContextLostBound: ((e: Event) => void) | null = null;
 
   constructor(
@@ -326,6 +328,14 @@ export class GraphEngine {
     sel.call(zb).call(zb.transform, this.transform);
   }
 
+  handleContextMenu(e: MouseEvent, rect: { left: number; top: number }): void {
+    const node = this.hitTest(e.clientX - rect.left, e.clientY - rect.top);
+    if (!node || node.kind === "tag") return;
+    if (this.callbacks.onContextMenuNode?.(node, e.clientX, e.clientY) === true) {
+      e.preventDefault();
+    }
+  }
+
   private setupPointerEvents(): void {
     if (!this.app) return;
     const canvas = this.app.canvas;
@@ -419,6 +429,10 @@ export class GraphEngine {
       }
     };
 
+    const onContextMenu = (e: MouseEvent) => {
+      this.handleContextMenu(e, canvas.getBoundingClientRect());
+    };
+
     const onContextLost = (e: Event) => {
       e.preventDefault();
       this.callbacks.onContextLost?.();
@@ -427,6 +441,7 @@ export class GraphEngine {
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerleave", onPointerLeave);
     canvas.addEventListener("dblclick", onDblClick);
+    canvas.addEventListener("contextmenu", onContextMenu);
     canvas.addEventListener("webglcontextlost", onContextLost);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -435,6 +450,7 @@ export class GraphEngine {
     this.onPointerUpBound = onPointerUp;
     this.onPointerLeaveBound = onPointerLeave;
     this.onDblClickBound = onDblClick;
+    this.onContextMenuBound = onContextMenu;
     this.onContextLostBound = onContextLost;
   }
 
@@ -1055,6 +1071,9 @@ export class GraphEngine {
       }
       if (this.onDblClickBound) {
         canvas.removeEventListener("dblclick", this.onDblClickBound);
+      }
+      if (this.onContextMenuBound) {
+        canvas.removeEventListener("contextmenu", this.onContextMenuBound);
       }
       if (this.onContextLostBound) {
         canvas.removeEventListener("webglcontextlost", this.onContextLostBound);

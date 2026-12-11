@@ -35,6 +35,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { buildSourcesSurface } from "@/lib/agent/a2ui";
 import { listSessions, saveSession, type SavedSession } from "@/lib/agent/chat-history";
 import type { EngineInfo } from "@/lib/agent/engines";
+import type { TreeNode } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
 import { useAgentStore } from "@/stores/agent-store";
 import { useWorkspaceStore } from "@/stores/workspace-store";
@@ -106,10 +107,10 @@ function renderSidebarAndRibbon() {
   );
 }
 
-function renderPanel() {
+function renderPanel(tree: TreeNode[] = []) {
   return render(
     <TooltipProvider>
-      <ChatPanel vault={VAULT} />
+      <ChatPanel vault={VAULT} tree={tree} />
     </TooltipProvider>,
   );
 }
@@ -233,6 +234,15 @@ describe("ChatPanel / sidebar integration", () => {
     renderPanel();
     await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
     expect(useAgentStore.getState().model).toBe("claude-opus-5-5");
+  });
+
+  it("passes the vault tree to the composer for @ mentions", async () => {
+    mockEngines(200);
+    renderPanel([{ path: "Plan.md", name: "Plan", slug: "plan", type: "file", kind: "note" }]);
+    await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
+    const input = screen.getByPlaceholderText("Ask about this vault…") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "@pl" } });
+    expect(await screen.findByRole("option", { name: /Plan/ })).toBeTruthy();
   });
 
   it("disables sending when no engine is available", async () => {
@@ -450,6 +460,24 @@ describe("ChatPanel / sidebar integration", () => {
       vault: VAULT,
       text: "again",
     });
+  });
+
+  it("Retry on an error that kept a draft puts text and files back in the composer instead of resending", async () => {
+    mockEngines(200);
+    useAgentStore.setState({ vault: VAULT });
+    renderPanel();
+    await waitFor(() => expect(useAgentStore.getState().engine).toBe("claude"));
+    const draft = { text: "", attachments: [{ id: "a1", kind: "text" as const, file: new File(["x"], "kept.md") }] };
+    act(() => {
+      useAgentStore.setState({
+        items: [{ kind: "error", id: "e-1", message: "Cannot prepare the image.", retryText: "" }],
+        retryDrafts: { "e-1": draft },
+      });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(startRunMock).not.toHaveBeenCalled();
+    expect(await screen.findByText("kept.md")).toBeTruthy();
+    expect(useAgentStore.getState().draft).toBeNull();
   });
 
   it("tool items are collapsed lines with the name and first 60 chars of args", async () => {

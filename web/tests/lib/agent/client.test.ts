@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderAnswer, startRun } from "@/lib/agent/client";
+import type { PendingAttachment } from "@/lib/agent/attachment-client";
 import { useAgentStore } from "@/stores/agent-store";
 
 const S = () => useAgentStore.getState();
@@ -51,6 +52,123 @@ describe("agent client", () => {
     await flush();
     expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "Busy, try again later", retryText: "again" });
     expect(S().status).toBe("idle");
+  });
+
+  it("sends attachments as base64 and keeps only their metadata on the user item", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([]));
+    vi.stubGlobal("fetch", fetchMock);
+    const attachments: PendingAttachment[] = [{ id: "a1", kind: "text", file: new File(["hello"], "n.md") }];
+    startRun({ vault: "demo", text: "sum", attachments, onOpenNote: vi.fn() });
+    await flush();
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.attachments).toEqual([{ name: "n.md", mime: "text/markdown", data: btoa("hello") }]);
+    const user = S().items.find((i) => i.kind === "user");
+    expect(user).toMatchObject({ text: "sum", attachments: [{ name: "n.md", kind: "text", size: 5 }] });
+    expect(JSON.stringify(user)).not.toContain(btoa("hello"));
+    expect((user as { attachments: object[] }).attachments[0]).toEqual({ name: "n.md", kind: "text", size: 5 });
+    expect(S().draft).toBeNull();
+  });
+
+  it("omits attachments from the body when there are none", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(sseResponse([]));
+    vi.stubGlobal("fetch", fetchMock);
+    startRun({ vault: "demo", text: "q", onOpenNote: vi.fn() });
+    await flush();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty("attachments");
+    expect(S().items.find((i) => i.kind === "user")).not.toHaveProperty("attachments");
+  });
+
+  it("on a 400 shows the detail and keeps text and files as the draft", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ error: "invalid_attachment", detail: "Images must be at most 4 MB." }, { status: 400 })),
+    );
+    const attachments: PendingAttachment[] = [{ id: "a1", kind: "text", file: new File(["x"], "n.md") }];
+    startRun({ vault: "demo", text: "look", attachments, onOpenNote: vi.fn() });
+    await flush();
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "Images must be at most 4 MB." });
+    expect(S().draft).toEqual({ text: "look", attachments });
+    expect(S().takeDraft()).toEqual({ text: "look", attachments });
+    expect(S().draft).toBeNull();
+  });
+
+  it("keeps the draft on a 429 too", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response('{"error":"busy"}', { status: 429 })));
+    startRun({ vault: "demo", text: "again", onOpenNote: vi.fn() });
+    await flush();
+    expect(S().draft).toEqual({ text: "again", attachments: [] });
+  });
+
+  it("keeps text and files as the draft on a 5xx", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ error: "boom" }, { status: 500 })));
+    const attachments: PendingAttachment[] = [{ id: "a1", kind: "text", file: new File(["x"], "n.md") }];
+    startRun({ vault: "demo", text: "x", attachments, onOpenNote: vi.fn() });
+    await flush();
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "boom" });
+    expect(S().draft).toEqual({ text: "x", attachments });
+  });
+
+  it("keeps the draft when the request fails on the network", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    const attachments: PendingAttachment[] = [{ id: "a1", kind: "text", file: new File(["x"], "n.md") }];
+    startRun({ vault: "demo", text: "", attachments, onOpenNote: vi.fn() });
+    await flush();
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "offline" });
+    expect(S().draft).toEqual({ text: "", attachments });
+  });
+
+  it("keeps the draft when a file cannot be read", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    class FailingReader {
+      error = new Error("Cannot read n.md");
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      readAsDataURL() {
+        setTimeout(() => this.onerror?.(), 0);
+      }
+    }
+    vi.stubGlobal("FileReader", FailingReader);
+    const attachments: PendingAttachment[] = [{ id: "a1", kind: "text", file: new File(["x"], "n.md") }];
+    startRun({ vault: "demo", text: "read", attachments, onOpenNote: vi.fn() });
+    await flush();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "Cannot read n.md" });
+    expect(S().draft).toEqual({ text: "read", attachments });
+  });
+
+  it("restores the draft on a RUN_ERROR that arrives before any output", async () => {
+    const err = JSON.stringify({ type: "RUN_ERROR", message: "Cannot prepare the image.", code: "exit" });
+    const started = JSON.stringify({ type: "RUN_STARTED", threadId: "t", runId: "r" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(sseResponse([`data: ${started}\n\ndata: ${err}\n\n`])));
+    const attachments: PendingAttachment[] = [{ id: "a1", kind: "image", file: new File(["x"], "p.png") }];
+    startRun({ vault: "demo", text: "see", attachments, onOpenNote: vi.fn() });
+    await flush();
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "Cannot prepare the image." });
+    expect(S().items.filter((i) => i.kind === "error")).toHaveLength(1);
+    expect(S().draft).toEqual({ text: "see", attachments });
+    expect(S().status).toBe("idle");
+  });
+
+  it("does not restore the draft on a RUN_ERROR after assistant output", async () => {
+    const text = JSON.stringify({ type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: "Partial" });
+    const err = JSON.stringify({ type: "RUN_ERROR", message: "timeout" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(sseResponse([`data: ${text}\n\ndata: ${err}\n\n`])));
+    const attachments: PendingAttachment[] = [{ id: "a1", kind: "text", file: new File(["x"], "n.md") }];
+    startRun({ vault: "demo", text: "q", attachments, onOpenNote: vi.fn() });
+    await flush();
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "timeout", retryText: "q" });
+    expect(S().draft).toBeNull();
+  });
+
+  it("does not restore the draft on a RUN_ERROR after a tool call", async () => {
+    const tool = JSON.stringify({ type: "TOOL_CALL_START", toolCallId: "t1", toolCallName: "search_vault" });
+    const err = JSON.stringify({ type: "RUN_ERROR", message: "timeout" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(sseResponse([`data: ${tool}\n\ndata: ${err}\n\n`])));
+    startRun({ vault: "demo", text: "q", onOpenNote: vi.fn() });
+    await flush();
+    expect(S().items.at(-1)).toMatchObject({ kind: "error", message: "timeout" });
+    expect(S().draft).toBeNull();
   });
 
   it("abort() aborts the fetch and sets status idle", async () => {

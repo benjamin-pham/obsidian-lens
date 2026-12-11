@@ -26,3 +26,12 @@ export function mcpBaseUrl(): string {
     process.env.AGENT_MCP_BASE_URL || `http://127.0.0.1:${process.env.PORT ?? 3000}`
   );
 }
+
+export const ATTACHMENT_LIMITS = {
+  maxFiles: 5,
+  maxTextBytes: 100 * 1024,
+  maxImageBytes: 4 * 1024 * 1024,
+  maxTotalBytes: 12 * 1024 * 1024,
+} as const;
+
+export const TEXT_ATTACHMENT_EXTS = ['.md', '.txt', '.csv', '.json'] as const;

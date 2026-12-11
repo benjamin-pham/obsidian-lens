@@ -30,6 +30,7 @@ import {
   useWorkspaceStore,
   type WorkspaceTab,
 } from "@/stores/workspace-store";
+import { usePathMenuStore } from "@/stores/path-menu-store";
 import { cn } from "cn";
 
 export interface TabBarProps {
@@ -215,6 +216,7 @@ export function TabBar({ currentSlug, currentTitle, notes }: TabBarProps) {
               )}
               <div
                 ref={isActive ? activeTabRef : undefined}
+                onContextMenu={(e) => usePathMenuStore.getState().openPathMenu(e, { kind: "slug", slug: tab.slug })}
                 onAuxClick={(e) => {
                   if (e.button === 1 && !tab.pinned) {
                     e.preventDefault();

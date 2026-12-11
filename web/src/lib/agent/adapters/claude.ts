@@ -1,4 +1,4 @@
-import { query, type Options, type Query } from "@anthropic-ai/claude-agent-sdk";
+import { query, type Options, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { UnsafeDirError, ensurePrivateDir, planPath, privateDirPlan, type PrivateDirPlan } from "@/lib/agent/adapters/safe-dir";
 import {
   MCP_SERVER_NAME,
@@ -233,7 +233,33 @@ export function mapClaudeMessage(msg: unknown, state: ClaudeMapState = createCla
   }
 }
 
-type QueryFn = (params: { prompt: string; options?: Options }) => Query | AsyncIterable<unknown>;
+/** String when there are no images; otherwise one user message carrying text + base64 image blocks. */
+export function buildClaudePrompt(input: Pick<EngineRunInput, "prompt" | "images">): string | AsyncIterable<SDKUserMessage> {
+  if (input.images.length === 0) return input.prompt;
+  const message: SDKUserMessage = {
+    type: "user",
+    parent_tool_use_id: null,
+    message: {
+      role: "user",
+      content: [
+        { type: "text", text: input.prompt },
+        ...input.images.map((img) => ({
+          type: "image" as const,
+          source: {
+            type: "base64" as const,
+            media_type: img.mime as "image/png" | "image/jpeg" | "image/webp",
+            data: img.data.toString("base64"),
+          },
+        })),
+      ],
+    },
+  };
+  return (async function* () {
+    yield message;
+  })();
+}
+
+type QueryFn = (params: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }) => Query | AsyncIterable<unknown>;
 
 export function createClaudeAdapter(deps: { query?: QueryFn; env?: Record<string, string | undefined> } = {}): EngineAdapter {
   const queryFn: QueryFn = deps.query ?? query;
@@ -261,7 +287,7 @@ export function createClaudeAdapter(deps: { query?: QueryFn; env?: Record<string
       let q: ReturnType<QueryFn> | undefined;
       let finished = false;
       try {
-        q = queryFn({ prompt: input.prompt, options: buildClaudeOptions(input, { abortController, cwd, env }) });
+        q = queryFn({ prompt: buildClaudePrompt(input), options: buildClaudeOptions(input, { abortController, cwd, env }) });
         let tripped = false;
         outer: for await (const msg of q) {
           for (const e of mapClaudeMessage(msg, state)) {

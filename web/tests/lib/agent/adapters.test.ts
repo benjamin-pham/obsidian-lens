@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -46,6 +46,7 @@ function runInput(over: Partial<EngineRunInput> = {}): EngineRunInput {
   return {
     model: "test-model",
     prompt: "What is Alpha?",
+    images: [],
     systemPrompt: "SYSTEM",
     mcp: { url: "http://127.0.0.1:3000/api/agent/mcp", token: "run-token" },
     binary: "/usr/bin/fake-cli",
@@ -332,6 +333,63 @@ describe("adapters (fake SDKs, no CLI spawned)", () => {
     expect(seenOptions).toMatchObject({ resume: UUID, tools: [] });
   });
 
+  it("claude adapter passes a plain string prompt when there are no images", async () => {
+    let seen: unknown;
+    const adapter = createClaudeAdapter({
+      env: { AGENT_CLAUDE_CWD: path.join(TEST_DIR, "claude-cwd") },
+      query: ({ prompt }) => {
+        seen = prompt;
+        return (async function* () {})();
+      },
+    });
+    await collect(adapter.run(runInput()));
+    expect(seen).toBe("What is Alpha?");
+  });
+
+  it("claude adapter sends one user message with text + image blocks, and keeps resume", async () => {
+    let seenPrompt: unknown;
+    let seenOptions: unknown;
+    const a = Buffer.from("aaa");
+    const b = Buffer.from("bbbb");
+    const adapter = createClaudeAdapter({
+      env: { AGENT_CLAUDE_CWD: path.join(TEST_DIR, "claude-cwd") },
+      query: ({ prompt, options }) => {
+        seenPrompt = prompt;
+        seenOptions = options;
+        return (async function* () {})();
+      },
+    });
+    await collect(
+      adapter.run(
+        runInput({
+          sessionId: UUID,
+          images: [
+            { mime: "image/png", data: a },
+            { mime: "image/jpeg", data: b },
+          ],
+        }),
+      ),
+    );
+    expect(typeof seenPrompt).not.toBe("string");
+    const msgs: unknown[] = [];
+    for await (const m of seenPrompt as AsyncIterable<unknown>) msgs.push(m);
+    expect(msgs).toEqual([
+      {
+        type: "user",
+        parent_tool_use_id: null,
+        message: {
+          role: "user",
+          content: [
+            { type: "text", text: "What is Alpha?" },
+            { type: "image", source: { type: "base64", media_type: "image/png", data: a.toString("base64") } },
+            { type: "image", source: { type: "base64", media_type: "image/jpeg", data: b.toString("base64") } },
+          ],
+        },
+      },
+    ]);
+    expect(seenOptions).toMatchObject({ resume: UUID });
+  });
+
   it("claude adapter turns a thrown process exit into error code exit", async () => {
     const adapter = createClaudeAdapter({
       env: { AGENT_CLAUDE_CWD: path.join(TEST_DIR, "claude-cwd") },
@@ -385,8 +443,112 @@ describe("adapters (fake SDKs, no CLI spawned)", () => {
   });
 });
 
+describe("codex adapter images (local_image temp files)", () => {
+  const pngs = [
+    { mime: "image/png", data: Buffer.from("png-bytes") },
+    { mime: "image/jpeg", data: Buffer.from("jpg-bytes") },
+    { mime: "image/webp", data: Buffer.from("webp-bytes") },
+  ];
+
+  type SeenInput = string | { type: string; text?: string; path?: string }[];
+  function setup(opts: {
+    events?: (input: SeenInput, onSeen: () => void) => AsyncIterable<unknown>;
+    writeImages?: (images: EngineRunInput["images"]) => Promise<{ dir: string; paths: string[] } | null>;
+    throwOnRun?: Error;
+  }) {
+    const seen: { input?: SeenInput; existed?: boolean[]; dirMode?: number; contents?: string[] } = {};
+    const thread = {
+      id: "00000000-0000-4000-8000-000000000001",
+      async runStreamed(input: SeenInput) {
+        seen.input = input;
+        if (Array.isArray(input)) {
+          const paths = input.filter((i) => i.type === "local_image").map((i) => i.path as string);
+          seen.existed = paths.map((p) => {
+            try {
+              readFileSync(p);
+              return true;
+            } catch {
+              return false;
+            }
+          });
+          seen.contents = paths.map((p) => readFileSync(p, "utf8"));
+          seen.dirMode = statSync(path.dirname(paths[0])).mode & 0o777;
+        }
+        if (opts.throwOnRun) throw opts.throwOnRun;
+        return { events: opts.events ? opts.events(input, () => {}) : (async function* () {})() };
+      },
+    };
+    const adapter = createCodexAdapter({
+      env: { AGENT_CODEX_HOME: path.join(TEST_DIR, "codex-home") },
+      readUserConfig: () => ({ ok: true, config: user }),
+      createCodex: () => ({ startThread: () => thread, resumeThread: () => thread }),
+      ...(opts.writeImages ? { writeImages: opts.writeImages } : {}),
+    });
+    return { adapter, seen };
+  }
+
+  it("no images: input stays a plain string", async () => {
+    const { adapter, seen } = setup({});
+    await collect(adapter.run(runInput()));
+    expect(seen.input).toBe("SYSTEM\n\n---\n\nWhat is Alpha?");
+  });
+
+  it("images: text + local_image items; files exist with private dir; dir removed after success", async () => {
+    const { adapter, seen } = setup({});
+    await collect(adapter.run(runInput({ images: pngs })));
+    const input = seen.input as { type: string; text?: string; path?: string }[];
+    expect(input[0]).toEqual({ type: "text", text: "SYSTEM\n\n---\n\nWhat is Alpha?" });
+    expect(input.slice(1).map((i) => i.type)).toEqual(["local_image", "local_image", "local_image"]);
+    const paths = input.slice(1).map((i) => i.path as string);
+    expect(paths.map((p) => path.basename(p))).toEqual(["img-0.png", "img-1.jpg", "img-2.webp"]);
+    expect(seen.existed).toEqual([true, true, true]);
+    expect(seen.contents).toEqual(["png-bytes", "jpg-bytes", "webp-bytes"]);
+    expect(seen.dirMode).toBe(0o700);
+    expect(existsSync(path.dirname(paths[0]))).toBe(false);
+  });
+
+  it("removes temp dir after a thrown SDK error", async () => {
+    const { adapter, seen } = setup({ throwOnRun: new Error("Codex Exec exited with code 1") });
+    const events = await collect(adapter.run(runInput({ images: pngs })));
+    expect(events[0]).toMatchObject({ type: "error", code: "exit" });
+    const dir = path.dirname((seen.input as { path?: string }[])[1].path as string);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("removes temp dir on abort", async () => {
+    const ac = new AbortController();
+    const { adapter, seen } = setup({
+      events: () =>
+        (async function* () {
+          ac.abort();
+          throw new Error("aborted");
+        })(),
+    });
+    await collect(adapter.run(runInput({ images: pngs, signal: ac.signal })));
+    const dir = path.dirname((seen.input as { path?: string }[])[1].path as string);
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it("image write failure -> error event code exit, no SDK call", async () => {
+    let called = false;
+    const { adapter } = setup({
+      writeImages: async () => {
+        throw new Error("EACCES: mkdtemp");
+      },
+      events: () => {
+        called = true;
+        return (async function* () {})();
+      },
+    });
+    const events = await collect(adapter.run(runInput({ images: pngs })));
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "error", code: "exit" });
+    expect(called).toBe(false);
+  });
+});
+
 const UUID = "00000000-0000-4000-8000-000000000001";
-const UUID_V7 = "019b0a3c-7e1f-7a2b-9c3d-4e5f60718293";
+const UUID_V7= "019b0a3c-7e1f-7a2b-9c3d-4e5f60718293";
 
 describe("sessionId validation (argv injection)", () => {
   it("accepts UUIDs only", () => {

@@ -37,6 +37,24 @@ describe("assembleVaultIndex", () => {
     vi.restoreAllMocks();
   });
 
+  it("tree nodes carry vault-relative path", () => {
+    const index = assembleVaultIndex(entriesOf({
+      "01 Projects/Plan.md": "# Plan",
+      "Home.canvas": '{"nodes":[],"edges":[]}',
+    }));
+    const folder = index.tree.find((node) => node.type === "folder");
+    expect(folder?.path).toBe("01 Projects");
+    expect(folder?.children?.[0].path).toBe("01 Projects/Plan.md");
+    expect(index.tree.find((node) => node.kind === "canvas")?.path).toBe("Home.canvas");
+  });
+
+  it("subfolder index note has no file node and folder keeps its path", () => {
+    const index = assembleVaultIndex(entriesOf({ "Area/index.md": "# Area" }));
+    expect(index.tree).toHaveLength(1);
+    expect(index.tree[0]).toMatchObject({ type: "folder", path: "Area", children: [] });
+    expect(index.notesBySlug["Area"].filePath).toBe("Area/index.md");
+  });
+
   it("matches the full golden for entries parsed from the fixture", () => {
     writeRichVault(tmpDir);
     const entries: VaultEntry[] = [];

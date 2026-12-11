@@ -22,8 +22,9 @@ import { SessionHistory } from "@/components/agent/session-history";
 import { TrailGraphDialog } from "@/components/agent/trail-graph";
 import { TypingDots } from "@/components/agent/typing-dots";
 import { useAgentAvailability } from "@/components/agent/use-agent-availability";
+import type { PendingAttachment } from "@/lib/agent/attachment-client";
 import { startRun } from "@/lib/agent/client";
-import type { GraphData } from "@/lib/obsidian/types";
+import type { GraphData, TreeNode } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
 import { useAgentStore } from "@/stores/agent-store";
 import { cn } from "cn";
@@ -60,6 +61,8 @@ export interface ChatPanelProps {
   vault: string;
   /** Vault graph for the `Agent trail` trail mini-graph. */
   graph?: GraphData;
+  /** Vault tree for `@` mention suggestions in the composer. */
+  tree?: TreeNode[];
 }
 
 /**
@@ -67,7 +70,7 @@ export interface ChatPanelProps {
  * composer at the bottom with the model dropdown, the trail-graph toggle and send.
  * Conversations are saved per vault in localStorage and reopened from `Chat history`.
  */
-export function ChatPanel({ vault, graph }: ChatPanelProps) {
+export function ChatPanel({ vault, graph, tree = [] }: ChatPanelProps) {
   const router = useRouter();
   const { enabled, engines } = useAgentAvailability();
 
@@ -81,6 +84,8 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
   const deleteSession = useAgentStore((s) => s.deleteSession);
   const setEngine = useAgentStore((s) => s.setEngine);
   const requestHighlight = useAgentStore((s) => s.requestHighlight);
+  const retryDrafts = useAgentStore((s) => s.retryDrafts);
+  const restoreDraft = useAgentStore((s) => s.restoreDraft);
 
   const [graphOpen, setGraphOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -170,17 +175,27 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
       : null;
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, attachments?: PendingAttachment[]) => {
       abortRun();
       runRef.current = startRun({
         vault,
         text,
+        attachments,
         onOpenNote: (slug) => {
           if (isNoteSlug(slug)) router.push(noteHref(vault, slug));
         },
       });
     },
     [vault, router, abortRun],
+  );
+
+  // An error that kept its draft (failed before any output) puts the text and
+  // files back into the composer; otherwise its text is sent again.
+  const retry = useCallback(
+    (errorId: string, retryText: string) => {
+      if (!restoreDraft(errorId) && retryText) send(retryText);
+    },
+    [restoreDraft, send],
   );
 
   const onA2uiAction = useCallback(
@@ -285,7 +300,8 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
               item={item}
               running={running}
               onA2uiAction={onA2uiAction}
-              onRetry={send}
+              onRetry={retry}
+              hasRetryDraft={item.kind === "error" && item.id in retryDrafts}
             />
           ))}
           {running && <TypingDots />}
@@ -309,6 +325,7 @@ export function ChatPanel({ vault, graph }: ChatPanelProps) {
       )}
 
       <ChatInput
+        tree={tree}
         running={running}
         canSend={canSend}
         onSend={send}

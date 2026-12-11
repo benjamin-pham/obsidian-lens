@@ -9,6 +9,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { AttachmentChips } from "@/components/agent/attachment-chips";
 import { A2uiSurface } from "@/components/agent/a2ui/a2ui-surface";
 import { NoteProse } from "@/components/obsidian/note-prose";
 import { renderAnswer } from "@/lib/agent/client";
@@ -24,7 +25,10 @@ export interface ChatMessageProps {
   item: ChatItem;
   running: boolean;
   onA2uiAction: (name: string, ctx: Record<string, unknown>) => void;
-  onRetry: (text: string) => void;
+  /** Retry of an error item: the panel restores its kept draft, else resends `retryText`. */
+  onRetry: (errorId: string, retryText: string) => void;
+  /** The error kept its draft (text + files), so Retry is offered even with no text. */
+  hasRetryDraft?: boolean;
 }
 
 /**
@@ -88,12 +92,24 @@ const AssistantText = memo(function AssistantText({
 });
 
 /** One chat item. */
-export function ChatMessage({ vault, item, running, onA2uiAction, onRetry }: ChatMessageProps) {
+export function ChatMessage({
+  vault,
+  item,
+  running,
+  onA2uiAction,
+  onRetry,
+  hasRetryDraft = false,
+}: ChatMessageProps) {
   switch (item.kind) {
     case "user":
       return (
         <div data-chat-anchor={item.id} className="ml-6 scroll-mt-2 self-end rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs whitespace-pre-wrap break-words text-foreground">
           {item.text}
+          {item.attachments?.length ? (
+            <div className="mt-1 whitespace-normal">
+              <AttachmentChips items={item.attachments} />
+            </div>
+          ) : null}
         </div>
       );
     case "assistant":
@@ -148,13 +164,13 @@ export function ChatMessage({ vault, item, running, onA2uiAction, onRetry }: Cha
           className="flex items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-2 py-1.5 text-xs text-destructive"
         >
           <span className="min-w-0 break-words">{item.message}</span>
-          {item.retryText && (
+          {(item.retryText || hasRetryDraft) && (
             <Button
               type="button"
               size="xs"
               variant="outline"
               disabled={running}
-              onClick={() => onRetry(item.retryText)}
+              onClick={() => onRetry(item.id, item.retryText)}
             >
               Retry
             </Button>

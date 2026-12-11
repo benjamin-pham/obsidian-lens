@@ -42,7 +42,7 @@ const waitAbort = (signal: AbortSignal) =>
   new Promise<void>((r) => (signal.aborted ? r() : signal.addEventListener("abort", () => r(), { once: true })));
 
 function request(over: Partial<RunRequest & { vault: string }> = {}): RunRequest & { vault: string } {
-  return { engine: "claude", model: "claude-opus-5-5", message: "hi", runId: "r1", threadId: "t1", vault: "t", ...over };
+  return { engine: "claude", model: "claude-opus-5-5", message: "hi", runId: "r1", threadId: "t1", vault: "t", attachments: [], ...over };
 }
 
 async function collect(it: AsyncIterable<AgUiEvent>): Promise<AgUiEvent[]> {
@@ -103,7 +103,7 @@ describe("runAgent", () => {
     expect(text.filter((e) => e.delta).map((e) => e.delta).join("")).toBe("HelloSecond");
 
     // Adapter input
-    expect(inputs[0]).toMatchObject({ model: "claude-opus-5-5", prompt: "hi", binary: "/bin/claude", sessionId: undefined });
+    expect(inputs[0]).toMatchObject({ model: "claude-opus-5-5", prompt: "hi", images: [], binary: "/bin/claude", sessionId: undefined });
     expect(inputs[0].mcp.url).toMatch(/\/api\/agent\/mcp$/);
     expect(inputs[0].systemPrompt).toContain('"t"');
     // Cleanup: cwd removed, slot freed, token invalid, signal aborted.
@@ -280,8 +280,42 @@ describe("runAgent", () => {
   });
 });
 
+it("composes context and passes only images to the adapter", async () => {
+  const registry = new RunRegistry({ maxConcurrent: 1 });
+  const { adapter, inputs } = fake(async function* () {}, registry);
+  const data = Buffer.from([0xff, 0xd8, 0xff]);
+  await collect(runAgent(request({
+    mentionBlock: "References",
+    attachments: [
+      { kind: "text", name: "a.txt", text: "hello", size: 5 },
+      { kind: "image", name: "a.jpg", mime: "image/jpeg", data, size: 3 },
+    ],
+  }), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal }));
+  expect(inputs[0].prompt).toBe('References\n\n<attachment name="a.txt">\nhello\n</attachment>\n\nhi');
+  expect(inputs[0].images).toEqual([{ mime: "image/jpeg", data }]);
+});
+
 describe("parseRunRequest", () => {
   const base = { engine: "claude", model: "claude-opus-5-5", message: "hi", runId: "r", threadId: "t" };
+  const attachment = { name: "a.txt", mime: "text/plain", data: Buffer.from("hello").toString("base64") };
+  it("returns invalid_attachment with validator detail", () => {
+    expect(parseRunRequest({ ...base, attachments: {} }, ENGINES)).toEqual({
+      ok: false, error: "invalid_attachment", detail: "Attachments must be an array.",
+    });
+  });
+  it("message cap ignores composed context", () => {
+    const result = parseRunRequest({ ...base, message: "x".repeat(4000), attachments: [attachment] }, ENGINES);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.req.attachments).toEqual([{ kind: "text", name: "a.txt", text: "hello", size: 5 }]);
+  });
+  it.each(["", "   "])("defaults empty message %j with attachments", message => {
+    const result = parseRunRequest({ ...base, message, attachments: [attachment] }, ENGINES);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.req.message).toBe("Analyse the attached file(s).");
+  });
+  it("rejects empty message without attachments", () => {
+    expect(parseRunRequest({ ...base, message: "", attachments: [] }, ENGINES)).toEqual({ ok: false, error: "empty_message" });
+  });
   const err = (b: unknown) => {
     const p = parseRunRequest(b, ENGINES);
     return p.ok ? null : p.error;

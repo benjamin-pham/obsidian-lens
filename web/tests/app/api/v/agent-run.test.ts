@@ -104,6 +104,36 @@ describe("POST /api/v/[vault]/agent/run", () => {
     return createRunPostHandler({ registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, load, ...extra });
   }
 
+  it("rejects a body above 17 MB", async () => {
+    const POST = handler(async function* () {});
+    const response = await POST(post(" ".repeat(17 * 1024 * 1024 + 1)), ctx("t"));
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: "body_too_large" });
+  });
+
+  it("accepts a JSON body larger than the old cap", async () => {
+    const POST = handler(async function* () {});
+    const response = await POST(post(body({ attachments: [{ name: "a.txt", mime: "text/plain", data: Buffer.alloc(40000, 97).toString("base64") }] })), ctx("t"));
+    expect(response.status).toBe(200);
+    await response.text();
+  });
+
+  it("returns attachment error detail", async () => {
+    const POST = handler(async function* () {});
+    const response = await POST(post(body({ attachments: {} })), ctx("t"));
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_attachment", detail: "Attachments must be an array." });
+  });
+
+  it("resolves mentions using the loaded vault index", async () => {
+    let prompt = "";
+    const POST = handler(async function* (input) { prompt = input.prompt; });
+    const response = await POST(post(body({ message: "@file:Plan" })), ctx("t"));
+    await response.text();
+    expect(prompt).toMatch(/^The user referenced these vault items/);
+    expect(prompt).toContain("@file:Plan → not found in the vault");
+  });
+
   it("streams AG-UI events as SSE, including tool events from the MCP route", async () => {
     const sid = randomUUID();
     const POST = handler(async function* (input) {
@@ -243,7 +273,7 @@ describe("POST /api/v/[vault]/agent/run", () => {
     const huge = new ReadableStream<Uint8Array>({
       pull(c) {
         pulled++;
-        if (pulled > 1000) c.close();
+        if (pulled > 3000) c.close();
         else c.enqueue(new Uint8Array(8192).fill(32));
       },
     });
@@ -257,7 +287,7 @@ describe("POST /api/v/[vault]/agent/run", () => {
       ctx("t"),
     );
     expect(streamed.status).toBe(413);
-    expect(pulled).toBeLessThan(20);
+    expect(pulled).toBeLessThan(2200);
     expect(started).toBe(2);
 
     delete process.env.AGENT_ENABLED;

@@ -29,6 +29,7 @@ import type { TreeNode } from "@/lib/obsidian/types";
 import { noteHref } from "@/lib/obsidian/url";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
+import { usePathMenuStore } from "@/stores/path-menu-store";
 import { cn } from "cn";
 
 export interface FileExplorerProps {
@@ -88,6 +89,7 @@ function TreeItem({
     return (
       <Link
         href={noteHref(vault, node.slug)}
+        onContextMenu={(e) => usePathMenuStore.getState().openPathMenu(e, { kind: "node", node })}
         onClick={() => onNavigate?.()}
         style={{ paddingLeft: `${depth * 12 + 8}px` }}
         className={cn(
@@ -122,6 +124,7 @@ function TreeItem({
         render={
           <button
             type="button"
+            onContextMenu={(e) => usePathMenuStore.getState().openPathMenu(e, { kind: "node", node })}
             style={{ paddingLeft: `${depth * 12 + 4}px` }}
             className="flex w-full items-center gap-1 rounded-md py-1 pr-2 text-left text-sm font-medium text-sidebar-foreground/90 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           />

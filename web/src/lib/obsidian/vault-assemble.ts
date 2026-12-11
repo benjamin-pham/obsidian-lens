@@ -67,6 +67,7 @@ function buildFileTree(
         folder = {
           name: segment,
           slug: currentPath,
+          path: currentPath,
           type: "folder",
           children: [],
         };
@@ -96,6 +97,7 @@ function buildFileTree(
     const fileNode: TreeNode = {
       name: note.title,
       slug: note.slug,
+      path: normalizeUnicode(note.filePath),
       type: "file",
     };
 
@@ -114,6 +116,7 @@ function buildFileTree(
     const canvasNode: TreeNode = {
       name: canvas.title,
       slug: canvas.slug,
+      path: normalizeUnicode(canvas.filePath),
       type: "file",
       kind: "canvas",
     };
