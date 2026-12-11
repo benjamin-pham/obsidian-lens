@@ -39,7 +39,7 @@ Trong sidebar phải, bảng liên kết giúp bạn đi theo mạch tri thức 
 
 ## 5. Hover Preview (Xem trước khi di chuột)
 
-Di chuột lên một liên kết nội bộ trong nội dung bài viết hoặc trong danh sách Backlinks để xem nhanh bản xem trước của ghi chú đích mà không cần rời trang đang đọc.
+Di chuột lên một liên kết nội bộ ngay trong phần nội dung bài viết để xem nhanh bản xem trước của ghi chú đích mà không cần rời trang đang đọc.
 
 ## Xem tiếp
 

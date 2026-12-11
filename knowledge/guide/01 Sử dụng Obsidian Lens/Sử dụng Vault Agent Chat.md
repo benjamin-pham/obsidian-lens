@@ -14,7 +14,7 @@ aliases:
 **Vault Agent Chat** là trợ lý AI tích hợp ngay trong tab **Chat** ở sidebar phải, giúp bạn hỏi đáp và tổng hợp thông tin dựa hoàn toàn trên nội dung của vault hiện tại.
 
 > [!info] Điều kiện hiển thị
-> Tab **Chat** chỉ xuất hiện khi người vận hành bật cờ `AGENT_ENABLED=1` trên server và cấu hình ít nhất một CLI hợp lệ (**Claude Code** hoặc **Codex**). Nếu tính năng tắt, giao diện sẽ ẩn tab này.
+> Tab **Chat** xuất hiện khi người vận hành bật cờ `AGENT_ENABLED=1` trên server (khi tắt, tab này bị ẩn hoàn toàn). Nếu chưa cấu hình CLI hợp lệ (**Claude Code** hoặc **Codex**), tab vẫn hiển thị kèm thông báo lỗi engine và khóa nút gửi.
 
 ## Cách sử dụng từng bước
 

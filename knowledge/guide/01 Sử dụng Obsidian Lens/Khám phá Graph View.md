@@ -27,8 +27,8 @@ aliases:
 
 - `#ten-the` hoặc `tag:ten-the` — Lọc các ghi chú có thẻ khớp (bao gồm cả thẻ con, ví dụ `#guide` khớp `#guide/web`).
 - `path:thu-muc` — Lọc theo đường dẫn thư mục hoặc slug (ví dụ `path:"01 Sử dụng Obsidian Lens"`).
-- `file:ten-file` — Lọc theo tên hiển thị hoặc slug của ghi chú.
-- `từ khóa` — Lọc nhanh theo tên, slug hoặc đường dẫn chứa từ khóa.
+- `file:ten-file` — Lọc theo tên hiển thị (tiêu đề) của ghi chú hoặc thẻ.
+- `từ khóa` — Lọc tự do theo tên, slug hoặc đường dẫn chứa từ khóa.
 - **Show Orphans:** Bật/tắt các ghi chú cô lập không có liên kết nào.
 
 ## Nhóm màu (Color Groups) & Lực vật lý (Forces)
