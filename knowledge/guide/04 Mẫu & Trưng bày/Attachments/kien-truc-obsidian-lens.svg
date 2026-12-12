@@ -5,7 +5,7 @@
     </marker>
   </defs>
   <rect x="8" y="8" width="864" height="304" rx="16" fill="#0f172a" stroke="#334155" stroke-width="2"/>
-  <text x="440" y="42" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">Kiến trúc Obsidian Lens (obsidian-web)</text>
+  <text x="440" y="42" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" fill="#f8fafc">Kiến trúc Obsidian Lens</text>
 
   <!-- Box 1: Knowledge Vaults -->
   <rect x="36" y="88" width="210" height="140" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-width="2"/>

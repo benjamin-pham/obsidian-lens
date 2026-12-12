@@ -4,7 +4,7 @@ Guidance for coding agents working in this repository.
 
 ## Project Overview
 
-This repository contains Obsidian vaults (`knowledge/`, one direct subfolder per vault) and a read-only Next.js web viewer (`web/`) that recreates the Obsidian reading, navigation, Canvas, and WebGL Graph experience.
+This repository contains Obsidian vaults (`knowledge/`, one direct subfolder per vault) and **Obsidian Lens**, a read-only Next.js web viewer (`web/`) that recreates the Obsidian reading, navigation, Canvas, and WebGL Graph experience.
 
 ## Repository Layout
 

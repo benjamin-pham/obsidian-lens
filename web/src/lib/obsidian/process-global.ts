@@ -1,6 +1,6 @@
 /**
  * A process-wide value stored on globalThis under
- * `Symbol.for("obsidian-web.<name>")`, created on first use.
+ * `Symbol.for("obsidian-lens.<name>")`, created on first use.
  *
  * Next compiles instrumentation.ts in its own module layer, so the service
  * created by the warm-up and the pages/route handlers run different copies of
@@ -10,7 +10,7 @@
  * edits to the code that fills them need a dev server restart.
  */
 export function processGlobal<T>(name: string, create: () => T): T {
-  const key = Symbol.for(`obsidian-web.${name}`);
+  const key = Symbol.for(`obsidian-lens.${name}`);
   const registry = globalThis as unknown as Record<symbol, T | undefined>;
   let value = registry[key];
   if (value === undefined) {

@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Knowledge",
-  description: "Obsidian Knowledge Base",
+  title: "Obsidian Lens",
+  description: "Read-only Obsidian vault viewer",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

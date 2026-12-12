@@ -13,7 +13,7 @@ aliases:
 
 # Hướng dẫn Obsidian Lens & Soạn tài liệu Obsidian
 
-Chào mừng bạn đến với **Vault Hướng dẫn** của **Obsidian Lens** (`obsidian-web`) — ứng dụng web chỉ-đọc giúp duyệt ghi chú Markdown, Canvas và đồ thị liên kết Obsidian trực tiếp trên trình duyệt.
+Chào mừng bạn đến với **Vault Hướng dẫn** của **Obsidian Lens** — ứng dụng web chỉ-đọc giúp duyệt ghi chú Markdown, Canvas và đồ thị liên kết Obsidian trực tiếp trên trình duyệt.
 
 > [!tip] Trải nghiệm trực quan ngay lập tức
 > - Mở [[Bản đồ tổng quan.canvas]] để xem sơ đồ toàn bộ tài liệu dưới dạng bảng kéo thả.

@@ -15,7 +15,7 @@ export interface PrivateDirPlan {
  * under the server user's state dir (`$XDG_STATE_HOME` if absolute, else
  * `~/.local/state`) and never the shared `os.tmpdir()`, where another local
  * user could pre-create it. The state dir itself is trusted (not checked); the
- * `obsidian-web/...` chain below it is verified.
+ * `obsidian-lens/...` chain below it is verified.
  */
 export function privateDirPlan(
   override: string | undefined,
@@ -28,7 +28,7 @@ export function privateDirPlan(
   }
   const xdg = env.XDG_STATE_HOME;
   const base = xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), ".local", "state");
-  return { base, segments: ["obsidian-web", ...defaults] };
+  return { base, segments: ["obsidian-lens", ...defaults] };
 }
 
 export function planPath(plan: PrivateDirPlan): string {

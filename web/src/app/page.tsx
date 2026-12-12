@@ -7,8 +7,8 @@ import { vaultHref } from "@/lib/obsidian/url";
 import { listVaults } from "@/lib/obsidian/vault-registry";
 
 export const metadata: Metadata = {
-  title: "Knowledge",
-  description: "Obsidian Knowledge Base",
+  title: "Obsidian Lens",
+  description: "Read-only Obsidian vault viewer",
 };
 
 /** Vault list, read at request time so new `knowledge/` folders appear without restart. */
@@ -56,7 +56,7 @@ export default function VaultPickerPage() {
   return (
     <main className="flex min-h-dvh flex-1 flex-col items-center justify-center bg-background px-6 py-16 text-foreground">
       <div className="w-full max-w-md">
-        <h1 className="mb-6 text-2xl font-bold tracking-tight">Knowledge</h1>
+        <h1 className="mb-6 text-2xl font-bold tracking-tight">Obsidian Lens</h1>
         <Suspense
           fallback={<p className="text-sm text-muted-foreground">Loading vaults…</p>}
         >

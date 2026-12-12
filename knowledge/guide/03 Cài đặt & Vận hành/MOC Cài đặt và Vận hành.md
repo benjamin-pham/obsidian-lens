@@ -12,7 +12,7 @@ aliases:
 
 # MOC Cài đặt và Vận hành
 
-Khu vực này dành cho người cài đặt, phát triển và quản trị hệ thống **Obsidian Lens** (`obsidian-web`).
+Khu vực này dành cho người cài đặt, phát triển và quản trị hệ thống **Obsidian Lens**.
 
 ## Danh sách bài hướng dẫn
 

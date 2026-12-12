@@ -51,7 +51,9 @@ export async function openWithinRoot(
     // fs.promises.open (not the named export) so callers/tests can observe opens.
     handle = await fs.promises.open(
       fullPath,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0),
     );
   } catch (err) {
     if (SOFT_ERRORS.has((err as NodeJS.ErrnoException).code ?? "")) return null;
@@ -93,6 +95,13 @@ async function verifyByRealpath(
 ): Promise<boolean> {
   const real = await realpath(fullPath);
   if (!isInside(realRoot, real)) return false;
-  const [a, b] = await Promise.all([handle.stat(), stat(real)]);
+  const [a, b] = await Promise.all([
+    handle.stat({ bigint: true }),
+    stat(real, { bigint: true }),
+  ]);
+  // On Windows, stat(path) reports dev = 0n while fstat(handle) reports the
+  // volume serial number. realpath() + isInside() already binds the path to
+  // the vault root's volume, so compare the 64-bit NTFS file ID (ino).
+  if (process.platform === "win32") return a.ino !== BigInt(0) && a.ino === b.ino;
   return a.dev === b.dev && a.ino === b.ino;
 }

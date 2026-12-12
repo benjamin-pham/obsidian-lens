@@ -55,7 +55,7 @@ export function claudeCwd(env: Record<string, string | undefined> = process.env)
 }
 
 export function claudeEnv(base: Record<string, string | undefined>): Record<string, string | undefined> {
-  const env: Record<string, string | undefined> = { ...base, CLAUDE_AGENT_SDK_CLIENT_APP: "obsidian-web/agent" };
+  const env: Record<string, string | undefined> = { ...base, CLAUDE_AGENT_SDK_CLIENT_APP: "obsidian-lens/agent" };
   for (const k of STRIPPED_ENV) delete env[k];
   return env;
 }

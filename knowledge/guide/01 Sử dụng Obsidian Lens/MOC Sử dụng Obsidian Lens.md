@@ -12,7 +12,7 @@ aliases:
 
 # MOC Sử dụng Obsidian Lens
 
-Khu vực này hướng dẫn người đọc khai thác toàn bộ tính năng tra cứu, duyệt liên kết, xem Canvas và hỏi đáp AI trên **Obsidian Lens** (`obsidian-web`).
+Khu vực này hướng dẫn người đọc khai thác toàn bộ tính năng tra cứu, duyệt liên kết, xem Canvas và hỏi đáp AI trên **Obsidian Lens**.
 
 ## Danh sách bài hướng dẫn
 

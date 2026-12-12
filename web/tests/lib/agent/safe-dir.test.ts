@@ -52,15 +52,15 @@ async function withPlantedTmp<T>(fn: (planted: string) => Promise<T>): Promise<T
 }
 
 describe("privateDirPlan (state dir, not /tmp)", () => {
-  it("uses an absolute XDG_STATE_HOME and prefixes obsidian-web", () => {
+  it("uses an absolute XDG_STATE_HOME and prefixes obsidian-lens", () => {
     expect(privateDirPlan(undefined, ["vault-agent", "claude-cwd"], { XDG_STATE_HOME: "/s" })).toEqual({
       base: "/s",
-      segments: ["obsidian-web", "vault-agent", "claude-cwd"],
+      segments: ["obsidian-lens", "vault-agent", "claude-cwd"],
     });
   });
 
   it("falls back to ~/.local/state when XDG_STATE_HOME is relative or unset", () => {
-    const expected = { base: path.join(os.homedir(), ".local", "state"), segments: ["obsidian-web", "vault-agent", "codex-home"] };
+    const expected = { base: path.join(os.homedir(), ".local", "state"), segments: ["obsidian-lens", "vault-agent", "codex-home"] };
     expect(privateDirPlan(undefined, ["vault-agent", "codex-home"], { XDG_STATE_HOME: "rel/state" })).toEqual(expected);
     expect(privateDirPlan(undefined, ["vault-agent", "codex-home"], {})).toEqual(expected);
   });
@@ -73,8 +73,8 @@ describe("privateDirPlan (state dir, not /tmp)", () => {
 describe("ensurePrivateDir base creation", () => {
   it("creates a base that does not exist yet", async () => {
     const base = path.join(TEST_DIR, "state-missing", "deep");
-    const dir = await ensurePrivateDir({ base, segments: ["obsidian-web", "vault-agent"] });
-    expect(dir).toBe(path.join(base, "obsidian-web", "vault-agent"));
+    const dir = await ensurePrivateDir({ base, segments: ["obsidian-lens", "vault-agent"] });
+    expect(dir).toBe(path.join(base, "obsidian-lens", "vault-agent"));
     expect(statSync(dir).mode & 0o077).toBe(0);
   });
 });
@@ -94,7 +94,7 @@ describe("adapters ignore a pre-created world-writable <tmpdir>/vault-agent", ()
       const events = await collect(adapter.run(runInput()));
       expect(calls).toBe(1);
       expect(events.filter((e) => e.type === "error")).toEqual([]);
-      expect(statSync(path.join(state, "obsidian-web", "vault-agent", "claude-cwd")).isDirectory()).toBe(true);
+      expect(statSync(path.join(state, "obsidian-lens", "vault-agent", "claude-cwd")).isDirectory()).toBe(true);
       expect(statSync(planted).mode & 0o777).toBe(0o777);
     });
   });
@@ -124,7 +124,7 @@ describe("adapters ignore a pre-created world-writable <tmpdir>/vault-agent", ()
       const events = await collect(adapter.run(runInput()));
       expect(created).toBe(1);
       expect(events.filter((e) => e.type === "error")).toEqual([]);
-      expect(statSync(path.join(state, "obsidian-web", "vault-agent", "codex-home")).isDirectory()).toBe(true);
+      expect(statSync(path.join(state, "obsidian-lens", "vault-agent", "codex-home")).isDirectory()).toBe(true);
     });
   });
 });

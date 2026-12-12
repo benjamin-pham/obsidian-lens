@@ -201,7 +201,7 @@ describe("buildClaudeOptions", () => {
 
   it("strips other engines' secrets from the child env", () => {
     const env = claudeEnv({ PATH: "/bin", AGENT_CODEX_PROVIDER_AUTHORIZATION: "x" });
-    expect(env).toEqual({ PATH: "/bin", CLAUDE_AGENT_SDK_CLIENT_APP: "obsidian-web/agent" });
+    expect(env).toEqual({ PATH: "/bin", CLAUDE_AGENT_SDK_CLIENT_APP: "obsidian-lens/agent" });
   });
 });
 
@@ -631,7 +631,7 @@ describe("ensurePrivateDir", () => {
     });
     expect(privateDirPlan(undefined, ["vault-agent", "codex-home"], { XDG_STATE_HOME: "/s" })).toEqual({
       base: "/s",
-      segments: ["obsidian-web", "vault-agent", "codex-home"],
+      segments: ["obsidian-lens", "vault-agent", "codex-home"],
     });
   });
 

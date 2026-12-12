@@ -123,7 +123,7 @@ function WorkspaceShellContent({
 
   const currentNote = hasActiveNote ? activeNoteContext.currentNote : null;
   const activeSlug = currentNote?.slug ?? "";
-  const activeTitle = currentNote?.title ?? "Knowledge";
+  const activeTitle = currentNote?.title ?? "Obsidian Lens";
   const headings = hasActiveNote ? activeNoteContext.headings : [];
   const backlinks = hasActiveNote ? activeNoteContext.backlinks : [];
   const unlinkedMentions = hasActiveNote

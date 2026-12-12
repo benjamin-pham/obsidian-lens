@@ -16,8 +16,8 @@ afterEach(() => {
 });
 
 describe("vault picker", () => {
-  it("is titled Knowledge", () => {
-    expect(metadata.title).toBe("Knowledge");
+  it("is titled Obsidian Lens", () => {
+    expect(metadata.title).toBe("Obsidian Lens");
   });
 
   it("renders one link per vault", async () => {
