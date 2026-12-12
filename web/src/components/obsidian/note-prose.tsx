@@ -28,7 +28,15 @@ export interface NoteProseProps {
   className?: string;
   /** Forwarded to the prose element (e.g. for quote highlighting). */
   proseRef?: React.RefObject<HTMLDivElement | null>;
+  /** When set, headings get a "copy section" button reporting their id. */
+  onCopySection?: (headingId: string) => void;
+  /** "chat" renders Mermaid diagrams through the SVG filter. Defaults to "note". */
+  variant?: "note" | "chat";
 }
+
+/** lucide "copy" icon, 14px, decorative. */
+const COPY_ICON_SVG =
+  '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
 
 /**
  * Interactive note prose: callouts/KaTeX/Shiki HTML with code copy buttons,
@@ -42,6 +50,8 @@ export function NoteProse({
   onProseClick,
   className,
   proseRef: externalRef,
+  onCopySection,
+  variant = "note",
 }: NoteProseProps) {
   const vault = useVault();
   const ownRef = useRef<HTMLDivElement>(null);
@@ -137,6 +147,40 @@ export function NoteProse({
     };
   }, [html, idPrefix, proseRef]);
 
+  // Inject "copy section" buttons into this note's headings (not embedded notes')
+  useEffect(() => {
+    const root = proseRef.current;
+    if (!root || !onCopySection) return;
+
+    const buttons: HTMLButtonElement[] = [];
+    root.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6").forEach((heading) => {
+      const id = heading.id;
+      // Skip embedded notes' headings and the generated GFM footnotes heading.
+      if (!id || heading.closest(".obsidian-embed, section[data-footnotes]")) return;
+
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "obsidian-heading-copy";
+      // A unique name per heading, so a screen reader's button list can tell them apart.
+      const label = `Copy section “${(heading.textContent ?? "").trim()}” as Markdown`;
+      button.setAttribute("aria-label", label);
+      button.title = "Copy section as Markdown";
+      button.innerHTML = COPY_ICON_SVG;
+      button.addEventListener("click", (event) => {
+        // Keep the click away from the prose's link/tag/image delegation.
+        event.preventDefault();
+        event.stopPropagation();
+        onCopySection(id);
+      });
+      heading.appendChild(button);
+      buttons.push(button);
+    });
+
+    return () => {
+      for (const button of buttons) button.remove();
+    };
+  }, [html, proseRef, onCopySection]);
+
   // Event delegation for inline #tag clicks, zoomable images and internal links
   const handleProseClick = (event: React.MouseEvent<HTMLDivElement>) => {
     onProseClick?.();
@@ -206,7 +250,7 @@ export function NoteProse({
       />
 
       {mermaidHosts.map((host) =>
-        createPortal(<MermaidBlock key={host.id} code={host.code} />, host.container)
+        createPortal(<MermaidBlock key={host.id} code={host.code} variant={variant} />, host.container)
       )}
 
       <HoverPreview

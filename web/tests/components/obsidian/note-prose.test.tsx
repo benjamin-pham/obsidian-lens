@@ -84,6 +84,74 @@ describe("NoteProse", () => {
     expect(useWorkspaceStore.getState().leftPanelTab).toBe("search");
   });
 
+  describe("section copy buttons", () => {
+    const HEADINGS =
+      '<h2 id="a">A</h2><p>x</p><div class="obsidian-embed"><h2 id="e">E</h2></div><h3>no id</h3>';
+    const sectionButtons = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll<HTMLButtonElement>("button.obsidian-heading-copy"));
+
+    it("adds one button per heading with an id, outside embeds, reporting the id", () => {
+      const onCopySection = vi.fn();
+      const { container } = render(<NoteProse html={HEADINGS} idPrefix="p" onCopySection={onCopySection} />);
+      const buttons = sectionButtons(container);
+      expect(buttons).toHaveLength(1);
+      expect(buttons[0].closest("h2")?.id).toBe("a");
+      fireEvent.click(buttons[0]);
+      expect(onCopySection).toHaveBeenCalledWith("a");
+    });
+
+    it("adds no section button to the generated footnotes heading", () => {
+      const { container } = render(
+        <NoteProse
+          html={'<h2 id="a">A</h2><section data-footnotes="" class="footnotes"><h2 class="sr-only" id="footnote-label">Footnotes</h2></section>'}
+          idPrefix="p"
+          onCopySection={vi.fn()}
+        />
+      );
+      expect(sectionButtons(container).map((b) => b.closest("h2")?.id)).toEqual(["a"]);
+    });
+
+    it("labels each button with its own heading text", () => {
+      const { container } = render(
+        <NoteProse html={'<h2 id="a">Alpha</h2><h3 id="b">Beta <em>x</em></h3>'} idPrefix="p" onCopySection={vi.fn()} />
+      );
+      expect(sectionButtons(container).map((b) => b.getAttribute("aria-label"))).toEqual([
+        "Copy section “Alpha” as Markdown",
+        "Copy section “Beta x” as Markdown",
+      ]);
+    });
+
+    it("adds no section buttons without onCopySection", () => {
+      const { container } = render(<NoteProse html={HEADINGS} idPrefix="p" />);
+      expect(sectionButtons(container)).toHaveLength(0);
+    });
+
+    it("a section button click does not reach prose click or link handling", () => {
+      const onProseClick = vi.fn();
+      const onInternalLinkClick = vi.fn();
+      const { container } = render(
+        <NoteProse
+          html={`<h2 id="a">${LINK}</h2>`}
+          idPrefix="p"
+          onCopySection={vi.fn()}
+          onProseClick={onProseClick}
+          onInternalLinkClick={onInternalLinkClick}
+        />
+      );
+      fireEvent.click(sectionButtons(container)[0]);
+      expect(onProseClick).not.toHaveBeenCalled();
+      expect(onInternalLinkClick).not.toHaveBeenCalled();
+    });
+
+    it("replaces the buttons when html changes", () => {
+      const onCopySection = vi.fn();
+      const { container, rerender } = render(<NoteProse html={HEADINGS} idPrefix="p" onCopySection={onCopySection} />);
+      rerender(<NoteProse html={'<h1 id="b">B</h1><h2 id="c">C</h2>'} idPrefix="p" onCopySection={onCopySection} />);
+      const buttons = sectionButtons(container);
+      expect(buttons.map((b) => b.closest("h1, h2")?.id)).toEqual(["b", "c"]);
+    });
+  });
+
   it("adds a copy button to code blocks", () => {
     const { container } = render(<NoteProse html="<pre><code>a</code></pre>" idPrefix="p" />);
     expect(container.querySelectorAll("button.obsidian-code-copy")).toHaveLength(1);

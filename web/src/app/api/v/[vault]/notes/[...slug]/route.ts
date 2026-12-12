@@ -4,6 +4,7 @@ import { renderNote } from "@/lib/obsidian/render-cache";
 import type { NoteApiResponse } from "@/lib/obsidian/types";
 import { getBacklinksForSlug, getNoteBySlug } from "@/lib/obsidian/vault";
 import {
+  decodeSlugSegments,
   vaultFromRouteParam,
   isVaultNotFound,
   vaultNotFoundResponse,
@@ -14,22 +15,6 @@ import { getVaultIndex } from "@/lib/obsidian/vault-registry";
 type NoteParams = { vault: string; slug?: string[] };
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
-
-function decodeSlugSegments(segments?: string[]): string {
-  if (!segments || segments.length === 0) {
-    return "";
-  }
-  return segments
-    .map((segment) => {
-      try {
-        return decodeURIComponent(segment);
-      } catch {
-        return segment;
-      }
-    })
-    .join("/")
-    .normalize("NFC");
-}
 
 /**
  * Factory for the `/api/v/[vault]/notes/[...slug]` GET handler (accepts a

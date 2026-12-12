@@ -139,4 +139,40 @@ describe("vault tools", () => {
       expect((e as ToolError).message).toContain("notes-2");
     }
   });
+
+  describe("comments are not exposed", () => {
+    let cidx: VaultIndex;
+    let cdir: string;
+    beforeAll(async () => {
+      cdir = fs.mkdtempSync(path.join(os.tmpdir(), "vault-tools-c-"));
+      fs.writeFileSync(path.join(cdir, "Other.md"), "# Other\nplain\n");
+      fs.writeFileSync(
+        path.join(cdir, "Secret.md"),
+        "# Secret\nvisible zebra text VISIBLE_START %%CMT_A%% end\n\n%%\nCMT_B\n## onlyincomment\n[[Other]]\n%%\n\n<!-- CMT_C zebra -->\n\n## Shown\nshown body\n"
+      );
+      cidx = await buildVaultIndex(cdir, "c");
+    });
+    afterAll(() => fs.rmSync(cdir, { recursive: true, force: true }));
+
+    it("readSection output has no comment text", () => {
+      const all = readSection(cidx, "Secret", createLedger());
+      expect(all.content).not.toContain("CMT_");
+      expect(all.content).toContain("shown body");
+      const o = outline(cidx, "Secret");
+      const k = o.sections.find((s) => s.heading === "Shown")!.key;
+      expect(readSection(cidx, "Secret", createLedger(), k).content).not.toContain("CMT_");
+    });
+    it("outline hides headings inside comments", () => {
+      expect(outline(cidx, "Secret").sections.map((s) => s.key).join(",")).not.toContain("onlyincomment");
+      expect(outline(cidx, "Secret").sections.map((s) => s.heading)).not.toContain("onlyincomment");
+    });
+    it("neighbors does not link through comments", () => {
+      expect(neighbors(cidx, "Other").map((n) => n.slug)).not.toContain("Secret");
+    });
+    it("search snippet has no comment text", () => {
+      const r = searchTool(cidx, "zebra");
+      expect(r.length).toBeGreaterThan(0);
+      for (const x of r) expect(x.snippet).not.toContain("CMT_");
+    });
+  });
 });

@@ -239,4 +239,11 @@ describe("F2 hardening", () => {
     expect(sanitizeRenderedHtml('<a name="getElementById">x</a>')).toContain('name="user-content-getElementById"');
     expect(sanitizeRenderedHtml('<h2 id="x">h</h2>')).toContain('id="x"');
   });
+  it("forces noopener noreferrer on target links and drops a bare opener token", () => {
+    const out = sanitizeRenderedHtml('<a href="https://x" target="_blank" rel="opener">x</a>');
+    const rel = /rel="([^"]*)"/.exec(out)?.[1].split(/\s+/) ?? [];
+    expect(rel).toContain("noopener");
+    expect(rel).toContain("noreferrer");
+    expect(rel).not.toContain("opener");
+  });
 });

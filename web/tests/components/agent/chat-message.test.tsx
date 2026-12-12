@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "@/../tests/helpers/render-in-vault";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn() }));
 
 import { ChatMessage } from "@/components/agent/chat-message";
 import type { ChatItem } from "@/stores/agent-store";
+import { copyText } from "@/lib/clipboard";
 
 const VAULT = "demo";
 const NOTE_URL = "/v/demo/notes/Ghi%20ch%C3%BA%20m%E1%BB%9Bi";
@@ -26,7 +28,10 @@ function stubRender(impl: (url: string, init: RequestInit) => Promise<Response>)
   return fetchMock;
 }
 
-beforeEach(() => push.mockReset());
+beforeEach(() => {
+  push.mockReset();
+  vi.mocked(copyText).mockReset().mockResolvedValue(true);
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -152,5 +157,53 @@ describe("ChatMessage error Retry", () => {
   it("offers no Retry with neither retry text nor a kept draft", () => {
     renderMessage(error(""));
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+});
+
+describe("ChatMessage copy answer as Markdown", () => {
+  const copyButton = () => screen.getByRole("button", { name: "Copy as Markdown" });
+  beforeEach(() => {
+    stubRender(async () => Response.json({ html: "<p>S</p>" }));
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("copies the raw Markdown of a finished answer and confirms", async () => {
+    renderMessage(assistant("**hi** [[Note]]"));
+    fireEvent.click(copyButton());
+    expect(copyText).toHaveBeenCalledWith("**hi** [[Note]]");
+    await waitFor(() => expect(copyButton().textContent).toBe("Copied"));
+  });
+
+  it("announces the result to screen readers", async () => {
+    renderMessage(assistant("x"));
+    fireEvent.click(copyButton());
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied"));
+    expect(screen.getByRole("status").getAttribute("aria-live")).toBe("polite");
+  });
+
+  it("shows Copy failed when copying fails", async () => {
+    vi.mocked(copyText).mockResolvedValue(false);
+    renderMessage(assistant("x"));
+    fireEvent.click(copyButton());
+    await waitFor(() => expect(copyButton().textContent).toBe("Copy failed"));
+  });
+
+  it("returns to Copy after 1.5 s", async () => {
+    renderMessage(assistant("x"));
+    vi.useFakeTimers();
+    await act(async () => { fireEvent.click(copyButton()); });
+    expect(copyButton().textContent).toBe("Copied");
+    act(() => vi.advanceTimersByTime(1499));
+    expect(copyButton().textContent).toBe("Copied");
+    act(() => vi.advanceTimersByTime(1));
+    expect(copyButton().textContent).toBe("Copy");
+  });
+
+  it.each([
+    ["a streaming answer", assistant("partial", false)],
+    ["a blank answer", assistant("   ")],
+  ])("offers no copy button for %s", (_label, item) => {
+    renderMessage(item);
+    expect(screen.queryByRole("button", { name: "Copy as Markdown" })).toBeNull();
   });
 });

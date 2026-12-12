@@ -1,6 +1,8 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { unstable_rethrow } from "next/navigation";
 import { agentEnabled } from "@/lib/agent/config";
+import { mcpHostAllowed } from "@/lib/agent/request-guards";
+import { mcpProbeProof } from "@/lib/agent/mcp-ownership";
 import { createVaultMcpServer } from "@/lib/agent/mcp-server";
 import { runRegistry, type Run, type RunRegistry } from "@/lib/agent/run-bus";
 import { isVaultNotFound, type VaultIndexLoader } from "@/lib/obsidian/vault-api";
@@ -57,6 +59,7 @@ export function createMcpPostHandler(deps: McpRouteDeps = {}): (req: Request) =>
   const load = deps.load ?? getVaultIndex;
   return async function POST(req: Request): Promise<Response> {
     if (!agentEnabled()) return notFound();
+    if (!mcpHostAllowed(req)) return jsonRpcError(403, -32003, "Forbidden host");
     const run = authenticate(req, registry);
     if (!run) return unauthorized();
     try {
@@ -87,6 +90,22 @@ export function createMcpPostHandler(deps: McpRouteDeps = {}): (req: Request) =>
   };
 }
 
+/** GET `?probe=<nonce>` proves ownership of the callback URL (no bearer); other GETs and DELETE are 405. */
+export function createMcpGetHandler(deps: McpRouteDeps = {}): (req: Request) => Promise<Response> {
+  const notAllowed = createMcpMethodNotAllowedHandler(deps);
+  return async function GET(req: Request): Promise<Response> {
+    const probe = new URL(req.url).searchParams.get("probe");
+    if (probe === null) return notAllowed(req);
+    if (!agentEnabled()) return notFound();
+    if (!mcpHostAllowed(req)) return jsonRpcError(403, -32003, "Forbidden host");
+    if (!/^[0-9a-f]{32}$/.test(probe)) return jsonRpcError(400, -32600, "Invalid probe");
+    return new Response(JSON.stringify({ proof: mcpProbeProof(probe) }), {
+      status: 200,
+      headers: { "Content-Type": "application/json", "Cache-Control": NO_STORE },
+    });
+  };
+}
+
 /** GET (standalone SSE) and DELETE (session end) do not apply to a stateless server. */
 export function createMcpMethodNotAllowedHandler(deps: McpRouteDeps = {}): (req: Request) => Promise<Response> {
   const registry = deps.registry ?? runRegistry;
@@ -98,5 +117,5 @@ export function createMcpMethodNotAllowedHandler(deps: McpRouteDeps = {}): (req:
 }
 
 export const POST = createMcpPostHandler();
-export const GET = createMcpMethodNotAllowedHandler();
+export const GET = createMcpGetHandler();
 export const DELETE = createMcpMethodNotAllowedHandler();

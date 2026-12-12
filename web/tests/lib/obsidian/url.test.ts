@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   apiNoteHref,
+  apiNoteMarkdownHref,
   assetHref,
   noteLinkSelector,
   noteHref,
@@ -53,5 +54,16 @@ describe("url helpers", () => {
     expect(noteLinkSelector('we"ird \\name')).toBe(
       'a[href^="/v/we%22ird%20%5Cname/notes/"]',
     );
+  });
+});
+
+describe("apiNoteMarkdownHref", () => {
+  it("encodes vault and slug segments", () => {
+    expect(apiNoteMarkdownHref("my vault", "Dự án/Ghi chú")).toBe(
+      "/api/v/my%20vault/markdown/D%E1%BB%B1%20%C3%A1n/Ghi%20ch%C3%BA"
+    );
+  });
+  it("adds an encoded section query", () => {
+    expect(apiNoteMarkdownHref("v", "a", "mục-1")).toBe("/api/v/v/markdown/a?section=m%E1%BB%A5c-1");
   });
 });

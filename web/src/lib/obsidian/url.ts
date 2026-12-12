@@ -26,6 +26,11 @@ export function apiNoteHref(vault: string, slug: string): string {
   return `/api/v/${encodeURIComponent(vault)}/notes/${encodeSegments(slug)}`;
 }
 
+export function apiNoteMarkdownHref(vault: string, slug: string, section?: string): string {
+  const base = `/api/v/${encodeURIComponent(vault)}/markdown/${encodeSegments(slug)}`;
+  return section ? `${base}?section=${encodeURIComponent(section)}` : base;
+}
+
 export function searchApiHref(vault: string, query: string): string {
   return `/api/v/${encodeURIComponent(vault)}/search?q=${encodeURIComponent(query)}`;
 }

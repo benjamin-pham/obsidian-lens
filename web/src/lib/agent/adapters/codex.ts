@@ -100,7 +100,7 @@ export function readCodexUserConfig(
  * sessions for `resumeThread(id)` live in `$CODEX_HOME/sessions`.
  */
 export function isolatedCodexHomePlan(env: Record<string, string | undefined> = process.env): PrivateDirPlan {
-  return privateDirPlan(env.AGENT_CODEX_HOME, ["vault-agent", "codex-home"]);
+  return privateDirPlan(env.AGENT_CODEX_HOME, ["vault-agent", "codex-home"], env);
 }
 
 export function isolatedCodexHome(env: Record<string, string | undefined> = process.env): string {
@@ -326,6 +326,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
         yield { type: "error", message, code: "exit" };
         return;
       }
+      if (input.signal.aborted) return;
       let imageDir: string | undefined;
       let turnInput: string | CodexUserInput[] = buildCodexPrompt(input);
       try {
@@ -342,7 +343,15 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
         return;
       }
       let thread: ThreadLike | undefined;
+      // The Codex SDK (0.175) spawns its child internally and exposes neither a spawn hook nor a PID,
+      // so the tracker cannot signal it. The best available bound: the run waits until this generator
+      // has unwound the SDK event stream (whose `finally` kills the child; abort also kills it via the
+      // spawn signal). It does not wait for the child's actual exit; the runner caps the wait at 5 s.
+      let streamDone!: () => void;
+      const streamUnwound = new Promise<void>((resolve) => (streamDone = resolve));
+      input.processes?.trackCleanup(streamUnwound);
       try {
+        if (input.signal.aborted) return;
         const { codexOptions, threadOptions } = buildCodexConfig(input, user.config, { codexHome, env });
         const codex = createCodex(codexOptions);
         thread = input.sessionId
@@ -372,6 +381,7 @@ export function createCodexAdapter(deps: CodexAdapterDeps = {}): EngineAdapter {
       } catch (err) {
         if (!input.signal.aborted && !failed) yield thrownError(err);
       } finally {
+        streamDone();
         if (imageDir) await fs.rm(imageDir, { recursive: true, force: true }).catch(() => {});
       }
     },

@@ -15,7 +15,9 @@ import {
 } from "@/lib/agent/adapters/types";
 
 import { validateAttachments, type ValidatedAttachment } from "@/lib/agent/attachments";
+import { ensureMcpOwnership, type OwnershipResult } from "@/lib/agent/mcp-ownership";
 import { composePrompt } from "@/lib/agent/compose-prompt";
+import { KILL_GRACE_MS, createProcessTracker } from "@/lib/agent/process-tracker";
 
 export type { RunStats };
 
@@ -37,12 +39,16 @@ export interface RunDeps {
   timeoutMs?: number;
   /** Client disconnect: aborts the CLI and frees the run slot immediately. */
   signal: AbortSignal;
+  /** Confirms the MCP callback URL is this server before a bearer token is issued to the CLI. */
+  ensureMcp?: () => Promise<OwnershipResult>;
 }
 
 export const MAX_MESSAGE_CHARS = 4_000;
 export const MAX_ID_CHARS = 128;
 /** Conversation read-sets kept (LRU). */
 export const CONVERSATION_CAP = 50;
+/** Upper bound on how long `release()` waits for the CLI processes before freeing the slot anyway. */
+export const RELEASE_CAP_MS = 5000;
 
 // ---------------------------------------------------------------------------
 // Conversation read-sets: one Set<`${slug}#${key}`> per (vault, sessionId), so
@@ -188,9 +194,14 @@ async function* merge(
  *
  * Registers the run synchronously, so a full registry throws `BusyError`
  * from this call (before any event). The slot is freed, and the CLI aborted,
- * on completion, timeout, `deps.signal` abort or an early `return()`.
+ * on completion, timeout, `deps.signal` abort or an early `return()`, but only
+ * once the run's CLI processes have exited (capped at `RELEASE_CAP_MS`).
+ * `released` resolves when the slot has been freed.
  */
-export function runAgent(req: RunRequest & { vault: string }, deps: RunDeps): AsyncIterable<AgUiEvent> {
+export function runAgent(
+  req: RunRequest & { vault: string },
+  deps: RunDeps
+): AsyncIterable<AgUiEvent> & { released: Promise<void> } {
   const engine = deps.engines.find((e) => e.id === req.engine);
   const adapter = deps.adapters[req.engine];
   if (!engine || !adapter) throw new Error(`Unknown engine: ${req.engine}`);
@@ -200,44 +211,55 @@ export function runAgent(req: RunRequest & { vault: string }, deps: RunDeps): As
   const run = deps.registry.create(req.vault, seen); // may throw BusyError
   if (req.sessionId) registerConversation(req.vault, req.sessionId, seen);
 
-  let started = false;
-  let released = false;
+  const processes = createProcessTracker();
+  let releasing: Promise<void> | null = null;
+  let markReleased!: () => void;
+  const released = new Promise<void>((resolve) => (markReleased = resolve));
   let cwd: string | null = null;
   let cwdRemoval: Promise<void> = Promise.resolve();
+  let adapterIt: AsyncIterator<AdapterEvent> | undefined;
 
   const removeCwd = () => {
     const dir = cwd;
     cwd = null;
     if (dir) cwdRemoval = fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   };
+  /** Idempotent: abort, wait for the CLI processes (capped), then free the slot and the cwd. */
   const release = (): Promise<void> => {
-    if (!released) {
-      released = true;
+    releasing ??= (async () => {
       clearTimeout(timer);
       deps.signal.removeEventListener("abort", onClientAbort);
       run.abort.abort();
+      // Unwind an adapter left suspended by a paused consumer (runs its cleanup; harmless if done).
+      if (adapterIt) void Promise.resolve(adapterIt.return?.()).catch(() => {});
+      let cap: ReturnType<typeof setTimeout> | undefined;
+      const capped = new Promise<"cap">((resolve) => (cap = setTimeout(() => resolve("cap"), RELEASE_CAP_MS)));
+      const outcome = await Promise.race([processes.killAndWait(KILL_GRACE_MS).then(() => "exited" as const), capped]);
+      clearTimeout(cap);
+      if (outcome === "cap") {
+        console.warn(`[agent] run ${run.id}: CLI still running after ${RELEASE_CAP_MS} ms; freeing the slot anyway`);
+      }
       deps.registry.finish(run.id);
       removeCwd();
-    }
-    return cwdRemoval;
+      await cwdRemoval;
+    })().finally(markReleased);
+    return releasing;
   };
-  const onClientAbort = () => void release();
-  const timer = setTimeout(() => {
-    run.abort.abort();
-    // Never iterated: nothing else will free the slot.
-    if (!started) void release();
-  }, deps.timeoutMs ?? LIMITS.runTimeoutMs);
-  if (deps.signal.aborted) void release();
+  /** Fire-and-forget release (abort/timeout): a failure is logged, never left unhandled. */
+  const releaseInBackground = () =>
+    void release().catch((err) => console.warn(`[agent] run ${run.id}: release failed`, err));
+  const onClientAbort = () => releaseInBackground();
+  // Unconditional: frees the slot even while the consumer has stopped reading.
+  const timer = setTimeout(releaseInBackground, deps.timeoutMs ?? LIMITS.runTimeoutMs);
+  if (deps.signal.aborted) releaseInBackground();
   else deps.signal.addEventListener("abort", onClientAbort, { once: true });
 
   const { threadId, runId } = req;
   const signal = run.abort.signal;
 
   async function* body(): AsyncGenerator<AgUiEvent> {
-    started = true;
     let sessionId = req.sessionId;
     let messageId: string | null = null;
-    let adapterIt: AsyncIterator<AdapterEvent> | undefined;
     let adapterDone = false;
     const endText = (): AgUiEvent | null => {
       if (!messageId) return null;
@@ -257,9 +279,18 @@ export function runAgent(req: RunRequest & { vault: string }, deps: RunDeps): As
         yield finished();
         return;
       }
+      const ownership = await (deps.ensureMcp ?? ensureMcpOwnership)();
+      if (!ownership.ok) {
+        yield { type: EventType.RUN_ERROR, message: ownership.reason, code: "mcp_callback" };
+        return;
+      }
+      if (signal.aborted) {
+        yield finished();
+        return;
+      }
       const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vault-agent-run-"));
       cwd = dir;
-      if (released) removeCwd();
+      if (releasing) removeCwd();
       if (signal.aborted) {
         yield finished();
         return;
@@ -279,6 +310,7 @@ export function runAgent(req: RunRequest & { vault: string }, deps: RunDeps): As
           binary,
           signal,
           cwd: dir,
+          processes,
         })
         [Symbol.asyncIterator]();
       const bus = run.events()[Symbol.asyncIterator]();
@@ -340,6 +372,7 @@ export function runAgent(req: RunRequest & { vault: string }, deps: RunDeps): As
 
   const gen = body();
   return {
+    released,
     [Symbol.asyncIterator]() {
       return {
         next: () => gen.next(),

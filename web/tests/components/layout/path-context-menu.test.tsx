@@ -5,24 +5,46 @@ import { PathContextMenu } from "@/components/layout/path-context-menu";
 import { VaultProvider } from "@/components/obsidian/vault-context";
 import { usePathMenuStore } from "@/stores/path-menu-store";
 import { copyText } from "@/lib/clipboard";
+import { copyNoteMarkdown } from "@/lib/obsidian/note-markdown-client";
 import type { TreeNode } from "@/lib/obsidian/types";
 
 vi.mock("@/lib/clipboard", () => ({ copyText: vi.fn() }));
+vi.mock("@/lib/obsidian/note-markdown-client", () => ({ copyNoteMarkdown: vi.fn() }));
 const file: TreeNode = { type: "file", name: "Plan", slug: "Projects/Plan", path: "Projects/Plan.md" };
 const folder: TreeNode = { type: "folder", name: "Projects", slug: "Projects", path: "Projects", children: [file] };
-const tree = [folder];
+const canvas: TreeNode = { type: "file", name: "Board", slug: "Board", path: "Board.canvas", kind: "canvas" };
+const tree = [folder, canvas];
 beforeEach(() => {
   usePathMenuStore.getState().close();
   vi.mocked(copyText).mockReset().mockResolvedValue(true);
+  vi.mocked(copyNoteMarkdown).mockReset().mockResolvedValue(true);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 function open(node = file) {
   render(<VaultProvider vault="demo" vaults={[]}><PathContextMenu tree={tree} /></VaultProvider>);
   act(() => { usePathMenuStore.getState().openPathMenu({ preventDefault() {}, clientX: 30, clientY: 40 }, { kind: "node", node }); });
 }
-it("offers all three copy actions for a file", () => {
+it("offers all four copy actions for a note", () => {
   open();
+  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy path", "Copy URL", "Copy wiki-link", "Copy as Markdown"]);
+});
+it("does not offer Copy as Markdown for a canvas", () => {
+  open(canvas);
   expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Copy path", "Copy URL", "Copy wiki-link"]);
+});
+it("Copy as Markdown copies the note, closes, and announces success", async () => {
+  open();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Copy as Markdown" }));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied Markdown"));
+  expect(copyNoteMarkdown).toHaveBeenCalledWith("demo", "Projects/Plan");
+  expect(copyText).not.toHaveBeenCalled();
+  expect(usePathMenuStore.getState().open).toBe(false);
+});
+it("Copy as Markdown shows Copy failed", async () => {
+  vi.mocked(copyNoteMarkdown).mockResolvedValue(false);
+  open();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Copy as Markdown" }));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copy failed"));
 });
 it("offers only Copy path for a folder", () => {
   open(folder);

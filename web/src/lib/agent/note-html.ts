@@ -10,6 +10,9 @@ import rehypeParse from "rehype-parse";
 import rehypeStringify from "rehype-stringify";
 import { unified } from "unified";
 import { assetHref } from "@/lib/obsidian/url";
+import { sanitizeInlineStyle } from "@/lib/agent/inline-style";
+
+export { sanitizeInlineStyle };
 
 interface HastNode {
   type: string;
@@ -60,7 +63,11 @@ function stripUnsafeAttrs(node: HastNode) {
   if (!p) return;
   delete p.poster;
   delete p.srcSet;
-  if (typeof p.style === "string" && /url\s*\(/i.test(p.style)) delete p.style;
+  if (typeof p.style === "string") {
+    const kept = sanitizeInlineStyle(p.style);
+    if (kept === null) delete p.style;
+    else p.style = kept;
+  }
 }
 
 /** Filters note HTML rendered from an agent answer; see the module comment. */

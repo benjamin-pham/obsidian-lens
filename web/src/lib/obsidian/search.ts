@@ -5,6 +5,7 @@ import type {
   SearchResultItem,
   VaultIndex,
 } from "./types";
+import { stripHtmlComments } from "./note-markdown";
 import { stripObsidianComments } from "./vault";
 
 export interface ParsedSearchQuery {
@@ -25,7 +26,7 @@ const strippedBodyCache = new WeakMap<ObsidianNote, string>();
 function getStrippedBody(note: ObsidianNote): string {
   let cleaned = strippedBodyCache.get(note);
   if (cleaned === undefined) {
-    cleaned = stripObsidianComments(note.rawContent);
+    cleaned = stripHtmlComments(stripObsidianComments(note.rawContent));
     strippedBodyCache.set(note, cleaned);
   }
   return cleaned;

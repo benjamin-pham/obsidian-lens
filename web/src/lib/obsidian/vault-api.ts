@@ -48,3 +48,20 @@ export function vaultNotFoundResponse(): Response {
     { status: 404, headers: { "Cache-Control": "no-store" } }
   );
 }
+
+/** Joins and percent-decodes `[...slug]` route segments into an NFC slug. */
+export function decodeSlugSegments(segments?: string[]): string {
+  if (!segments || segments.length === 0) {
+    return "";
+  }
+  return segments
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
+    .join("/")
+    .normalize("NFC");
+}

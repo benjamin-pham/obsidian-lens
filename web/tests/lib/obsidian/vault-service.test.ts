@@ -530,6 +530,91 @@ describe("VaultIndexService", () => {
     }
   );
 
+  it("a non-ENOENT error on a subtree does not freeze refresh", async () => {
+    write(root, "a.md", "# A");
+    write(root, "deep/b.md", "# B");
+    const realReaddir = fs.promises.readdir.bind(fs.promises);
+    vi.spyOn(fs.promises, "readdir").mockImplementation((async (...args: unknown[]) => {
+      if (path.resolve(String(args[0])) === path.join(root, "deep")) {
+        throw Object.assign(new Error("name too long"), { code: "ENAMETOOLONG" });
+      }
+      return (realReaddir as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as typeof fs.promises.readdir);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const svc = make({ reconcileIntervalMs: NO_RECONCILE });
+    const first = await svc.getVaultIndex();
+    expect(Object.keys(first.notesBySlug)).toContain("a");
+    expect(Object.keys(first.notesBySlug)).not.toContain("deep/b");
+
+    write(root, "a.md", "---\ndraft: true\n---\n# A");
+    svc.markDirty("all");
+    await vi.waitFor(async () => {
+      expect(Object.keys((await svc.getVaultIndex()).notesBySlug)).not.toContain("a");
+    }, WAIT);
+  });
+
+  it("a dirty path under a directory failing with a non-ENOENT code is treated as gone", async () => {
+    write(root, "a.md", "# A");
+    write(root, "deep/b.md", "# B");
+    const svc = make({ reconcileIntervalMs: NO_RECONCILE });
+    await svc.getVaultIndex();
+    const realLstat = fs.promises.lstat.bind(fs.promises);
+    vi.spyOn(fs.promises, "lstat").mockImplementation((async (...args: unknown[]) => {
+      if (path.resolve(String(args[0])) === path.join(root, "deep", "b.md")) {
+        throw Object.assign(new Error("name too long"), { code: "ENAMETOOLONG" });
+      }
+      return (realLstat as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as typeof fs.promises.lstat);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    svc.markDirty(["deep/b.md"]);
+    await vi.waitFor(async () => {
+      const slugs = Object.keys((await svc.getVaultIndex()).notesBySlug);
+      expect(slugs).toContain("a");
+      expect(slugs).not.toContain("deep/b");
+    }, WAIT);
+  });
+
+  it.each(["ENAMETOOLONG", "EIO"])(
+    "an ancestor directory failing lstat with %s does not reject the refresh",
+    async (code) => {
+      write(root, "a.md", "# A");
+      write(root, "deep/b.md", "# B");
+      const svc = make({ reconcileIntervalMs: NO_RECONCILE });
+      await svc.getVaultIndex();
+      const realLstat = fs.promises.lstat.bind(fs.promises);
+      vi.spyOn(fs.promises, "lstat").mockImplementation((async (...args: unknown[]) => {
+        if (path.resolve(String(args[0])) === path.join(root, "deep")) {
+          throw Object.assign(new Error("bad ancestor"), { code });
+        }
+        return (realLstat as (...a: unknown[]) => Promise<unknown>)(...args);
+      }) as typeof fs.promises.lstat);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      write(root, "a.md", "---\ndraft: true\n---\n# A");
+      svc.markDirty(["deep/b.md", "a.md"]);
+      await vi.waitFor(async () => {
+        expect(Object.keys((await svc.getVaultIndex()).notesBySlug)).not.toContain("a");
+      }, WAIT);
+      expect(warn.mock.calls.filter((c) => String(c[0]).includes("incremental refresh failed"))).toEqual([]);
+    }
+  );
+
+  it("an EIO from stat skips that file only", async () => {
+    write(root, "a.md", "# A");
+    write(root, "bad.md", "# Bad");
+    const realStat = fs.promises.stat.bind(fs.promises);
+    vi.spyOn(fs.promises, "stat").mockImplementation((async (...args: unknown[]) => {
+      if (path.resolve(String(args[0])) === path.join(root, "bad.md")) {
+        throw Object.assign(new Error("io"), { code: "EIO" });
+      }
+      return (realStat as (...a: unknown[]) => Promise<unknown>)(...args);
+    }) as typeof fs.promises.stat);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const svc = make({ reconcileIntervalMs: NO_RECONCILE });
+    const slugs = Object.keys((await svc.getVaultIndex()).notesBySlug);
+    expect(slugs).toContain("a");
+    expect(slugs).not.toContain("bad");
+  });
+
   it("a targeted dirty path marked during a full rescan is still awaited", async () => {
     write(root, "a.md", "# A");
     const svc = make({ reconcileIntervalMs: NO_RECONCILE });

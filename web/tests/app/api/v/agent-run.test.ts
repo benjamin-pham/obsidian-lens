@@ -2,7 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/agent/mcp-ownership", async (orig) => ({
+  ...(await orig<typeof import("@/lib/agent/mcp-ownership")>()),
+  ensureMcpOwnership: async () => ({ ok: true }),
+}));
 import { buildVaultIndex } from "@/lib/obsidian/vault";
 import type { VaultIndex } from "@/lib/obsidian/types";
 import { VaultNotFoundError } from "@/lib/obsidian/vault-registry";
@@ -10,7 +15,7 @@ import { CUSTOM_AGENT_TRAIL, EventType, type AgUiEvent } from "@/lib/agent/ag-ui
 import type { AdapterEvent, EngineAdapter, EngineRunInput } from "@/lib/agent/adapters/types";
 import type { EngineInfo } from "@/lib/agent/engines";
 import { RunRegistry } from "@/lib/agent/run-bus";
-import { MAX_BODY_BYTES, createRunPostHandler } from "@/app/api/v/[vault]/agent/run/route";
+import { MAX_BODY_BYTES, createRunPostHandler, sseStream } from "@/app/api/v/[vault]/agent/run/route";
 import { createMcpPostHandler } from "@/app/api/agent/mcp/route";
 
 let tmp: string;
@@ -54,7 +59,7 @@ const body = (over: Record<string, unknown> = {}) => ({
 function post(b: unknown, signal?: AbortSignal): Request {
   return new Request("http://127.0.0.1:3000/api/v/t/agent/run", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { host: "127.0.0.1:3000", "content-type": "application/json" },
     body: typeof b === "string" ? b : JSON.stringify(b),
     signal,
   });
@@ -77,6 +82,7 @@ async function mcpCall(registry: RunRegistry, token: string, name: string, args:
     new Request("http://127.0.0.1:3000/api/agent/mcp", {
       method: "POST",
       headers: {
+        host: "127.0.0.1:3000",
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
         authorization: `Bearer ${token}`,
@@ -245,7 +251,7 @@ describe("POST /api/v/[vault]/agent/run", () => {
       started++;
     });
     const req = (headers: Record<string, string>, b: string = JSON.stringify(body())) =>
-      new Request("http://127.0.0.1:3000/api/v/t/agent/run", { method: "POST", headers, body: b });
+      new Request("http://127.0.0.1:3000/api/v/t/agent/run", { method: "POST", headers: { host: "127.0.0.1:3000", ...headers }, body: b });
 
     expect((await POST(req({ "content-type": "text/plain" }), ctx("t"))).status).toBe(415);
     expect((await POST(req({}), ctx("t"))).status).toBe(415);
@@ -259,12 +265,19 @@ describe("POST /api/v/[vault]/agent/run", () => {
     const same = await POST(req({ "content-type": "application/json; charset=utf-8", origin: "http://127.0.0.1:3000" }), ctx("t"));
     expect(same.status).toBe(200);
     await same.text();
-    const proxied = await POST(
-      req({ "content-type": "application/json", origin: "https://app.example", "x-forwarded-host": "app.example" }),
-      ctx("t"),
-    );
-    expect(proxied.status).toBe(200);
-    await proxied.text();
+    const fwd = { "content-type": "application/json", origin: "https://app.example", "x-forwarded-host": "app.example" };
+    process.env.AGENT_ALLOWED_HOSTS = "app.example";
+    try {
+      // Without AGENT_TRUST_PROXY the forwarded host is ignored (Host 127.0.0.1 is not allowlisted here).
+      expect((await POST(req(fwd), ctx("t"))).status).toBe(403);
+      process.env.AGENT_TRUST_PROXY = "1";
+      const proxied = await POST(req(fwd), ctx("t"));
+      expect(proxied.status).toBe(200);
+      await proxied.text();
+    } finally {
+      delete process.env.AGENT_ALLOWED_HOSTS;
+      delete process.env.AGENT_TRUST_PROXY;
+    }
 
     const declared = await POST(req({ "content-type": "application/json", "content-length": String(MAX_BODY_BYTES + 1) }), ctx("t"));
     expect(declared.status).toBe(413);
@@ -280,7 +293,7 @@ describe("POST /api/v/[vault]/agent/run", () => {
     const streamed = await POST(
       new Request("http://127.0.0.1:3000/api/v/t/agent/run", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { host: "127.0.0.1:3000", "content-type": "application/json" },
         body: huge,
         duplex: "half",
       } as RequestInit),
@@ -292,5 +305,36 @@ describe("POST /api/v/[vault]/agent/run", () => {
 
     delete process.env.AGENT_ENABLED;
     expect((await POST(req({ "content-type": "text/plain" }), ctx("t"))).status).toBe(404);
+  });
+});
+
+describe("sseStream", () => {
+  it("closes as soon as the run slot is released, without waiting for a pending next()", async () => {
+    let returned = false;
+    const events: AsyncIterable<AgUiEvent> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => new Promise<IteratorResult<AgUiEvent>>(() => {}), // never settles
+        return: async () => ((returned = true), { done: true as const, value: undefined }),
+      }),
+    };
+    let markReleased!: () => void;
+    const released = new Promise<void>((r) => (markReleased = r));
+    const reader = sseStream(events, () => {}, released).getReader();
+    const pending = reader.read();
+    markReleased();
+    expect(await pending).toEqual({ done: true, value: undefined });
+    expect(returned).toBe(false);
+  });
+
+  it("a release after the stream already ended is harmless", async () => {
+    const events: AsyncIterable<AgUiEvent> = (async function* () {
+      yield { type: EventType.RUN_STARTED, threadId: "t", runId: "r" } as AgUiEvent;
+    })();
+    let markReleased!: () => void;
+    const released = new Promise<void>((r) => (markReleased = r));
+    const text = await new Response(sseStream(events, () => {}, released)).text();
+    markReleased();
+    await released;
+    expect(parseSse(text).map((e) => e.type)).toEqual([EventType.RUN_STARTED]);
   });
 });

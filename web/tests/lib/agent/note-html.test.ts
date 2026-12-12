@@ -59,4 +59,22 @@ describe("filterChatHtml", () => {
     );
     expect(f('<a href="/v/demo%20vault/notes/A">A</a>')).toBe('<a href="/v/demo%20vault/notes/A">A</a>');
   });
+
+  it.each([
+    "background:image-set('https://x/a.png' 1x)",
+    "background:\\75 rl(https://x)",
+    "background:u/**/rl(https://x)",
+    "background:u/*;*/rl(https://x)",
+    "color:red;/*",
+    "background:src('x')",
+  ])("drops the whole style for %s", (style) => {
+    const out = f(`<p style="${style}">t</p>`);
+    expect(out).not.toContain("style=");
+  });
+
+  it("keeps harmless declarations and drops only the unsafe one", () => {
+    const out = f('<p style="color:red;background:url(x)">t</p>');
+    expect(out).toContain("color:red");
+    expect(out).not.toContain("url");
+  });
 });

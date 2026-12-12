@@ -1,4 +1,11 @@
+import { createHash } from "node:crypto";
+import path from "node:path";
 import matter from "gray-matter";
+import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
+import remarkParse from "remark-parse";
+import remarkWikiLink from "remark-wiki-link";
+import { unified } from "unified";
 
 const MAX_EXCERPT_LENGTH = 180;
 const ASCII_ONLY_TEXT = /^[\x00-\x7f]*$/;
@@ -114,62 +121,174 @@ function nextSpecialIndex(line: string, from: number, a: string, b: string): num
 }
 
 /**
- * Line index of the real closer of the multiline `%%` comment opened before
- * `lines[from]`, or -1 if it never closes.
- * A `%%` inside a later fenced block that is itself properly terminated is code
- * (not a closer); a fence left open to end of input is treated as comment text.
+ * Syntax plugins shared by the renderer (`parser.ts`) and the comment
+ * stripper, so both agree on what is code. A list, not a processor: a frozen
+ * processor cannot take further `.use()` calls.
  */
-function commentClosesLater(lines: string[], from: number): number {
-  let fenceChar: string | null = null;
-  let fenceLen = 0;
-  let pending = -1;
-  for (let j = from; j < lines.length; j++) {
-    const line = lines[j];
-    const trimmedStart = line.replace(/^ {0,3}/, "");
-    if (fenceChar !== null) {
-      const m = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
-      if (m && m[1][0] === fenceChar && m[1].length >= fenceLen) {
-        fenceChar = null;
-        pending = -1;
-        continue;
-      }
-      if (pending < 0 && line.includes("%%")) pending = j;
-      continue;
-    }
-    if (line.includes("%%")) return j;
-    const open = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
-    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
-      fenceChar = open[1][0];
-      fenceLen = open[1].length;
-      pending = -1;
-    }
-  }
-  return pending;
+export const markdownSyntaxPlugins = [remarkGfm, remarkMath] as const;
+
+/**
+ * The stripper must see the text exactly as parser.ts tokenizes it: every
+ * micromark syntax extension in the parser chain (anything that changes
+ * tokenization, not just tree transforms) must also be here, and every
+ * pre-parse text rewrite parser.ts applies (today: embed replacement, see
+ * `findEmbedSpans`/`maskEmbeds`) must be mirrored before parsing, or the
+ * stripper and the renderer disagree on what is code. remarkWikiLink is added
+ * separately because its other options (permalinks, hrefTemplate) only shape
+ * the output; aliasDivider must match parser.ts.
+ */
+const commentCodeModel = unified()
+  .use(remarkParse)
+  .use([...markdownSyntaxPlugins])
+  .use(remarkWikiLink, { aliasDivider: "|" })
+  .freeze();
+
+// Only code protects `%%`. Math does not: remark-math pairs `$` without
+// flanking rules (`$5 %%x%% $10`), `%` starts a TeX comment anyway, and the
+// comment syntax must win over math.
+const CODE_NODE_TYPES = new Set(["code", "inlineCode"]);
+const STRIP_CACHE_LIMIT = 2000;
+const stripCache = new Map<string, string>();
+
+interface SyntaxNode {
+  type: string;
+  position?: { start: { offset?: number }; end: { offset?: number } };
+  children?: SyntaxNode[];
 }
 
 /**
- * Strips Obsidian `%%...%%` comments (inline and multiline) while preserving
- * fenced code blocks and inline code spans. A `%%` that never closes stops at
- * the next fenced code block or end of input so code fences are never
- * swallowed; fences inside a comment that does close are part of the comment.
+ * `[start, end)` offsets of every code node. A fenced block's opening line is
+ * left out: its info string is rendered (language attribute, pretty-code
+ * title), so only the body below it is code.
  */
-export function stripObsidianComments(rawContent: string): string {
-  // No "%%" anywhere: every line is kept verbatim, only CRLF becomes LF
-  // (exactly what the split/join below produces).
-  if (!rawContent.includes("%%")) {
-    return rawContent.includes("\r") ? rawContent.replace(/\r\n/g, "\n") : rawContent;
+function collectCodeRanges(
+  text: string,
+  node: SyntaxNode,
+  ranges: Array<[number, number]>
+): void {
+  if (CODE_NODE_TYPES.has(node.type)) {
+    let start = node.position?.start.offset;
+    const end = node.position?.end.offset;
+    if (start === undefined || end === undefined) return;
+    if (node.type === "code" && (text[start] === "`" || text[start] === "~")) {
+      const newline = text.indexOf("\n", start);
+      start = newline === -1 || newline >= end ? end : newline + 1;
+    }
+    if (start < end) ranges.push([start, end]);
+    return;
   }
-  const lines = rawContent.split(/\r?\n/);
-  const output: string[] = [];
-  let activeFenceChar: "`" | "~" | null = null;
-  let activeFenceLen = 0;
-  let inMultilineComment = false;
-  // Line of the closer when the open multiline comment is known to close.
-  let commentCloseLine = -1;
+  for (const child of node.children ?? []) collectCodeRanges(text, child, ranges);
+}
 
-  for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-    const line = lines[lineIdx];
-    if (inMultilineComment && commentCloseLine >= 0 && lineIdx < commentCloseLine) continue;
+/**
+ * `ranges` minus `holes`; both sorted by start, `holes` non-overlapping.
+ * Used to drop replaced embeds from code: parser.ts renders an embed's name
+ * even where the Markdown parser would see code around it.
+ */
+function subtractRanges(
+  ranges: Array<[number, number]>,
+  holes: EmbedSpan[]
+): Array<[number, number]> {
+  if (holes.length === 0) return ranges;
+  const out: Array<[number, number]> = [];
+  for (const [rangeStart, rangeEnd] of ranges) {
+    let start = rangeStart;
+    for (const hole of holes) {
+      if (hole.end <= start || hole.start >= rangeEnd) continue;
+      if (hole.start > start) out.push([start, hole.start]);
+      start = Math.max(start, hole.end);
+    }
+    if (start < rangeEnd) out.push([start, rangeEnd]);
+  }
+  return out;
+}
+
+/** Index of the next `%%` at or after `from` that is not inside a code range. */
+function nextCommentMarker(
+  text: string,
+  from: number,
+  ranges: Array<[number, number]>,
+  cursor: { i: number }
+): number {
+  let at = text.indexOf("%%", from);
+  while (at !== -1) {
+    while (cursor.i < ranges.length && ranges[cursor.i][1] <= at) cursor.i++;
+    const range = ranges[cursor.i];
+    if (range === undefined || at < range[0]) return at;
+    at = text.indexOf("%%", range[1]);
+  }
+  return -1;
+}
+
+/** Embed syntax shared with parser.ts (`resolveEmbedReplacement`). */
+export const IMAGE_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".svg",
+  ".webp",
+  ".avif",
+  ".bmp",
+  ".ico",
+]);
+
+export function splitEmbedInner(rawInner: string): {
+  rawTarget: string;
+  rawAlias?: string;
+} {
+  const pipeIndex = rawInner.indexOf("|");
+  if (pipeIndex === -1) {
+    return { rawTarget: rawInner.trim() };
+  }
+  return {
+    rawTarget: rawInner.slice(0, pipeIndex).trim(),
+    rawAlias: rawInner.slice(pipeIndex + 1).trim(),
+  };
+}
+
+export function getAssetExtension(rawTarget: string): string {
+  const targetWithoutHash = rawTarget.split("#")[0].trim();
+  return path.posix.extname(targetWithoutHash).toLowerCase();
+}
+
+export interface EmbedSpan {
+  /** Offset of `![[` in the text. */
+  start: number;
+  /** Offset just past `]]`. */
+  end: number;
+  /** Text between `![[` and `]]`. */
+  inner: string;
+}
+
+/**
+ * The `![[...]]` embeds that parser.ts replaces before Markdown parsing, in
+ * document order. This IS the recognition rule `preprocessEmbeds` uses (it
+ * calls this function), so the comment stripper can mirror that pre-parse
+ * rewrite exactly. Lines inside fenced blocks are skipped; on other lines,
+ * text inside a backtick pair on the same line is skipped, and an embed that
+ * contains a backtick never matches. Expects LF line endings.
+ */
+export function findEmbedSpans(text: string): EmbedSpan[] {
+  const spans: EmbedSpan[] = [];
+  const embedPattern = /!\[\[([^\]\r\n]+)\]\]/g;
+  const scanSegment = (segStart: number, segEnd: number) => {
+    const segment = text.slice(segStart, segEnd);
+    embedPattern.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = embedPattern.exec(segment)) !== null) {
+      const start = segStart + match.index;
+      spans.push({ start, end: start + match[0].length, inner: match[1] });
+    }
+  };
+
+  let activeFenceChar: string | null = null;
+  let activeFenceLen = 0;
+  let lineStart = 0;
+  while (lineStart <= text.length) {
+    const newline = text.indexOf("\n", lineStart);
+    const lineEnd = newline === -1 ? text.length : newline;
+    const line = text.slice(lineStart, lineEnd);
     const trimmedStart = line.replace(/^ {0,3}/, "");
 
     if (activeFenceChar !== null) {
@@ -182,84 +301,164 @@ export function stripObsidianComments(rawContent: string): string {
         activeFenceChar = null;
         activeFenceLen = 0;
       }
-      output.push(line);
-      continue;
-    }
-
-    const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
-    if (
-      !(inMultilineComment && commentCloseLine >= 0) &&
-      openFence &&
-      !(openFence[1][0] === "`" && openFence[2].includes("`"))
-    ) {
-      // Unclosed %% does not swallow a fenced code block (a comment that does
-      // close later ignores fences inside it)
-      inMultilineComment = false;
-      activeFenceChar = openFence[1][0] as "`" | "~";
-      activeFenceLen = openFence[1].length;
-      output.push(line);
-      continue;
-    }
-
-    let cursor = 0;
-    let lineResult = "";
-
-    while (cursor < line.length) {
-      if (inMultilineComment) {
-        const closeIdx = line.indexOf("%%", cursor);
-        if (closeIdx === -1) {
-          cursor = line.length;
-          break;
-        }
-        inMultilineComment = false;
-        cursor = closeIdx + 2;
-        continue;
-      }
-
-      if (line[cursor] === "`") {
-        let tickCount = 0;
-        while (cursor + tickCount < line.length && line[cursor + tickCount] === "`") {
-          tickCount++;
-        }
-        const closing = "`".repeat(tickCount);
-        const closeIdx = line.indexOf(closing, cursor + tickCount);
-        if (closeIdx !== -1) {
-          const afterClose = closeIdx + tickCount;
-          if (afterClose >= line.length || line[afterClose] !== "`") {
-            lineResult += line.slice(cursor, afterClose);
-            cursor = afterClose;
-            continue;
+    } else {
+      const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
+      if (openFence && !(openFence[1][0] === "`" && openFence[2].includes("`"))) {
+        activeFenceChar = openFence[1][0];
+        activeFenceLen = openFence[1].length;
+      } else if (line.includes("![[")) {
+        // Embeds are only matched between backtick runs; a same-line
+        // backtick pair is skipped as inline code.
+        let cursor = 0;
+        while (cursor < line.length) {
+          const tickIndex = line.indexOf("`", cursor);
+          if (tickIndex === -1) {
+            scanSegment(lineStart + cursor, lineEnd);
+            break;
           }
+          if (tickIndex > cursor) scanSegment(lineStart + cursor, lineStart + tickIndex);
+          let tickCount = 0;
+          while (tickIndex + tickCount < line.length && line[tickIndex + tickCount] === "`") {
+            tickCount++;
+          }
+          const closeIndex = line.indexOf("`".repeat(tickCount), tickIndex + tickCount);
+          if (closeIndex !== -1) {
+            const afterClose = closeIndex + tickCount;
+            if (afterClose >= line.length || line[afterClose] !== "`") {
+              cursor = afterClose;
+              continue;
+            }
+          }
+          cursor = tickIndex + tickCount;
         }
-        lineResult += closing;
-        cursor += tickCount;
-        continue;
       }
-
-      if (line[cursor] === "%" && line[cursor + 1] === "%") {
-        const closeIdx = line.indexOf("%%", cursor + 2);
-        if (closeIdx !== -1) {
-          cursor = closeIdx + 2;
-          continue;
-        }
-        inMultilineComment = true;
-        commentCloseLine = commentClosesLater(lines, lineIdx + 1);
-        cursor = line.length;
-        break;
-      }
-
-      // Plain text up to the next "`" or "%" is copied in one piece.
-      const next = nextSpecialIndex(line, cursor + 1, "`", "%");
-      lineResult += line.slice(cursor, next);
-      cursor = next;
     }
-
-    if (!inMultilineComment || lineResult.length > 0) {
-      output.push(lineResult);
-    }
+    if (newline === -1) break;
+    lineStart = newline + 1;
   }
+  return spans;
+}
 
-  return output.join("\n");
+/**
+ * Same-length stand-in for what `resolveEmbedReplacement` in parser.ts puts in
+ * place of an embed: an image embed becomes `![alt](url)`, anything else an
+ * alphanumeric placeholder token. The shape matters, not the exact URL: an
+ * image ends in `)` (so e.g. a following `http://` is still an autolink) and
+ * its alt text is parsed as Markdown. The alt is copied from the alias, or the
+ * target's base name when there is none (parser.ts uses the RESOLVED asset's
+ * base name there; only the characters, not the length, could differ).
+ */
+function embedStandIn(span: EmbedSpan): string {
+  const length = span.end - span.start;
+  const { rawTarget, rawAlias } = splitEmbedInner(span.inner);
+  if (!IMAGE_EXTENSIONS.has(getAssetExtension(rawTarget))) return "X".repeat(length);
+  const isDimensionAlias = typeof rawAlias === "string" && /^\d+(x\d+)?$/i.test(rawAlias);
+  const altBase =
+    rawAlias && !isDimensionAlias ? rawAlias : path.posix.basename(rawTarget.split("#")[0]);
+  const safeAlt = altBase.replace(/[\[\]]/g, "");
+  const alt = (isDimensionAlias ? `${safeAlt}|${rawAlias}` : safeAlt).slice(0, length - 5);
+  return `![${alt}](${"X".repeat(length - 5 - alt.length)})`;
+}
+
+/**
+ * The text the Markdown parser actually sees in parser.ts: every replaced
+ * embed becomes its same-length stand-in, so offsets still line up with `text`.
+ */
+function maskEmbeds(text: string, spans: EmbedSpan[]): string {
+  let out = "";
+  let pos = 0;
+  for (const span of spans) {
+    out += text.slice(pos, span.start) + embedStandIn(span);
+    pos = span.end;
+  }
+  return out + text.slice(pos);
+}
+
+/** One pass: drop every `%%` pair that is outside code in `text`'s own parse. */
+function stripWithCodeModel(text: string, maskEmbedSpans: boolean): string {
+  const embeds = maskEmbedSpans && text.includes("![[") ? findEmbedSpans(text) : [];
+  const masked = embeds.length === 0 ? text : maskEmbeds(text, embeds);
+  const codeRanges: Array<[number, number]> = [];
+  collectCodeRanges(masked, commentCodeModel.parse(masked) as SyntaxNode, codeRanges);
+  codeRanges.sort((a, b) => a[0] - b[0]);
+  const ranges = subtractRanges(codeRanges, embeds);
+
+  const cursor = { i: 0 };
+  let out = "";
+  let pos = 0;
+  for (;;) {
+    const open = nextCommentMarker(text, pos, ranges, cursor);
+    if (open === -1) return out + text.slice(pos);
+    out += text.slice(pos, open);
+    const close = nextCommentMarker(text, open + 2, ranges, cursor);
+    // Unclosed comment: fail closed and drop everything after it.
+    if (close === -1) return out;
+    pos = close + 2;
+  }
+}
+
+const MAX_STRIP_PASSES = 8;
+
+/**
+ * Repeats the pass until no `%%` outside code is left. Code ranges are
+ * computed on the text being cut, but removing a comment can change how the
+ * remainder parses (a fence closer, a lazy continuation or an autolink that
+ * now swallows a backtick), turning a `%%` that was code into plain text. The
+ * renderer parses the STRIPPED text, so only a fixed point is safe: then every
+ * remaining `%%` is code in the very text the renderer gets. Each pass that
+ * changes anything removes at least 2 characters, so this terminates; past
+ * the cap it fails closed from the first remaining `%%`.
+ */
+function stripToFixedPoint(text: string, maskEmbedSpans: boolean): string {
+  let current = text;
+  for (let pass = 0; pass < MAX_STRIP_PASSES; pass++) {
+    const next = stripWithCodeModel(current, maskEmbedSpans);
+    if (next === current || !next.includes("%%")) return next;
+    current = next;
+  }
+  const first = current.indexOf("%%");
+  return first === -1 ? current : current.slice(0, first);
+}
+
+export interface StripCommentsOptions {
+  /**
+   * Model `![[...]]` embeds as parser.ts replaces them (default `true`). Pass
+   * `false` for text that has already been through embed replacement: the
+   * renderer never replaces embeds again, so any `![[...]]` left there (the
+   * maxEmbeds fallback re-creates it from `!![[...]]`) is plain Markdown.
+   */
+  maskEmbeds?: boolean;
+}
+
+/**
+ * Strips Obsidian `%%...%%` comments (inline and multiline). What counts as
+ * code (fenced/indented blocks, inline code) is decided by the same remark
+ * parser and syntax extensions the renderer uses, so `%%` inside code is
+ * kept and a comment is never mistaken for code. An unclosed `%%` removes the
+ * rest of the text. CRLF becomes LF.
+ */
+export function stripObsidianComments(
+  rawContent: string,
+  options: StripCommentsOptions = {}
+): string {
+  const maskEmbedSpans = options.maskEmbeds ?? true;
+  const text = rawContent.includes("\r") ? rawContent.replace(/\r\n/g, "\n") : rawContent;
+  if (!text.includes("%%")) return text;
+
+  const key = (maskEmbedSpans ? "e:" : "p:") + createHash("sha1").update(text).digest("hex");
+  const cached = stripCache.get(key);
+  if (cached !== undefined) {
+    // Refresh recency.
+    stripCache.delete(key);
+    stripCache.set(key, cached);
+    return cached;
+  }
+  const result = stripToFixedPoint(text, maskEmbedSpans);
+  stripCache.set(key, result);
+  if (stripCache.size > STRIP_CACHE_LIMIT) {
+    stripCache.delete(stripCache.keys().next().value as string);
+  }
+  return result;
 }
 
 /**

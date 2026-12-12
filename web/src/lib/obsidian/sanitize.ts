@@ -161,6 +161,11 @@ function rehypeRestrictUrls() {
         if (isSameOriginPdfAssetSrc(p.src)) delete p.sandbox;
         else p.sandbox = String(p.src).trim().startsWith("/") ? IFRAME_SANDBOX_LOCAL : IFRAME_SANDBOX_HTTPS;
       }
+      if (child.type === "element" && child.tagName === "a" && props && props.target != null) {
+        const old = Array.isArray(props.rel) ? props.rel.map(String) : String(props.rel ?? "").split(/\s+/);
+        const tokens = old.filter((t) => t && t.toLowerCase() !== "opener");
+        props.rel = [...new Set([...tokens, "noopener", "noreferrer"])];
+      }
       if (child.type === "element" && props && isDataUrl(props.src)) {
         const keep = child.tagName === "img" && isDataImageUrl(props.src);
         if (!keep) delete props.src;

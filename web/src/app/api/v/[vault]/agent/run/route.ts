@@ -48,23 +48,47 @@ const SSE_HEADERS = {
   "X-Accel-Buffering": "no",
 };
 
-/** Streams `events` as SSE; `onCancel` runs when the client stops reading. */
-function sseStream(events: AsyncIterable<AgUiEvent>, onCancel: () => void): ReadableStream<Uint8Array> {
+/**
+ * Streams `events` as SSE; `onCancel` runs when the client stops reading.
+ * When `released` resolves (run slot freed: completion, timeout or abort) the
+ * stream closes at once, without waiting for a pending `next()`.
+ */
+export function sseStream(
+  events: AsyncIterable<AgUiEvent>,
+  onCancel: () => void,
+  released?: Promise<void>
+): ReadableStream<Uint8Array> {
   const it = events[Symbol.asyncIterator]();
   const encoder = new TextEncoder();
+  let closed = false;
+  const close = (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (closed) return;
+    closed = true;
+    try {
+      controller.close();
+    } catch {
+      // Already closed or cancelled.
+    }
+  };
   return new ReadableStream<Uint8Array>({
+    start(controller) {
+      void released?.then(() => close(controller));
+    },
     async pull(controller) {
       try {
         const { value, done } = await it.next();
-        if (done) controller.close();
+        if (closed) return;
+        if (done) close(controller);
         else controller.enqueue(encoder.encode(encodeSse(value)));
       } catch (error) {
+        if (closed) return;
         console.error("[agent/run] stream failed", error);
         onCancel();
-        controller.close();
+        close(controller);
       }
     },
     async cancel() {
+      closed = true;
       onCancel();
       await it.return?.();
     },
@@ -126,7 +150,7 @@ export function createRunPostHandler(
       // Aborted on client disconnect (request signal) or when the stream is cancelled.
       const disconnect = new AbortController();
       const onCancel = () => disconnect.abort();
-      let events: AsyncIterable<AgUiEvent>;
+      let events: ReturnType<typeof runAgent>;
       try {
         events = runAgent(
           { ...parsed.req, mentionBlock, vault },
@@ -139,7 +163,7 @@ export function createRunPostHandler(
       if (req.signal.aborted) onCancel();
       else req.signal.addEventListener("abort", onCancel, { once: true });
 
-      return new Response(sseStream(events, onCancel), { status: 200, headers: SSE_HEADERS });
+      return new Response(sseStream(events, onCancel, events.released), { status: 200, headers: SSE_HEADERS });
     } catch (error) {
       unstable_rethrow(error);
       console.error("[agent/run] request failed", error);

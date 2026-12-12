@@ -406,6 +406,27 @@
   @apply opacity-100;
 }
 
+/* Heading "copy section as Markdown" button */
+.obsidian-prose .obsidian-heading-copy {
+  @apply ml-2 inline-flex size-6 cursor-pointer items-center justify-center rounded align-middle text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100;
+}
+
+.obsidian-prose :is(h1, h2, h3, h4, h5, h6):hover > .obsidian-heading-copy {
+  @apply opacity-100;
+}
+
+@media (hover: none) {
+  .obsidian-prose .obsidian-heading-copy {
+    @apply opacity-60;
+  }
+}
+
+@media print {
+  .obsidian-prose .obsidian-heading-copy {
+    display: none;
+  }
+}
+
 /* Agent quote highlight (CSS Custom Highlight API + <mark> fallback) */
 :root {
   /* Obsidian-like purple accent, distinct from ==highlight== yellow */

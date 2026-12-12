@@ -1,8 +1,8 @@
 "use client";
 
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Wrench } from "lucide-react";
+import { ChevronRight, Copy, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -13,6 +13,7 @@ import { AttachmentChips } from "@/components/agent/attachment-chips";
 import { A2uiSurface } from "@/components/agent/a2ui/a2ui-surface";
 import { NoteProse } from "@/components/obsidian/note-prose";
 import { renderAnswer } from "@/lib/agent/client";
+import { copyText } from "@/lib/clipboard";
 import { renderAssistantMarkdown } from "@/lib/agent/markdown";
 import { noteHref } from "@/lib/obsidian/url";
 import type { ChatItem } from "@/stores/agent-store";
@@ -58,7 +59,8 @@ const AssistantText = memo(function AssistantText({
     if (!done || !text.trim()) return;
     const controller = new AbortController();
     void renderAnswer(vault, text, controller.signal).then((rendered) => {
-      if (rendered && !controller.signal.aborted) setNote({ text, html: rendered });
+      if (rendered && !controller.signal.aborted)
+        setNote({ text, html: rendered });
     });
     return () => controller.abort();
   }, [vault, text, done]);
@@ -69,6 +71,7 @@ const AssistantText = memo(function AssistantText({
         html={note.html}
         idPrefix={`chat-${id}`}
         className="agent-note"
+        variant="chat"
         onInternalLinkClick={(slug) => router.push(noteHref(vault, slug))}
       />
     );
@@ -91,6 +94,45 @@ const AssistantText = memo(function AssistantText({
   );
 });
 
+export const COPY_LABEL_RESET_MS = 1500;
+
+/** Copies an assistant answer's raw Markdown; the label confirms inline. */
+function CopyAnswerButton({ text }: { text: string }) {
+  const [label, setLabel] = useState<"Copy" | "Copied" | "Copy failed">("Copy");
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  async function copy() {
+    const ok = await copyText(text);
+    setLabel(ok ? "Copied" : "Copy failed");
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(
+      () => setLabel("Copy"),
+      COPY_LABEL_RESET_MS,
+    );
+  }
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        aria-label="Copy as Markdown"
+        title="Copy as Markdown"
+        className="-mt-1 self-start text-muted-foreground"
+        onClick={() => void copy()}
+      >
+        <Copy aria-hidden="true" />
+        {label}
+      </Button>
+      <span role="status" aria-live="polite" className="sr-only">
+        {label === "Copy" ? "" : label}
+      </span>
+    </>
+  );
+}
+
 /** One chat item. */
 export function ChatMessage({
   vault,
@@ -103,7 +145,10 @@ export function ChatMessage({
   switch (item.kind) {
     case "user":
       return (
-        <div data-chat-anchor={item.id} className="ml-6 scroll-mt-2 self-end rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs whitespace-pre-wrap break-words text-foreground">
+        <div
+          data-chat-anchor={item.id}
+          className="ml-6 scroll-mt-2 self-end rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs whitespace-pre-wrap break-words text-foreground"
+        >
           {item.text}
           {item.attachments?.length ? (
             <div className="mt-1 whitespace-normal">
@@ -113,7 +158,19 @@ export function ChatMessage({
         </div>
       );
     case "assistant":
-      return <AssistantText vault={vault} id={item.id} text={item.text} done={item.done} />;
+      return (
+        <>
+          <AssistantText
+            vault={vault}
+            id={item.id}
+            text={item.text}
+            done={item.done}
+          />
+          {item.done && item.text.trim() ? (
+            <CopyAnswerButton text={item.text} />
+          ) : null}
+        </>
+      );
     case "tool": {
       const preview = item.args.slice(0, TOOL_ARGS_PREVIEW_CHARS);
       return (

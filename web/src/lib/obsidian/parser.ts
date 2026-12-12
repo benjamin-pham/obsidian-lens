@@ -2,8 +2,6 @@ import path from "node:path";
 import rehypeKatex from "rehype-katex";
 import rehypePrettyCode from "rehype-pretty-code";
 import rehypeStringify from "rehype-stringify";
-import remarkGfm from "remark-gfm";
-import remarkMath from "remark-math";
 import remarkObsidianCallout from "remark-obsidian-callout";
 import remarkParse from "remark-parse";
 import remarkRehype from "remark-rehype";
@@ -12,8 +10,16 @@ import { unified } from "unified";
 import type { HeadingItem, ObsidianNote, ParsedNote, VaultIndex } from "./types";
 import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
 import { slugifyHeading } from "./heading-slug";
+import { KATEX_OPTIONS, remarkMathBudget } from "./math-budget";
 import { sanitizeRenderedHtml } from "./sanitize";
 import { assetHref, noteHref } from "./url";
+import {
+  findEmbedSpans,
+  getAssetExtension,
+  IMAGE_EXTENSIONS,
+  markdownSyntaxPlugins,
+  splitEmbedInner,
+} from "./vault-text";
 export type { HeadingItem, ParsedNote } from "./types";
 export { slugifyHeading };
 
@@ -48,6 +54,12 @@ export interface EmbedRenderContext {
   slices: Map<string, string | null>;
   stripped: Map<string, string>;
   limitHits: number;
+  /**
+   * When set (chat render), a note embed past the `embedsLeft` budget renders
+   * as a plain `[[link]]` instead of the limit notice. `capLinks` counts them.
+   */
+  capAsLink?: boolean;
+  capLinks?: number;
 }
 
 export function createEmbedRenderContext(): EmbedRenderContext {
@@ -161,6 +173,7 @@ async function renderBudgetedChild(
   const embedsBefore = ctx.embedsLeft;
   const bytesBefore = ctx.bytesLeft;
   const limitHitsBefore = ctx.limitHits;
+  const capLinksBefore = ctx.capLinks ?? 0;
   const childPromise = parseNoteMarkdown(content, note.slug, index, {
     depth: childDepth,
     visited: childVisited,
@@ -182,7 +195,11 @@ async function renderBudgetedChild(
 
   // Only memoize complete renders: a child truncated by the budget must not
   // be replayed where a fresh render could expand further.
-  if (!cached && ctx.limitHits === limitHitsBefore) {
+  if (
+    !cached &&
+    ctx.limitHits === limitHitsBefore &&
+    (ctx.capLinks ?? 0) === capLinksBefore
+  ) {
     ctx.memo.set(memoKey, childPromise);
     ctx.memoMeta.set(memoKey, {
       embeds: embedsBefore - ctx.embedsLeft,
@@ -236,18 +253,6 @@ export async function renderCanvasNoteNode(
   }
   return parsed.html;
 }
-
-const IMAGE_EXTENSIONS = new Set([
-  ".png",
-  ".jpg",
-  ".jpeg",
-  ".gif",
-  ".svg",
-  ".webp",
-  ".avif",
-  ".bmp",
-  ".ico",
-]);
 
 const VIDEO_EXTENSIONS = new Set([".mp4", ".webm"]);
 const AUDIO_EXTENSIONS = new Set([".mp3", ".wav", ".ogg"]);
@@ -456,25 +461,6 @@ export function extractBlockById(rawContent: string, rawBlockId: string): string
   return null;
 }
 
-function splitEmbedInner(rawInner: string): {
-  rawTarget: string;
-  rawAlias?: string;
-} {
-  const pipeIndex = rawInner.indexOf("|");
-  if (pipeIndex === -1) {
-    return { rawTarget: rawInner.trim() };
-  }
-  return {
-    rawTarget: rawInner.slice(0, pipeIndex).trim(),
-    rawAlias: rawInner.slice(pipeIndex + 1).trim(),
-  };
-}
-
-function getAssetExtension(rawTarget: string): string {
-  const targetWithoutHash = rawTarget.split("#")[0].trim();
-  return path.posix.extname(targetWithoutHash).toLowerCase();
-}
-
 export function resolveAssetPath(
   rawTarget: string,
   currentSlug: string,
@@ -665,6 +651,12 @@ async function resolveEmbedReplacement(
     return token;
   }
 
+  // Chat render: past the embed cap the embed degrades to an ordinary link.
+  if (ctx.capAsLink && ctx.limitHits === 0 && ctx.embedsLeft < 1) {
+    ctx.capLinks = (ctx.capLinks ?? 0) + 1;
+    return `[[${rawInner}]]`;
+  }
+
   // Budget pre-check before any slicing or rendering work.
   if (embedBudgetReached(ctx)) {
     return setEmbedLimit(placeholders, token, ctx);
@@ -759,105 +751,11 @@ async function resolveEmbedReplacement(
   return token;
 }
 
-async function replaceEmbedsInSegment(
-  segment: string,
-  currentSlug: string,
-  index: VaultIndex,
-  depth: number,
-  visited: Set<string>,
-  placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
-  ctx: EmbedRenderContext
-): Promise<string> {
-  const embedPattern = /!\[\[([^\]\r\n]+)\]\]/g;
-  let result = "";
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = embedPattern.exec(segment)) !== null) {
-    result += segment.slice(lastIndex, match.index);
-    const replacement = await resolveEmbedReplacement(
-      match[1],
-      currentSlug,
-      index,
-      depth,
-      visited,
-      placeholders,
-      ctx
-    );
-    result += replacement;
-    lastIndex = match.index + match[0].length;
-  }
-
-  result += segment.slice(lastIndex);
-  return result;
-}
-
-async function preprocessLineOutsideInlineCode(
-  line: string,
-  currentSlug: string,
-  index: VaultIndex,
-  depth: number,
-  visited: Set<string>,
-  placeholders: Map<string, { blockHtml: string; inlineHtml: string }>,
-  ctx: EmbedRenderContext
-): Promise<string> {
-  let result = "";
-  let cursor = 0;
-
-  while (cursor < line.length) {
-    const tickIndex = line.indexOf("`", cursor);
-    if (tickIndex === -1) {
-      result += await replaceEmbedsInSegment(
-        line.slice(cursor),
-        currentSlug,
-        index,
-        depth,
-        visited,
-        placeholders,
-        ctx
-      );
-      break;
-    }
-
-    if (tickIndex > cursor) {
-      result += await replaceEmbedsInSegment(
-        line.slice(cursor, tickIndex),
-        currentSlug,
-        index,
-        depth,
-        visited,
-        placeholders,
-        ctx
-      );
-    }
-
-    let tickCount = 0;
-    while (
-      tickIndex + tickCount < line.length &&
-      line[tickIndex + tickCount] === "`"
-    ) {
-      tickCount++;
-    }
-
-    const closingDelimiter = "`".repeat(tickCount);
-    const closeIndex = line.indexOf(closingDelimiter, tickIndex + tickCount);
-
-    if (closeIndex !== -1) {
-      const afterClose = closeIndex + tickCount;
-      if (afterClose >= line.length || line[afterClose] !== "`") {
-        result += line.slice(tickIndex, afterClose);
-        cursor = afterClose;
-        continue;
-      }
-    }
-
-    result += closingDelimiter;
-    cursor = tickIndex + tickCount;
-  }
-
-  return result;
-}
-
+/**
+ * Replaces `![[...]]` embeds with placeholders/images before Markdown parsing.
+ * Which embeds are replaced is decided by `findEmbedSpans`, shared with the
+ * comment stripper so it can mirror this rewrite (see `stripObsidianComments`).
+ */
 async function preprocessEmbeds(
   rawContent: string,
   currentSlug: string,
@@ -874,63 +772,26 @@ async function preprocessEmbeds(
     { blockHtml: string; inlineHtml: string }
   >();
 
-  const lines = rawContent.split(/\r?\n/);
-  const processedLines: string[] = [];
-
-  let activeFenceChar: "`" | "~" | null = null;
-  let activeFenceLen = 0;
-
-  for (const line of lines) {
-    const trimmedStart = line.replace(/^ {0,3}/, "");
-
-    if (activeFenceChar !== null) {
-      const fenceMatch = trimmedStart.match(/^(`{3,}|~{3,})\s*$/);
-      if (
-        fenceMatch &&
-        fenceMatch[1][0] === activeFenceChar &&
-        fenceMatch[1].length >= activeFenceLen
-      ) {
-        activeFenceChar = null;
-        activeFenceLen = 0;
-      }
-      processedLines.push(line);
-      continue;
-    }
-
-    const openFence = trimmedStart.match(/^(`{3,}|~{3,})(.*)$/);
-    if (openFence) {
-      const fence = openFence[1];
-      const infoString = openFence[2];
-      if (!(fence[0] === "`" && infoString.includes("`"))) {
-        activeFenceChar = fence[0] as "`" | "~";
-        activeFenceLen = fence.length;
-        processedLines.push(line);
-        continue;
-      }
-    }
-
-    if (!line.includes("![[")) {
-      processedLines.push(line);
-      continue;
-    }
-
-    processedLines.push(
-      await preprocessLineOutsideInlineCode(
-        line,
-        currentSlug,
-        index,
-        depth,
-        visited,
-        placeholders,
-        ctx
-      )
+  // Same output as the former split(/\r?\n/) ... join("\n").
+  const text = rawContent.replace(/\r\n/g, "\n");
+  let markdown = "";
+  let pos = 0;
+  for (const span of findEmbedSpans(text)) {
+    markdown += text.slice(pos, span.start);
+    markdown += await resolveEmbedReplacement(
+      span.inner,
+      currentSlug,
+      index,
+      depth,
+      visited,
+      placeholders,
+      ctx
     );
+    pos = span.end;
   }
+  markdown += text.slice(pos);
 
-  return {
-    markdown: processedLines.join("\n"),
-    placeholders,
-  };
+  return { markdown, placeholders };
 }
 
 function remarkEnhanceWikiLinks(index: VaultIndex) {
@@ -1375,10 +1236,20 @@ export async function parseNoteMarkdown(
   rawContent: string,
   currentSlug: string,
   index: VaultIndex,
-  options?: { depth?: number; visited?: Set<string>; ctx?: EmbedRenderContext }
+  options?: {
+    depth?: number;
+    visited?: Set<string>;
+    ctx?: EmbedRenderContext;
+    /** Cap on expanded note embeds (nested included); the rest become links. */
+    maxEmbeds?: number;
+  }
 ): Promise<ParsedNote> {
   const depth = options?.depth ?? 0;
   const ctx = options?.ctx ?? createEmbedRenderContext();
+  if (options?.maxEmbeds !== undefined) {
+    ctx.embedsLeft = Math.min(ctx.embedsLeft, options.maxEmbeds);
+    ctx.capAsLink = true;
+  }
   const visited = new Set(options?.visited ?? []);
   if (currentSlug) {
     visited.add(currentSlug);
@@ -1386,7 +1257,7 @@ export async function parseNoteMarkdown(
 
   const contentWithoutComments = stripObsidianComments(rawContent);
 
-  const { markdown, placeholders } = await preprocessEmbeds(
+  const { markdown: withEmbeds, placeholders } = await preprocessEmbeds(
     contentWithoutComments,
     currentSlug,
     index,
@@ -1394,6 +1265,16 @@ export async function parseNoteMarkdown(
     visited,
     ctx
   );
+  // Authoritative HTML guard: strip again on the exact text remark tokenizes.
+  // Embed replacement (decoded image alt, budget tokens, the maxEmbeds
+  // `[[...]]` fallback) can turn a `%%` that was code into plain text; the
+  // first strip only models embeds approximately. The first strip stays so
+  // comments never reach embed labels and so excerpt/search/export match.
+  // Placeholder tokens are `OBSIDIANEMBED<hex>ITEM<n>END`: no `%` or backtick.
+  // Embed masking is OFF here: embeds are never replaced again, so any
+  // `![[...]]` still in this text (the fallback turns `!![[n]]` into `![[n]]`)
+  // is plain Markdown to the renderer and must be modelled that way.
+  const markdown = stripObsidianComments(withEmbeds, { maskEmbeds: false });
 
   const headings: HeadingItem[] = [];
   const permalinks = [
@@ -1403,8 +1284,8 @@ export async function parseNoteMarkdown(
 
   const file = await unified()
     .use(remarkParse)
-    .use(remarkGfm)
-    .use(remarkMath)
+    .use([...markdownSyntaxPlugins])
+    .use(remarkMathBudget)
     .use(remarkWikiLink, {
       aliasDivider: "|",
       permalinks,
@@ -1421,7 +1302,7 @@ export async function parseNoteMarkdown(
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeCollapsibleCallouts)
     .use(() => rehypeRewriteRelativeImages(currentSlug, index))
-    .use(rehypeKatex)
+    .use(rehypeKatex, KATEX_OPTIONS)
     .use(rehypePreserveMermaidBeforePrettyCode)
     .use(rehypePrettyCode, {
       theme: {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __setBeforeVerifyHookForTest } from "@/lib/obsidian/safe-open";
 import { createAssetGetHandler, resolveSafeAssetPath } from "@/app/api/v/[vault]/assets/[...path]/route";
 import type { VaultIndex } from "@/lib/obsidian/types";
 import {
@@ -372,6 +373,31 @@ describe("secure vault asset API route", () => {
       expect((await get(["real.png"])).status).toBe(200);
       expect404(await get(["alias.png"]));
       expect404(await get(["linkdir", "inner.png"]));
+    });
+
+    it("returns 404 when the parent dir is an outside symlink that slipped past the realpath checks", async () => {
+      // Simulates the race: by open time `sub` points outside, while the
+      // earlier lexical/realpath checks (stubbed to the pre-swap answer) passed.
+      writeBinaryFixture(outsideDir, "pic.png", "OUTSIDE-SECRET");
+      fs.symlinkSync(outsideDir, path.join(fakeVaultDir, "sub"));
+      published = ["sub/pic.png"];
+      const lexical = path.join(fakeVaultDir, "sub", "pic.png");
+      const realRealpath = fs.promises.realpath.bind(fs.promises);
+      vi.spyOn(fs.promises, "realpath").mockImplementation((async (p: string) =>
+        p === lexical ? lexical : realRealpath(p)) as typeof fs.promises.realpath);
+      const realSync = fs.realpathSync;
+      vi.spyOn(fs, "realpathSync").mockImplementation(((p: string) =>
+        p === lexical ? lexical : realSync(p)) as typeof fs.realpathSync);
+      const hook = vi.fn();
+      __setBeforeVerifyHookForTest(hook);
+      try {
+        const res = await get(["sub", "pic.png"]);
+        expect404(res);
+        expect(await res.text()).not.toContain("OUTSIDE-SECRET");
+        expect(hook).toHaveBeenCalled();
+      } finally {
+        __setBeforeVerifyHookForTest(null);
+      }
     });
 
     it("returns 404 for NTFS-style trailing dot/space names and colons", async () => {

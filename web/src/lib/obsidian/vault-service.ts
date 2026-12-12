@@ -321,11 +321,9 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
     if (!result) {
       result = fs.promises.lstat(path.join(root, ...prefix.split("/"))).then(
         (st) => st.isDirectory(),
-        (error) => {
-          const code = errCode(error);
-          if (code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM") return false;
-          throw error;
-        }
+        // Any error means "not a usable real dir". The vault root is never
+        // checked here (prefixes are non-empty), so it cannot fail a round.
+        () => false
       );
       memo.set(prefix, result);
     }
@@ -351,8 +349,12 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
       st = await fs.promises.lstat(path.join(root, ...p.split("/")));
     } catch (error) {
       const code = errCode(error);
-      // EACCES/EPERM: unreadable counts as gone, consistent with the scan skip.
-      if (code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM") {
+      // Unreadable counts as gone, consistent with the scan skip. Only the
+      // vault root itself (p === "") may still fail the round.
+      if (
+        code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM" ||
+        p !== ""
+      ) {
         return { kind: "gone", path: p };
       }
       throw error;
@@ -364,7 +366,7 @@ export function createVaultIndexService(options: VaultIndexServiceOptions): Vaul
         return { kind: "dir", path: p, files: await scanVaultFiles(root, p) };
       } catch (error) {
         const code = errCode(error);
-        if (code === "EACCES" || code === "EPERM") return { kind: "gone", path: p };
+        if (code === "EACCES" || code === "EPERM" || p !== "") return { kind: "gone", path: p };
         throw error;
       }
     }

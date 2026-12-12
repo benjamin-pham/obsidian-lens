@@ -1,6 +1,7 @@
 import { LIMITS } from "@/lib/agent/config";
 import { splitSections } from "@/lib/agent/sections";
 import { getBacklinksForSlug, getNoteBySlug, getOutgoingLinksForSlug } from "@/lib/obsidian/vault";
+import { publishedBody } from "@/lib/obsidian/note-markdown";
 import { searchVault } from "@/lib/obsidian/search";
 import type { ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
 
@@ -84,7 +85,7 @@ export function searchTool(index: VaultIndex, query: string, limit?: number) {
 function describe(note: ObsidianNote): string {
   const d = note.description?.trim() || (typeof note.frontmatter?.description === "string" ? note.frontmatter.description.trim() : "");
   if (d) return clip(d, LIMITS.snippetChars);
-  const body = note.rawContent
+  const body = publishedBody(note)
     .replace(/^#{1,6}\s.*$/gm, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -132,22 +133,23 @@ export function outline(index: VaultIndex, ref: string) {
     slug: note.slug,
     title: note.title,
     frontmatter: note.frontmatter,
-    sections: splitSections(note.rawContent).map((s) => ({ key: s.key, heading: s.heading, level: s.level, chars: s.chars })),
+    sections: splitSections(publishedBody(note)).map((s) => ({ key: s.key, heading: s.heading, level: s.level, chars: s.chars })),
   };
 }
 
 export function readSection(index: VaultIndex, ref: string, ledger: ReadLedger, sectionKey?: string) {
   const note = resolveNote(index, ref);
-  let text = note.rawContent;
+  const body = publishedBody(note);
+  let text = body;
   let key: string | null = null;
   if (sectionKey !== undefined && sectionKey !== "") {
-    const sections = splitSections(note.rawContent);
+    const sections = splitSections(publishedBody(note));
     const s = sections.find((x) => x.key === sectionKey);
     if (!s) {
       throw new ToolError("bad_args", `Unknown section "${sectionKey}". Valid keys: ${sections.map((x) => x.key).join(", ")}`);
     }
     key = s.key;
-    text = note.rawContent.slice(s.start, s.end);
+    text = body.slice(s.start, s.end);
   }
   const ledgerKey = `${note.slug}#${key ?? ""}`;
   if (ledger.seen.has(ledgerKey)) {

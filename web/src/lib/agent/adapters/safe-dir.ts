@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 
 export interface PrivateDirPlan {
-  /** Trusted existing directory (not checked), e.g. `os.tmpdir()`. */
+  /** Trusted directory (not permission-checked), e.g. the user state dir; created if missing. */
   base: string;
   /** Directories created under `base`, each one verified. */
   segments: string[];
@@ -11,15 +11,24 @@ export interface PrivateDirPlan {
 
 /**
  * Where an app-owned directory lives. With an env override only the leaf is
- * created and verified (its parent is the operator's choice); by default the
- * whole chain under the shared `os.tmpdir()` is verified.
+ * created and verified (its parent is the operator's choice). By default it is
+ * under the server user's state dir (`$XDG_STATE_HOME` if absolute, else
+ * `~/.local/state`) and never the shared `os.tmpdir()`, where another local
+ * user could pre-create it. The state dir itself is trusted (not checked); the
+ * `obsidian-web/...` chain below it is verified.
  */
-export function privateDirPlan(override: string | undefined, defaults: string[]): PrivateDirPlan {
+export function privateDirPlan(
+  override: string | undefined,
+  defaults: string[],
+  env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
+): PrivateDirPlan {
   if (override) {
     const abs = path.resolve(override);
     return { base: path.dirname(abs), segments: [path.basename(abs)] };
   }
-  return { base: os.tmpdir(), segments: defaults };
+  const xdg = env.XDG_STATE_HOME;
+  const base = xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), ".local", "state");
+  return { base, segments: ["obsidian-web", ...defaults] };
 }
 
 export function planPath(plan: PrivateDirPlan): string {
@@ -41,6 +50,7 @@ export async function ensurePrivateDir(
   opts: { forbid?: string[]; uid?: number } = {},
 ): Promise<string> {
   const uid = opts.uid ?? process.getuid?.();
+  await mkdir(plan.base, { recursive: true, mode: 0o700 });
   let dir = plan.base;
   for (const seg of plan.segments) {
     dir = path.join(dir, seg);

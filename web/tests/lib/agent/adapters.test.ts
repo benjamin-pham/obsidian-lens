@@ -1,7 +1,10 @@
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { type ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import type { ProcessTracker } from "@/lib/agent/process-tracker";
 import {
   CLAUDE_ALLOWED_TOOLS,
   buildClaudeOptions,
@@ -626,9 +629,9 @@ describe("ensurePrivateDir", () => {
       base: "/srv/app",
       segments: ["codex-home"],
     });
-    expect(privateDirPlan(undefined, ["vault-agent", "codex-home"])).toEqual({
-      base: os.tmpdir(),
-      segments: ["vault-agent", "codex-home"],
+    expect(privateDirPlan(undefined, ["vault-agent", "codex-home"], { XDG_STATE_HOME: "/s" })).toEqual({
+      base: "/s",
+      segments: ["obsidian-web", "vault-agent", "codex-home"],
     });
   });
 
@@ -776,5 +779,114 @@ describe("tripwire: built-in tools abort the run", () => {
     expect(events[1]).toMatchObject({ code: "forbidden_tool" });
     expect(pulledAfter).toBe(false);
     expect(closed).toBe(true);
+  });
+});
+
+describe("adapters and the process tracker", () => {
+  const children: ChildProcess[] = [];
+  afterEach(() => {
+    for (const c of children.splice(0)) {
+      if (c.exitCode === null && c.signalCode === null) {
+        try {
+          c.kill("SIGKILL");
+        } catch {}
+      }
+    }
+  });
+  const recorder = () => {
+    const tracked: ChildProcess[] = [];
+    const cleanups: Promise<unknown>[] = [];
+    const processes: ProcessTracker = {
+      track: (c) => void tracked.push(c),
+      trackCleanup: (p) => void cleanups.push(p),
+      killAndWait: async () => {},
+    };
+    return { processes, tracked, cleanups };
+  };
+
+  it("claude: spawnClaudeCodeProcess spawns the CLI and tracks the child", async () => {
+    const { processes, tracked } = recorder();
+    const o = buildClaudeOptions(runInput({ processes }), { abortController: new AbortController(), cwd: TEST_DIR });
+    expect(typeof o.spawnClaudeCodeProcess).toBe("function");
+    const child = o.spawnClaudeCodeProcess!({
+      command: process.execPath,
+      args: ["-e", `process.stdout.write("hi\\n");setInterval(()=>{},1e3)`],
+      cwd: TEST_DIR,
+      env: { PATH: process.env.PATH },
+      signal: new AbortController().signal,
+    }) as ChildProcess;
+    children.push(child);
+    expect(tracked).toEqual([child]);
+    expect(child.stdin).toBeTruthy();
+    const [chunk] = (await once(child.stdout!, "data")) as [Buffer];
+    expect(chunk.toString()).toBe("hi\n");
+  });
+
+  it("claude: an abort during the private-dir setup means query() is never called", async () => {
+    let queried = false;
+    const adapter = createClaudeAdapter({
+      env: { AGENT_CLAUDE_CWD: path.join(TEST_DIR, "claude-cwd-abort") },
+      query: () => {
+        queried = true;
+        return (async function* () {})();
+      },
+    });
+    const ac = new AbortController();
+    const it = adapter.run(runInput({ signal: ac.signal }))[Symbol.asyncIterator]();
+    const first = it.next(); // runs up to the ensurePrivateDir await
+    ac.abort();
+    expect(await first).toEqual({ done: true, value: undefined });
+    expect(queried).toBe(false);
+  });
+
+  it("codex: an abort during the private-dir setup means no Codex instance is created", async () => {
+    let created = false;
+    const adapter = createCodexAdapter({
+      env: { AGENT_CODEX_HOME: path.join(TEST_DIR, "codex-home-abort") },
+      readUserConfig: () => ({ ok: true, config: user }),
+      createCodex: () => {
+        created = true;
+        throw new Error("must not be called");
+      },
+    });
+    const ac = new AbortController();
+    const it = adapter.run(runInput({ signal: ac.signal }))[Symbol.asyncIterator]();
+    const first = it.next();
+    ac.abort();
+    expect(await first).toEqual({ done: true, value: undefined });
+    expect(created).toBe(false);
+  });
+
+  it("codex: the tracked cleanup settles only after the SDK event stream has unwound", async () => {
+    const { processes, cleanups } = recorder();
+    let streamClosed = false;
+    const thread = {
+      id: UUID_V7,
+      runStreamed: async () => ({
+        events: (async function* () {
+          try {
+            yield { type: "thread.started", thread_id: UUID_V7 };
+            await new Promise(() => {});
+          } finally {
+            streamClosed = true;
+          }
+        })(),
+      }),
+    };
+    const adapter = createCodexAdapter({
+      env: { AGENT_CODEX_HOME: path.join(TEST_DIR, "codex-home-cleanup") },
+      readUserConfig: () => ({ ok: true, config: user }),
+      createCodex: () => ({ startThread: () => thread, resumeThread: () => thread }),
+    });
+    const it = adapter.run(runInput({ processes }))[Symbol.asyncIterator]();
+    expect((await it.next()).value).toMatchObject({ type: "session" });
+    expect(cleanups).toHaveLength(1);
+    let settled = false;
+    void cleanups[0].then(() => (settled = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(settled).toBe(false);
+    await it.return?.(undefined);
+    await cleanups[0];
+    expect(streamClosed).toBe(true);
   });
 });

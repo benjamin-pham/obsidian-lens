@@ -1,4 +1,5 @@
 import { VAULT_TOOL_NAMES } from "@/lib/agent/mcp-server";
+import type { ProcessTracker } from "@/lib/agent/process-tracker";
 
 export interface EngineRunInput {
   model: string;
@@ -18,6 +19,8 @@ export interface EngineRunInput {
    * session from the same cwd (spike 2).
    */
   cwd: string;
+  /** The run's CLI processes: the runner frees the slot only after they have exited. */
+  processes?: ProcessTracker;
 }
 
 /** `forbidden_tool`: the CLI used a tool other than our vault MCP tools (tripwire; run aborted). */

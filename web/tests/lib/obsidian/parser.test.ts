@@ -300,7 +300,7 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).toContain("graph TD;");
   });
 
-  it("strips inline and multiline %%comments%% outside code without swallowing fences on unclosed %%", async () => {
+  it("strips inline and multiline %%comments%% outside code; an unclosed %% hides the rest of the note, including later fences (fail closed)", async () => {
     const index = makeIndex([]);
     const result = await parseNoteMarkdown(
       [
@@ -327,7 +327,8 @@ describe("parseNoteMarkdown", () => {
     expect(result.html).not.toContain("multiline secret");
     expect(result.html).not.toContain("unclosed comment");
     expect(result.html).toContain("%%literal-inline%%");
-    expect(result.html).toContain("%%literal-fence%%");
+    expect(result.html).not.toContain("literal-fence");
+    expect(result.html).not.toContain("const keep");
   });
 
   it("renders ==highlights== outside code blocks and inline code", async () => {
@@ -785,5 +786,27 @@ describe("embed expansion budget and token safety (F4)", () => {
     expect(result.html).not.toContain("embed-limit");
     expect(result.html).not.toContain("obsidian-embed-cycle");
     expect(result.html).not.toMatch(/cycle/i);
+  });
+});
+
+describe("parseNoteMarkdown maxEmbeds option", () => {
+  const leaf = makeNote("Leaf", "LEAFMARK");
+  const count = (html: string) => html.match(/LEAFMARK/g)?.length ?? 0;
+
+  it("expands all embeds when maxEmbeds is not given", async () => {
+    const root = makeNote("Root", Array.from({ length: 20 }, () => "![[Leaf]]").join("\n\n"));
+    const result = await parseNoteMarkdown(root.rawContent, "Root", makeIndex([leaf, root]));
+    expect(count(result.html)).toBe(20);
+  });
+
+  it("renders embeds past maxEmbeds as plain links, counting nested embeds", async () => {
+    const mid = makeNote("Mid", "![[Leaf]]\n\n![[Leaf]]\n\n![[Leaf]]");
+    const root = makeNote("Root", "![[Mid]]\n\n![[Mid]]\n\n![[Mid]]");
+    const result = await parseNoteMarkdown(root.rawContent, "Root", makeIndex([leaf, mid, root]), {
+      maxEmbeds: 5,
+    });
+    // Mid(1) + 3 Leaf(4) + Mid(5) + first Leaf of 2nd Mid is over the cap.
+    expect(count(result.html)).toBe(3);
+    expect(result.html).toContain('href="/v/demo/notes/Leaf"');
   });
 });

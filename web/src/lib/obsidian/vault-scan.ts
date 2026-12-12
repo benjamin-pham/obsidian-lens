@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { openWithinRoot } from "./safe-open";
 import { parseVaultEntry, type VaultEntry } from "./vault-entry";
 import { normalizeUnicode } from "./vault-text";
 
@@ -29,11 +30,12 @@ function warnOversizedOnce(relPath: string): void {
 
 const unreadableDirWarned = new Set<string>();
 
-function warnUnreadableDirOnce(relDir: string): void {
-  if (unreadableDirWarned.has(relDir)) return;
+function warnUnreadableDirOnce(relDir: string, code?: string, kind: "directory" | "file" = "directory"): void {
+  const key = `${kind}:${relDir}`;
+  if (unreadableDirWarned.has(key)) return;
   if (unreadableDirWarned.size >= MAX_OVERSIZED_WARNED) unreadableDirWarned.clear();
-  unreadableDirWarned.add(relDir);
-  console.warn(`[vault] skipping unreadable directory: ${relDir}`);
+  unreadableDirWarned.add(key);
+  console.warn(`[vault] skipping unreadable ${kind}: ${relDir}${code ? ` (${code})` : ""}`);
 }
 
 function errCode(error: unknown): string | undefined {
@@ -90,9 +92,10 @@ export async function scanVaultFiles(root: string, under?: string): Promise<Scan
         if (first) return [];
         continue;
       }
-      // An unreadable subdirectory must not fail the whole scan; the root still does.
-      if ((code === "EACCES" || code === "EPERM") && !first) {
-        warnUnreadableDirOnce(segments.join("/"));
+      // Any unreadable subdirectory (EACCES, ENAMETOOLONG, EIO, ...) must not
+      // fail the whole scan; the root still does.
+      if (!first) {
+        warnUnreadableDirOnce(segments.join("/"), code);
         continue;
       }
       throw error;
@@ -124,8 +127,11 @@ export async function scanVaultFiles(root: string, under?: string): Promise<Scan
         };
         return file;
       } catch (error) {
-        if (errCode(error) === "ENOENT") return null;
-        throw error;
+        const code = errCode(error);
+        if (code === "ENOENT") return null;
+        // One unreadable file must not freeze the index: skip it, warn once.
+        warnUnreadableDirOnce([...segments, name].join("/"), code, "file");
+        return null;
       }
     });
     for (const f of scanned) if (f) files.push(f);
@@ -183,11 +189,19 @@ export async function readVaultEntryReusing(
     if (!lower.endsWith(".md") && !lower.endsWith(".canvas")) {
       return { entry: parseVaultEntry(file.relPath, null, file.diskPath) };
     }
-    const fullPath = path.join(path.resolve(root), ...file.diskPath.split("/"));
     // Size is checked on the opened handle (not the scanned/probed stat) and
     // the content read from that same handle, so a file that grew past the
-    // cap after the stat is still skipped.
-    const handle = await fs.promises.open(fullPath, "r");
+    // cap after the stat is still skipped. The open is confined to the real
+    // vault root (no leaf symlink, no escaping parent symlink).
+    const handle = await openWithinRoot(await fs.promises.realpath(path.resolve(root)), file.diskPath);
+    if (!handle) {
+      // A vanished file is silent (as before); anything else was refused.
+      const gone = await fs.promises
+        .lstat(path.join(path.resolve(root), ...file.diskPath.split("/")))
+        .then(() => false, (e) => errCode(e) === "ENOENT");
+      if (!gone) warnOnce(file, new Error("not within vault root"));
+      return { entry: null };
+    }
     let content: string;
     try {
       if ((await handle.stat()).size > MAX_SOURCE_BYTES) {

@@ -22,3 +22,31 @@ export async function copyText(text: string): Promise<boolean> {
     textarea.remove();
   }
 }
+
+/**
+ * Copies text that is still being produced (e.g. fetched). The clipboard write
+ * starts synchronously with a Promise-backed ClipboardItem so Safari keeps the
+ * click's user activation; otherwise, or when that write is refused, it falls
+ * back to `copyText` with the same text. Never throws.
+ */
+export async function copyTextAsync(getText: () => Promise<string>): Promise<boolean> {
+  const textPromise = getText();
+  textPromise.catch(() => {});
+
+  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+    const blobPromise = textPromise.then((text) => new Blob([text], { type: "text/plain" }));
+    blobPromise.catch(() => {});
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blobPromise })]);
+      return true;
+    } catch {
+      // Fall through: the write was refused or the text could not be produced.
+    }
+  }
+
+  try {
+    return await copyText(await textPromise);
+  } catch {
+    return false;
+  }
+}

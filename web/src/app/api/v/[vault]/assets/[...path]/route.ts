@@ -10,6 +10,7 @@ import {
   type VaultDirResolver,
   type VaultIndexLoader,
 } from "@/lib/obsidian/vault-api";
+import { openWithinRoot } from "@/lib/obsidian/safe-open";
 import { getVaultIndex, resolveVaultDir } from "@/lib/obsidian/vault-registry";
 
 const MIME_TYPES: Record<string, string> = {
@@ -274,15 +275,18 @@ export function createAssetGetHandler(
     }
     if (isUnsafeRealPath(realVaultRoot, realTarget)) return notFound();
 
-    let handle: fs.promises.FileHandle;
+    // Open relative to the real root and re-verify the opened file's real
+    // location, closing the window between the realpath checks and the open.
+    let handle: fs.promises.FileHandle | null;
     try {
-      handle = await fs.promises.open(
-        /*turbopackIgnore: true*/ lexicalPath,
-        fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW
+      handle = await openWithinRoot(
+        realVaultRoot,
+        path.relative(vaultRoot, lexicalPath).split(path.sep).join("/")
       );
     } catch {
       return notFound();
     }
+    if (!handle) return notFound();
 
     let stat: fs.Stats;
     try {

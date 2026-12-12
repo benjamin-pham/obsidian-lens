@@ -1,5 +1,5 @@
 import { unstable_rethrow } from "next/navigation";
-import { agentEnabled } from "@/lib/agent/config";
+import { agentEnabled, LIMITS } from "@/lib/agent/config";
 import { filterChatHtml } from "@/lib/agent/note-html";
 import {
   BodyTooLargeError,
@@ -28,9 +28,11 @@ export const MAX_RENDER_BYTES = 65_536;
 type RenderContext = { params: Promise<{ vault: string }> };
 
 export function createRenderPostHandler(
-  deps: { load?: VaultIndexLoader } = {}
+  deps: { load?: VaultIndexLoader; maxConcurrent?: number } = {}
 ): (req: Request, ctx: RenderContext) => Promise<Response> {
   const load = deps.load ?? getVaultIndex;
+  const maxConcurrent = deps.maxConcurrent ?? LIMITS.maxConcurrentRenders;
+  let active = 0;
 
   return async function POST(req: Request, ctx: RenderContext): Promise<Response> {
     try {
@@ -48,27 +50,35 @@ export function createRenderPostHandler(
         throw error;
       }
 
-      const vault = vaultFromRouteParam(raw);
-      if (vault === null) return vaultNotFoundResponse();
-      let index;
+      if (active >= maxConcurrent) return json(429, { error: "busy" });
+      active += 1;
       try {
-        index = await load(vault);
-      } catch (error) {
-        if (isVaultNotFound(error)) return vaultNotFoundResponse();
-        throw error;
-      }
+        const vault = vaultFromRouteParam(raw);
+        if (vault === null) return vaultNotFoundResponse();
+        let index;
+        try {
+          index = await load(vault);
+        } catch (error) {
+          if (isVaultNotFound(error)) return vaultNotFoundResponse();
+          throw error;
+        }
 
-      let body: unknown;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        return json(400, { error: "invalid_json" });
-      }
-      const markdown = (body as { markdown?: unknown } | null)?.markdown;
-      if (typeof markdown !== "string") return json(400, { error: "invalid_markdown" });
+        let body: unknown;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return json(400, { error: "invalid_json" });
+        }
+        const markdown = (body as { markdown?: unknown } | null)?.markdown;
+        if (typeof markdown !== "string") return json(400, { error: "invalid_markdown" });
 
-      const parsed = await parseNoteMarkdown(markdown, "", index);
-      return json(200, { html: filterChatHtml(parsed.html, vault) });
+        const parsed = await parseNoteMarkdown(markdown, "", index, {
+          maxEmbeds: LIMITS.maxChatEmbeds,
+        });
+        return json(200, { html: filterChatHtml(parsed.html, vault) });
+      } finally {
+        active -= 1;
+      }
     } catch (error) {
       unstable_rethrow(error);
       console.error("[agent/render] failed", error);

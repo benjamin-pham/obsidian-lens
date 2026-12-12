@@ -2,7 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { spawn, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/agent/mcp-ownership", () => ({ ensureMcpOwnership: async () => ({ ok: true }) }));
 import { buildVaultIndex } from "@/lib/obsidian/vault";
 import type { VaultIndex } from "@/lib/obsidian/types";
 import { CUSTOM_AGENT_TRAIL, EventType, type AgUiEvent } from "@/lib/agent/ag-ui";
@@ -193,18 +197,21 @@ describe("runAgent", () => {
       yield { type: "text", delta: "a" };
       await waitAbort(input.signal);
     }, registry);
-    const it = runAgent(request(), {
+    const run = runAgent(request(), {
       registry,
       adapters: { claude: adapter, codex: adapter },
       engines: ENGINES,
       signal: client.signal,
-    })[Symbol.asyncIterator]();
+    });
+    const it = run[Symbol.asyncIterator]();
     expect((await it.next()).value).toMatchObject({ type: EventType.RUN_STARTED });
     expect((await it.next()).value).toMatchObject({ type: EventType.TEXT_MESSAGE_START });
     expect(() => registry.create("t")).toThrow(BusyError);
 
     client.abort();
     expect(inputs[0].signal.aborted).toBe(true);
+    // The slot is freed once the run's CLI processes have exited (none here), without draining the stream.
+    await run.released;
     expect(registry.byToken(inputs[0].mcp.token)).toBeUndefined();
     const next = registry.create("t"); // slot already free, before the stream is drained
     registry.finish(next.id);
@@ -332,5 +339,167 @@ describe("parseRunRequest", () => {
     expect(err({ ...base, runId: "" })).toBe("invalid_run_id");
     expect(err({ ...base, threadId: "t".repeat(129) })).toBe("invalid_thread_id");
     expect(err({ ...base, engine: "codex", model: "gpt-6.1-sol" })).toBe("chưa cài codex");
+  });
+});
+
+describe("runAgent MCP ownership", () => {
+  it("fails the run before the adapter when the MCP callback is not this server, and frees the slot", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter, inputs } = fake(async function* () {
+      yield { type: "text", delta: "x" };
+    }, registry);
+    const evs = await collect(
+      runAgent(request(), {
+        registry,
+        adapters: { claude: adapter, codex: adapter },
+        engines: ENGINES,
+        signal: new AbortController().signal,
+        ensureMcp: async () => ({ ok: false, reason: "MCP callback không trỏ về chính server" }),
+      })
+    );
+    expect(inputs).toHaveLength(0);
+    const last = evs[evs.length - 1] as { type: string; message?: string };
+    expect(last.type).toBe(EventType.RUN_ERROR);
+    expect(last.message).toContain("MCP callback");
+    expect(() => registry.create("t")).not.toThrow();
+  });
+});
+
+describe("runAgent run-slot lifecycle follows the CLI child processes", () => {
+  /** Stub CLI: on SIGTERM it keeps running for 1 s, then exits. Prints "ready" once the handler is set. */
+  const STUB = `process.on("SIGTERM",()=>setTimeout(()=>process.exit(0),1000));setInterval(()=>{},1e3);process.stdout.write("ready\\n");`;
+  const children: ChildProcess[] = [];
+  afterEach(() => {
+    for (const c of children.splice(0)) {
+      if (c.exitCode === null && c.signalCode === null) {
+        try {
+          c.kill("SIGKILL");
+        } catch {}
+      }
+    }
+  });
+  const alive = (pid: number | undefined) => {
+    if (pid === undefined) return false;
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it("cancel loops never exceed maxConcurrent live children", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 2 });
+    let onReady: () => void = () => {};
+    const { adapter } = fake(async function* (input) {
+      const child = spawn(process.execPath, ["-e", STUB], { stdio: ["ignore", "pipe", "inherit"] });
+      children.push(child);
+      input.processes?.track(child);
+      await once(child.stdout!, "data");
+      onReady();
+      yield { type: "text", delta: "x" };
+      await waitAbort(input.signal);
+    }, registry);
+
+    let maxAlive = 0;
+    for (let i = 0; i < 6; i++) {
+      const client = new AbortController();
+      const ready = new Promise<void>((r) => (onReady = r));
+      let it: ReturnType<typeof runAgent>;
+      expect(() => {
+        it = runAgent(request({ runId: `r${i}` }), {
+          registry,
+          adapters: { claude: adapter, codex: adapter },
+          engines: ENGINES,
+          signal: client.signal,
+        });
+      }).not.toThrow();
+      maxAlive = Math.max(maxAlive, children.filter((c) => alive(c.pid)).length);
+      const drained = collect(it!);
+      await ready;
+      client.abort();
+      await it!.released;
+      await drained;
+    }
+    expect(children).toHaveLength(6);
+    expect(maxAlive).toBeLessThanOrEqual(2);
+  }, 30_000);
+
+  it("timeout frees the slot while the consumer is paused", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    const { adapter } = fake(async function* () {
+      yield { type: "text", delta: "x" };
+      await new Promise(() => {}); // hangs, ignores abort
+    }, registry);
+    const run = runAgent(request(), {
+      registry,
+      adapters: { claude: adapter, codex: adapter },
+      engines: ENGINES,
+      timeoutMs: 100,
+      signal: new AbortController().signal,
+    });
+    const iter = run[Symbol.asyncIterator]();
+    expect((await iter.next()).value).toMatchObject({ type: EventType.RUN_STARTED });
+    expect((await iter.next()).value).toMatchObject({ type: EventType.TEXT_MESSAGE_START });
+    // The consumer stops reading here.
+    await new Promise((r) => setTimeout(r, 200));
+    const next = registry.create("t");
+    registry.finish(next.id);
+    await expect(run.released).resolves.toBeUndefined();
+  });
+
+  it("a signal aborted before runAgent spawns nothing and still releases the slot", async () => {
+    const registry = new RunRegistry({ maxConcurrent: 1 });
+    let spawns = 0;
+    const { adapter } = fake(async function* (input) {
+      if (input.signal.aborted) return;
+      spawns++;
+      yield { type: "text", delta: "x" };
+    }, registry);
+    const client = new AbortController();
+    client.abort();
+    const run = runAgent(request(), {
+      registry,
+      adapters: { claude: adapter, codex: adapter },
+      engines: ENGINES,
+      signal: client.signal,
+    });
+    expect(run.released).toBeInstanceOf(Promise);
+    await run.released;
+    expect(() => registry.finish(registry.create("t").id)).not.toThrow();
+    const evs = await collect(run);
+    expect(evs.at(-1)).toMatchObject({ type: EventType.RUN_FINISHED, result: { aborted: true } });
+    expect(spawns).toBe(0);
+  });
+
+  it("a failing release from an abort or timeout is logged, not an unhandled rejection", async () => {
+    class ThrowingRegistry extends RunRegistry {
+      override finish(): void {
+        throw new Error("finish failed");
+      }
+    }
+    const registry = new ThrowingRegistry({ maxConcurrent: 1 });
+    const { adapter } = fake(async function* () {}, registry);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (r: unknown) => unhandled.push(r);
+    process.on("unhandledRejection", onUnhandled);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const client = new AbortController();
+      client.abort();
+      const run = runAgent(request(), {
+        registry,
+        adapters: { claude: adapter, codex: adapter },
+        engines: ENGINES,
+        signal: client.signal,
+      });
+      await run.released;
+      await new Promise((r) => setTimeout(r, 50));
+      expect(unhandled).toEqual([]);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("release failed"), expect.any(Error));
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      warn.mockRestore();
+    }
   });
 });

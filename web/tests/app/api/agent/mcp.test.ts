@@ -43,9 +43,22 @@ beforeEach(() => {
 });
 afterEach(() => registry.finish(run.id));
 
+it("rejects a rebound Host with 403 before bearer auth", async () => {
+  process.env.AGENT_ENABLED = "1";
+  const handler = createMcpPostHandler({ registry: new RunRegistry(), load: async () => index });
+  const run = { token: "x" };
+  const req = new Request("http://evil.example/api/agent/mcp", {
+    method: "POST",
+    headers: { host: "evil.example", "content-type": "application/json", authorization: `Bearer ${run.token}` },
+    body: "{}",
+  });
+  expect((await handler(req)).status).toBe(403);
+});
+
 let rpcId = 0;
 function rpc(method: string, params: unknown, token: string | null = run.token): Request {
   const headers: Record<string, string> = {
+    host: "127.0.0.1:3000",
     "content-type": "application/json",
     accept: "application/json, text/event-stream",
   };

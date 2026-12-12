@@ -95,7 +95,7 @@ describe("knowledge/guide vault integrity", () => {
       if (node.type === "file") {
         expect(
           Boolean(node.noteSlug || node.assetUrl),
-          `unresolved canvas file node ${node.id}: ${node.file}`
+          `unresolved canvas file node ${node.id}: ${node.filePath}`
         ).toBe(true);
       }
     }
@@ -109,10 +109,8 @@ describe("knowledge/guide vault integrity", () => {
   it("has zero orphan notes in the vault graph", () => {
     const connected = new Set<string>();
     for (const link of index.graph.links) {
-      const source = typeof link.source === "string" ? link.source : link.source.id;
-      const target = typeof link.target === "string" ? link.target : link.target.id;
-      connected.add(source);
-      connected.add(target);
+      connected.add(link.source);
+      connected.add(link.target);
     }
 
     const orphans = Object.keys(index.notesBySlug).filter(

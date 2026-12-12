@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Star, X } from "lucide-react";
+import { ClipboardCopy, Star, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { BacklinksList } from "@/components/obsidian/backlinks-list";
 import { NoteBreadcrumb } from "@/components/obsidian/note-breadcrumb";
 import { NoteProse } from "@/components/obsidian/note-prose";
 import { NoteProperties } from "@/components/obsidian/note-properties";
+import { useVault } from "@/components/obsidian/vault-context";
+import { CopiedToast } from "@/components/ui/copied-toast";
+import { copyNoteMarkdown } from "@/lib/obsidian/note-markdown-client";
 import { useMounted } from "@/lib/use-mounted";
 import type {
   BacklinkItem,
@@ -41,6 +44,18 @@ export function NoteReader({
 }: NoteReaderProps) {
   const proseRef = useRef<HTMLDivElement>(null);
   const mounted = useMounted();
+  const vault = useVault();
+  const [copyMessage, setCopyMessage] = useState<string | null>(null);
+  const dismissCopyMessage = useCallback(() => setCopyMessage(null), []);
+  /** Whole note, or one heading section when `section` is given. */
+  const copyMarkdown = useCallback(
+    (section?: string) => {
+      void copyNoteMarkdown(vault, note.slug, section).then((ok) =>
+        setCopyMessage(ok ? "Copied Markdown" : "Copy failed")
+      );
+    },
+    [vault, note.slug]
+  );
 
   const readableLineLength = useWorkspaceStore((s) => s.readableLineLength);
   const bookmarkedSlugs = useWorkspaceStore((s) => s.bookmarkedSlugs);
@@ -110,6 +125,17 @@ export function NoteReader({
           <h1 className="text-3xl font-bold tracking-tight text-foreground sm:text-4xl">
             {note.title}
           </h1>
+          <div className="mt-1 flex shrink-0 gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => copyMarkdown()}
+            aria-label="Copy as Markdown"
+            title="Copy as Markdown"
+          >
+            <ClipboardCopy className="size-4 text-muted-foreground" />
+          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -117,7 +143,6 @@ export function NoteReader({
             onClick={() => toggleBookmark(note.slug)}
             aria-label={isBookmarked ? "Remove bookmark" : "Bookmark note"}
             aria-pressed={isBookmarked}
-            className="mt-1 shrink-0"
           >
             <Star
               className={cn(
@@ -128,6 +153,7 @@ export function NoteReader({
               )}
             />
           </Button>
+          </div>
         </div>
         {note.description && (
           <p className="mt-2 text-base text-muted-foreground">
@@ -182,7 +208,9 @@ export function NoteReader({
         proseRef={proseRef}
         onProseClick={clearQuoteHighlight}
         onInternalLinkClick={onInternalLinkClick}
+        onCopySection={copyMarkdown}
       />
+      <CopiedToast message={copyMessage} onDone={dismissCopyMessage} />
 
       <section
         aria-labelledby="backlinks-heading"

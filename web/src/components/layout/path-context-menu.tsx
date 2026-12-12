@@ -6,6 +6,7 @@ import { useVault } from "@/components/obsidian/vault-context";
 import { CopiedToast } from "@/components/ui/copied-toast";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { copyText } from "@/lib/clipboard";
+import { copyNoteMarkdown } from "@/lib/obsidian/note-markdown-client";
 import { buildCopyPath, buildCopyUrl, buildWikiLink } from "@/lib/obsidian/path-menu";
 import type { TreeNode } from "@/lib/obsidian/types";
 import { usePathMenuStore } from "@/stores/path-menu-store";
@@ -26,11 +27,13 @@ export function PathContextMenu({ tree }: { tree: TreeNode[] }) {
     return () => window.removeEventListener("scroll", close, true);
   }, [open, close]);
 
-  async function copy(text: string, success: string) {
+  /** Closes the menu, then starts the copy inside the click gesture. */
+  async function run(start: () => Promise<boolean>, success: string) {
     close();
-    const copied = await copyText(text);
+    const copied = await start();
     setMessage(copied ? success : "Copy failed");
   }
+  const copy = (text: string, success: string) => run(() => copyText(text), success);
 
   return (
     <>
@@ -42,6 +45,9 @@ export function PathContextMenu({ tree }: { tree: TreeNode[] }) {
               {target?.kind === "file" && <>
                 <DropdownMenuItem onClick={() => void copy(buildCopyUrl(location.origin, vault, target), "Copied URL")}>Copy URL</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => void copy(buildWikiLink(target, index.basenameCounts), "Copied wiki-link")}>Copy wiki-link</DropdownMenuItem>
+                {target.fileKind === "note" && (
+                  <DropdownMenuItem onClick={() => void run(() => copyNoteMarkdown(vault, target.slug), "Copied Markdown")}>Copy as Markdown</DropdownMenuItem>
+                )}
               </>}
             </Menu.Popup>
           </Menu.Positioner>

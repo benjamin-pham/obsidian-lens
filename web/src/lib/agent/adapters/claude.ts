@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { query, type Options, type Query, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { UnsafeDirError, ensurePrivateDir, planPath, privateDirPlan, type PrivateDirPlan } from "@/lib/agent/adapters/safe-dir";
 import {
@@ -46,7 +47,7 @@ export const CLAUDE_CWD_FORBIDDEN = ["CLAUDE.md", ".mcp.json", ".claude"];
  * the same cwd, so this must not change between turns (spike 2).
  */
 export function claudeCwdPlan(env: Record<string, string | undefined> = process.env): PrivateDirPlan {
-  return privateDirPlan(env.AGENT_CLAUDE_CWD, ["vault-agent", "claude-cwd"]);
+  return privateDirPlan(env.AGENT_CLAUDE_CWD, ["vault-agent", "claude-cwd"], env);
 }
 
 export function claudeCwd(env: Record<string, string | undefined> = process.env): string {
@@ -91,6 +92,20 @@ export function buildClaudeOptions(
     includePartialMessages: true,
     abortController: extra.abortController,
     env: { ...claudeEnv(extra.env ?? process.env), [CLAUDE_MCP_TOKEN_ENV]: input.mcp.token },
+    // Our own spawn so the run's tracker holds the child: the run slot is freed only once it exits.
+    // `signal` is the SDK's forwarded signal (aborts after its stdin-EOF grace window).
+    // stderr is inherited: with a custom spawn the SDK reads only stdin/stdout, and an unread pipe could block the CLI.
+    spawnClaudeCodeProcess: (o) => {
+      const child = spawn(o.command, o.args, {
+        cwd: o.cwd,
+        env: o.env as NodeJS.ProcessEnv,
+        signal: o.signal,
+        stdio: ["pipe", "pipe", "inherit"],
+        windowsHide: true,
+      });
+      input.processes?.track(child);
+      return child;
+    },
     ...(input.sessionId ? { resume: input.sessionId } : {}),
   };
 }
@@ -280,6 +295,8 @@ export function createClaudeAdapter(deps: { query?: QueryFn; env?: Record<string
         yield { type: "error", message, code: "exit" };
         return;
       }
+      // Cancelled while the directory was being prepared: never start the CLI.
+      if (input.signal.aborted) return;
       const abortController = new AbortController();
       const onAbort = () => abortController.abort();
       input.signal.addEventListener("abort", onAbort, { once: true });

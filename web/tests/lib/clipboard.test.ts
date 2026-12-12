@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { copyText } from "@/lib/clipboard";
+import { copyText, copyTextAsync } from "@/lib/clipboard";
 
 afterEach(() => { vi.restoreAllMocks(); });
 function clipboard(value: unknown) { vi.spyOn(navigator, "clipboard", "get").mockReturnValue(value as Clipboard); }
@@ -38,5 +38,65 @@ describe("copyText", () => {
     execCommand(() => false);
     expect(await copyText("hello")).toBe(false);
     expect(document.querySelector("textarea")).toBeNull();
+  });
+});
+
+class FakeClipboardItem {
+  constructor(public items: Record<string, Promise<Blob>>) {}
+}
+function withClipboardItem(value: unknown) {
+  vi.stubGlobal("ClipboardItem", value);
+}
+
+describe("copyTextAsync", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("writes a ClipboardItem before the text resolves, holding a Promise<Blob>", async () => {
+    withClipboardItem(FakeClipboardItem);
+    const write = vi.fn().mockResolvedValue(undefined);
+    const writeText = vi.fn();
+    clipboard({ write, writeText });
+    let resolve!: (t: string) => void;
+    const pending = copyTextAsync(() => new Promise<string>((r) => { resolve = r; }));
+    expect(write).toHaveBeenCalledTimes(1);
+    resolve("# md");
+    expect(await pending).toBe(true);
+    const item = write.mock.calls[0][0][0] as FakeClipboardItem;
+    expect(await (await item.items["text/plain"]).text()).toBe("# md");
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("falls back to copyText with the same text when write rejects", async () => {
+    withClipboardItem(FakeClipboardItem);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    clipboard({ write: vi.fn().mockRejectedValue(new Error("denied")), writeText });
+    const getText = vi.fn(() => Promise.resolve("x"));
+    expect(await copyTextAsync(getText)).toBe(true);
+    expect(writeText).toHaveBeenCalledWith("x");
+    expect(getText).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses copyText when ClipboardItem is missing", async () => {
+    withClipboardItem(undefined);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    clipboard({ write: vi.fn(), writeText });
+    expect(await copyTextAsync(() => Promise.resolve("y"))).toBe(true);
+    expect(writeText).toHaveBeenCalledWith("y");
+  });
+
+  it("returns false without writing when getText rejects", async () => {
+    withClipboardItem(undefined);
+    const writeText = vi.fn();
+    clipboard({ writeText });
+    expect(await copyTextAsync(() => Promise.reject(new Error("404")))).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("returns false when write rejects because getText rejected", async () => {
+    withClipboardItem(FakeClipboardItem);
+    const writeText = vi.fn();
+    clipboard({ write: vi.fn().mockRejectedValue(new Error("aborted")), writeText });
+    expect(await copyTextAsync(() => Promise.reject(new Error("404")))).toBe(false);
+    expect(writeText).not.toHaveBeenCalled();
   });
 });

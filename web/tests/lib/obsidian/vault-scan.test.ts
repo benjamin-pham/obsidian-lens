@@ -6,6 +6,7 @@ import {
   mapWithConcurrency,
   readAllEntries,
   readVaultEntry,
+  readVaultEntryReusing,
   scanVaultFiles,
 } from "@/lib/obsidian/vault-scan";
 import { buildVaultIndex } from "@/lib/obsidian/vault";
@@ -69,6 +70,24 @@ describe("vault-scan", () => {
     expect(warn.mock.calls.map((c) => c[0])).toContain("[vault] skipping oversized file: grown.md");
     fs.writeFileSync(path.join(dir, "grown.md"), Buffer.alloc(5 * 1024 * 1024, 97));
     expect(await readVaultEntry(dir, file)).not.toBeNull();
+  });
+
+  it("readVaultEntry refuses a note whose parent dir became a symlink out of the root", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "vault-scan-out-"));
+    try {
+      fs.mkdirSync(path.join(dir, "sub"));
+      fs.writeFileSync(path.join(dir, "sub", "n.md"), "# inside");
+      fs.writeFileSync(path.join(outside, "n.md"), "# OUTSIDE");
+      const files = await scanVaultFiles(dir);
+      const file = files.find((f) => f.relPath === "sub/n.md")!;
+      fs.rmSync(path.join(dir, "sub"), { recursive: true });
+      fs.symlinkSync(outside, path.join(dir, "sub"));
+      expect((await readVaultEntryReusing(dir, file)).entry).toBeNull();
+      expect(warn).toHaveBeenCalled();
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   it("skips dot segments and symlinks; reports mtime and size", async () => {
