@@ -154,4 +154,40 @@ describe("runGit", () => {
     expect(gitErr.exitCode).not.toBe(0);
     expect(typeof gitErr.stderr).toBe("string");
   });
+
+  it("strips all ambient GIT_* env vars such as GIT_CONFIG_PARAMETERS and GIT_CEILING_DIRECTORIES", async () => {
+    const parentDir = await makeTempDir("git-runner-strip-");
+    const repoDir = path.join(parentDir, "repo");
+    await fs.mkdir(repoDir, { recursive: true });
+    await initGitRepo(repoDir);
+
+    const prevParams = process.env.GIT_CONFIG_PARAMETERS;
+    const prevCount = process.env.GIT_CONFIG_COUNT;
+    const prevKey = process.env.GIT_CONFIG_KEY_0;
+    const prevVal = process.env.GIT_CONFIG_VALUE_0;
+    const prevCeiling = process.env.GIT_CEILING_DIRECTORIES;
+
+    process.env.GIT_CONFIG_PARAMETERS = "'user.name'='AmbientOverride'";
+    process.env.GIT_CONFIG_COUNT = "1";
+    process.env.GIT_CONFIG_KEY_0 = "user.name";
+    process.env.GIT_CONFIG_VALUE_0 = "AmbientOverride";
+    process.env.GIT_CEILING_DIRECTORIES = parentDir;
+
+    try {
+      const userName = await runGit(repoDir, ["config", "--get", "user.name"]);
+      expect(userName.trim()).toBe("Test User");
+      expect(await assertVaultGitRepo(repoDir)).toBe(true);
+    } finally {
+      if (prevParams === undefined) delete process.env.GIT_CONFIG_PARAMETERS;
+      else process.env.GIT_CONFIG_PARAMETERS = prevParams;
+      if (prevCount === undefined) delete process.env.GIT_CONFIG_COUNT;
+      else process.env.GIT_CONFIG_COUNT = prevCount;
+      if (prevKey === undefined) delete process.env.GIT_CONFIG_KEY_0;
+      else process.env.GIT_CONFIG_KEY_0 = prevKey;
+      if (prevVal === undefined) delete process.env.GIT_CONFIG_VALUE_0;
+      else process.env.GIT_CONFIG_VALUE_0 = prevVal;
+      if (prevCeiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = prevCeiling;
+    }
+  });
 });
