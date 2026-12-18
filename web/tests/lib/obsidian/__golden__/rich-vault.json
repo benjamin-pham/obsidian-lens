@@ -305,45 +305,52 @@
       {
         "sourceSlug": "links/hub",
         "sourceTitle": "Link Hub",
-        "excerpt": "Suffix path: [[projects/alpha]] and [[archive/alpha]]."
+        "excerpt": "Suffix path: projects/alpha and archive/alpha.",
+        "matchedText": "projects/alpha"
       }
     ],
     "archive/alpha": [
       {
         "sourceSlug": "links/hub",
         "sourceTitle": "Link Hub",
-        "excerpt": "Suffix path: [[projects/alpha]] and [[archive/alpha]]."
+        "excerpt": "Suffix path: projects/alpha and archive/alpha.",
+        "matchedText": "archive/alpha"
       },
       {
         "sourceSlug": "projects",
         "sourceTitle": "Projects Hub",
-        "excerpt": "See [[alpha]] and [[projects/beta]]."
+        "excerpt": "See alpha and projects/beta.",
+        "matchedText": "alpha"
       }
     ],
     "projects/beta": [
       {
         "sourceSlug": "links/hub",
         "sourceTitle": "Link Hub",
-        "excerpt": "With extension: [[beta.md]]."
+        "excerpt": "With extension: beta.md.",
+        "matchedText": "beta.md"
       },
       {
         "sourceSlug": "projects",
         "sourceTitle": "Projects Hub",
-        "excerpt": "See [[alpha]] and [[projects/beta]]."
+        "excerpt": "See alpha and projects/beta.",
+        "matchedText": "projects/beta"
       }
     ],
     "people/nguyen-van-a": [
       {
         "sourceSlug": "links/hub",
         "sourceTitle": "Link Hub",
-        "excerpt": "Alias link: [[Anh Ba]] and [[Trần Đại Nghĩa|the engineer]]."
+        "excerpt": "Alias link: Anh Ba and the engineer.",
+        "matchedText": "Anh Ba"
       }
     ],
     "projects": [
       {
         "sourceSlug": "links/hub",
         "sourceTitle": "Link Hub",
-        "excerpt": "Folder index: [[projects]]."
+        "excerpt": "Folder index: projects.",
+        "matchedText": "projects"
       }
     ]
   },
@@ -643,7 +650,7 @@
         "sourceSlug": "projects/alpha",
         "sourceTitle": "alpha",
         "matchedTerm": "Alpha",
-        "excerpt": "# Alpha"
+        "excerpt": "Alpha"
       },
       {
         "sourceSlug": "projects/alpha",
@@ -688,7 +695,7 @@
         "sourceSlug": "archive/alpha",
         "sourceTitle": "alpha",
         "matchedTerm": "Alpha",
-        "excerpt": "# Alpha Archive"
+        "excerpt": "Alpha Archive"
       },
       {
         "sourceSlug": "archive/alpha",

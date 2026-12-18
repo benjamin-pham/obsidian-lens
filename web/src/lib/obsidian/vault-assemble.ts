@@ -204,7 +204,12 @@ interface SourcePlan {
   hasMarkdownLinks: boolean;
   assetsToken: object;
   /** Unresolved targets (key null) and resolved non-self targets, deduplicated, in link order. */
-  items: { rawTarget: string; key: string | null; lineText: string }[];
+  items: {
+    rawTarget: string;
+    key: string | null;
+    lineText: string;
+    matchedText?: string;
+  }[];
   /** Note object per item at materialization (null for unresolved items). */
   targets: (ObsidianNote | null)[];
   outgoing: OutgoingLinkItem[];
@@ -261,28 +266,38 @@ function planItems(
   const unresolvedTargets = new Set<string>();
   const items: SourcePlan["items"] = [];
 
-  const recordNote = (rawTarget: string, targetNote: ObsidianNote, lineText: string) => {
+  const recordNote = (
+    rawTarget: string,
+    targetNote: ObsidianNote,
+    lineText: string,
+    matchedText?: string
+  ) => {
     if (targetNote.slug === sourceNote.slug || outgoingTargets.has(targetNote.slug)) {
       return;
     }
     outgoingTargets.add(targetNote.slug);
-    items.push({ rawTarget, key: targetNote.slug, lineText });
+    items.push({ rawTarget, key: targetNote.slug, lineText, matchedText });
   };
 
-  const recordUnresolved = (rawTarget: string, dedupeKey: string, lineText: string) => {
+  const recordUnresolved = (
+    rawTarget: string,
+    dedupeKey: string,
+    lineText: string,
+    matchedText?: string
+  ) => {
     const key = dedupeKey.toLowerCase();
     if (unresolvedTargets.has(key)) return;
     unresolvedTargets.add(key);
-    items.push({ rawTarget, key: null, lineText });
+    items.push({ rawTarget, key: null, lineText, matchedText });
   };
 
-  for (const { target, lineText, kind } of links) {
+  for (const { target, lineText, matchedText, kind } of links) {
     if (kind === "markdown") {
       const resolved = resolveMarkdownTarget(target, sourceNote.filePath, index);
       if (resolved.kind === "note") {
-        recordNote(target, resolved.note, lineText);
+        recordNote(target, resolved.note, lineText, matchedText);
       } else if (resolved.kind === "unresolved" && isUnresolvedNoteHint(resolved.targetHint)) {
-        recordUnresolved(target, resolved.targetHint, lineText);
+        recordUnresolved(target, resolved.targetHint, lineText, matchedText);
       }
       continue;
     }
@@ -293,10 +308,10 @@ function planItems(
     }
     const targetNote = resolver.resolveNote(target);
     if (!targetNote) {
-      recordUnresolved(targetBeforeHash, targetBeforeHash, lineText);
+      recordUnresolved(targetBeforeHash, targetBeforeHash, lineText, matchedText);
       continue;
     }
-    recordNote(targetBeforeHash, targetNote, lineText);
+    recordNote(targetBeforeHash, targetNote, lineText, matchedText);
   }
   return items;
 }
@@ -352,7 +367,7 @@ function getSourcePlan(
   const outgoing: OutgoingLinkItem[] = [];
   const graphLinks: GraphLink[] = [];
   const backlinks: BacklinkItem[] = [];
-  for (const { rawTarget, key, lineText } of plan.items) {
+  for (const { rawTarget, key, lineText, matchedText } of plan.items) {
     if (key === null) {
       targets.push(null);
       outgoing.push({ rawTarget, targetTitle: rawTarget, resolved: false });
@@ -371,6 +386,7 @@ function getSourcePlan(
       sourceSlug: sourceNote.slug,
       sourceTitle: sourceNote.title,
       excerpt: lineText,
+      ...(matchedText ? { matchedText } : {}),
     });
   }
   plan.targets = targets;

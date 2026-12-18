@@ -29,7 +29,10 @@ import { ChatPanel } from "@/components/agent/chat-panel";
 import { useAgentAvailability } from "@/components/agent/use-agent-availability";
 import { FileHistorySidebar } from "@/components/history/file-history-sidebar";
 import { useGitHistoryStatus } from "@/components/history/use-git-history-status";
-import { BacklinksList } from "@/components/obsidian/backlinks-list";
+import {
+  BacklinksList,
+  highlightExcerptTerm,
+} from "@/components/obsidian/backlinks-list";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { OutgoingLinksList } from "@/components/obsidian/outgoing-links-list";
 import { TagPane } from "@/components/obsidian/tag-pane";
@@ -61,21 +64,6 @@ export interface RightSidebarProps {
   currentSlug?: string;
   currentFilePath?: string | null;
   onNavigate?: () => void;
-}
-
-function highlightTerm(excerpt: string, term: string) {
-  if (!term) return excerpt;
-  const idx = excerpt.toLowerCase().indexOf(term.toLowerCase());
-  if (idx === -1) return excerpt;
-  return (
-    <>
-      <span>{excerpt.slice(0, idx)}</span>
-      <mark className="obsidian-highlight rounded-sm bg-yellow-300/45 px-0.5 text-foreground dark:bg-yellow-500/30">
-        {excerpt.slice(idx, idx + term.length)}
-      </mark>
-      <span>{excerpt.slice(idx + term.length)}</span>
-    </>
-  );
 }
 
 /**
@@ -311,7 +299,7 @@ export function RightSidebar({
                             {item.sourceTitle}
                           </div>
                           <div className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
-                            {highlightTerm(item.excerpt, item.matchedTerm)}
+                            {highlightExcerptTerm(item.excerpt, item.matchedTerm)}
                           </div>
                         </Link>
                       </li>

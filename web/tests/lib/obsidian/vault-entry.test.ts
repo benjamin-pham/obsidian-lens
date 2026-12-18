@@ -95,8 +95,8 @@ describe("parseVaultEntry", () => {
       "%% [[Hidden]] [md-hidden](secret.md) %%\n[[Shown]] and [md-shown](visible.md)\n"
     ) as NoteEntry;
     expect(entry.links).toEqual([
-      { target: "Shown", lineText: "[[Shown]] and [md-shown](visible.md)", kind: "wikilink" },
-      { target: "visible.md", lineText: "[[Shown]] and [md-shown](visible.md)", kind: "markdown" },
+      { target: "Shown", lineText: "Shown and md-shown", matchedText: "Shown", kind: "wikilink" },
+      { target: "visible.md", lineText: "Shown and md-shown", matchedText: "md-shown", kind: "markdown" },
     ]);
   });
 
@@ -247,32 +247,38 @@ describe("parseVaultEntry", () => {
     expect(entry.links).toEqual([
       {
         target: "sub/note.md",
-        lineText: 'See [Label](sub/note.md), [Spaced](<sub/my note.md> "title"), and [Sec](note#sec).',
+        lineText: "See Label, Spaced, and Sec.",
+        matchedText: "Label",
         kind: "markdown",
       },
       {
         target: "sub/my note.md",
-        lineText: 'See [Label](sub/note.md), [Spaced](<sub/my note.md> "title"), and [Sec](note#sec).',
+        lineText: "See Label, Spaced, and Sec.",
+        matchedText: "Spaced",
         kind: "markdown",
       },
       {
         target: "note#sec",
-        lineText: 'See [Label](sub/note.md), [Spaced](<sub/my note.md> "title"), and [Sec](note#sec).',
+        lineText: "See Label, Spaced, and Sec.",
+        matchedText: "Sec",
         kind: "markdown",
       },
       {
         target: "folder/ref target.md",
-        lineText: "Ref [Full][my ref] and [Collapsed][] and [[WikiTarget]].",
+        lineText: "Ref Full and Collapsed and WikiTarget.",
+        matchedText: "Full",
         kind: "markdown",
       },
       {
         target: "collapsed.md",
-        lineText: "Ref [Full][my ref] and [Collapsed][] and [[WikiTarget]].",
+        lineText: "Ref Full and Collapsed and WikiTarget.",
+        matchedText: "Collapsed",
         kind: "markdown",
       },
       {
         target: "WikiTarget",
-        lineText: "Ref [Full][my ref] and [Collapsed][] and [[WikiTarget]].",
+        lineText: "Ref Full and Collapsed and WikiTarget.",
+        matchedText: "WikiTarget",
         kind: "wikilink",
       },
     ]);
@@ -290,27 +296,32 @@ describe("extractLinksFromMarkdown", () => {
     expect(links).toEqual([
       {
         target: "sub/note.md",
-        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        lineText: "Inline A, B, C, and Alias.",
+        matchedText: "A",
         kind: "markdown",
       },
       {
         target: "sub/my note.md",
-        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        lineText: "Inline A, B, C, and Alias.",
+        matchedText: "B",
         kind: "markdown",
       },
       {
         target: "note#sec",
-        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        lineText: "Inline A, B, C, and Alias.",
+        matchedText: "C",
         kind: "markdown",
       },
       {
         target: "Wiki|Alias",
-        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        lineText: "Inline A, B, C, and Alias.",
+        matchedText: "Alias",
         kind: "wikilink",
       },
       {
         target: "linked.md",
-        lineText: "Wrapped image link: [![Alt](img.png)](linked.md).",
+        lineText: "Wrapped image link: Alt.",
+        matchedText: "Alt",
         kind: "markdown",
       },
     ]);
@@ -332,12 +343,14 @@ describe("extractLinksFromMarkdown", () => {
     expect(links).toEqual([
       {
         target: "first.md",
-        lineText: "Use [text][ref1], [ref2][], [Missing][undef], [Footnote][fn], and [^fn].",
+        lineText: "Use text, ref2, Missing, Footnote, and [^fn].",
+        matchedText: "text",
         kind: "markdown",
       },
       {
         target: "dir/second note.md",
-        lineText: "Use [text][ref1], [ref2][], [Missing][undef], [Footnote][fn], and [^fn].",
+        lineText: "Use text, ref2, Missing, Footnote, and [^fn].",
+        matchedText: "ref2",
         kind: "markdown",
       },
     ]);
@@ -364,7 +377,8 @@ describe("extractLinksFromMarkdown", () => {
     expect(links).toEqual([
       {
         target: "nested.md",
-        lineText: "- [nested-list](nested.md)",
+        lineText: "nested-list",
+        matchedText: "nested-list",
         kind: "markdown",
       },
     ]);

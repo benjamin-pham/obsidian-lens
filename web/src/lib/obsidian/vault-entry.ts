@@ -21,6 +21,7 @@ export type { LinkKind };
 export interface ExtractedLink {
   target: string;
   lineText: string;
+  matchedText?: string;
   kind?: LinkKind;
 }
 

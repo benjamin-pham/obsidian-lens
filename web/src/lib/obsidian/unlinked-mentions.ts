@@ -6,7 +6,11 @@ import {
   type NoteMentionInfo,
 } from "./vault-entry";
 import { processGlobal } from "./process-global";
-import { escapeRegExp, extractUnlinkedSearchLines } from "./vault-text";
+import {
+  escapeRegExp,
+  extractUnlinkedSearchLines,
+  stripMarkdownForExcerpt,
+} from "./vault-text";
 
 /**
  * On-demand unlinked mentions, exactly equivalent to the former O(N^2) build
@@ -125,7 +129,7 @@ function compute(
             sourceSlug: sourceNote.slug,
             sourceTitle: sourceNote.title,
             matchedTerm: match[2],
-            excerpt: line.trim(),
+            excerpt: stripMarkdownForExcerpt(line),
           });
           countForPair++;
           break;

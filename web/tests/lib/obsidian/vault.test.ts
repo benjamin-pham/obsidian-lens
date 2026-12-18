@@ -217,15 +217,16 @@ describe("vault indexer & wikilink engine", () => {
       {
         sourceSlug: "alpha",
         sourceTitle: "Alpha Note",
-        excerpt:
-          "Alpha connects to [[beta|Beta Link]] and again to [[beta#Section]].",
+        excerpt: "Alpha connects to Beta Link and again to beta.",
+        matchedText: "Beta Link",
       },
     ]);
     expect(index.backlinksBySlug["gamma"]).toEqual([
       {
         sourceSlug: "beta",
         sourceTitle: "beta",
-        excerpt: "Beta links to [[gamma]].",
+        excerpt: "Beta links to gamma.",
+        matchedText: "gamma",
       },
     ]);
     expect(index.backlinksBySlug["alpha"]).toBeUndefined();
@@ -526,16 +527,16 @@ describe("vault indexer & wikilink engine", () => {
       {
         sourceSlug: "sub/a",
         sourceTitle: "Sub A",
-        excerpt:
-          "See [B](./b.md) and [Root](../root.md#Heading) and [B again](./b.md#Other) and [[root]] and [Self](./a.md).",
+        excerpt: "See B and Root and B again and root and Self.",
+        matchedText: "B",
       },
     ]);
     expect(getBacklinksForSlug(index, "root")).toEqual([
       {
         sourceSlug: "sub/a",
         sourceTitle: "Sub A",
-        excerpt:
-          "See [B](./b.md) and [Root](../root.md#Heading) and [B again](./b.md#Other) and [[root]] and [Self](./a.md).",
+        excerpt: "See B and Root and B again and root and Self.",
+        matchedText: "Root",
       },
     ]);
     expect(index.graph.links).toEqual([
@@ -655,7 +656,8 @@ describe("vault indexer & wikilink engine", () => {
       {
         sourceSlug: "sub/a",
         sourceTitle: "a",
-        excerpt: "See [B](./b.md) and [Att](attachment).",
+        excerpt: "See B and Att.",
+        matchedText: "B",
       },
     ]);
     expect(step2.graph.links).toEqual([{ source: "sub/a", target: "sub/b" }]);

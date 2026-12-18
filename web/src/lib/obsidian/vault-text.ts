@@ -749,8 +749,69 @@ function* proseLines(rawContent: string): Generator<{ line: string; masked: stri
   }
 }
 
+function stripInlineFormatting(text: string): string {
+  return text
+    .replace(/\*\*|__|~~|==|`/g, "")
+    .replace(/\*+/g, "")
+    .replace(/(^|[^\p{L}\p{N}])_+|_+([^\p{L}\p{N}]|$)/gu, "$1$2")
+    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, "$1");
+}
+
+function wikiLinkDisplayText(rawInner: string): string {
+  const pipeIndex = rawInner.indexOf("|");
+  if (pipeIndex !== -1) {
+    const alias = rawInner.slice(pipeIndex + 1).trim();
+    if (alias.length > 0) return stripInlineFormatting(alias);
+  }
+  const beforePipe = (pipeIndex !== -1 ? rawInner.slice(0, pipeIndex) : rawInner).trim();
+  const hashIndex = beforePipe.indexOf("#");
+  if (hashIndex !== -1) {
+    const notePart = beforePipe.slice(0, hashIndex).trim();
+    const headingPart = beforePipe.slice(hashIndex + 1).trim();
+    return stripInlineFormatting(notePart || headingPart);
+  }
+  return stripInlineFormatting(beforePipe);
+}
+
+const MARKDOWN_INLINE_LINK_OR_IMAGE = new RegExp(
+  String.raw`(!?)\[([^\[\]\r\n]*)\]` +
+    String.raw`\(\s*(?:<[^<>\r\n]*>|(?:[^\s()<>]|\([^\s()<>]*\))+)(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)`,
+  "g"
+);
+
+export function stripMarkdownForExcerpt(line: string): string {
+  let text = line
+    .replace(/!\[\[[^\]\r\n]+\]\]/g, " ")
+    .replace(/\[\[([^\]\r\n]+)\]\]/g, (_, inner: string) => wikiLinkDisplayText(inner));
+
+  // Two passes handle wrapped image links like `[![Alt](img.png)](note.md)`.
+  for (let pass = 0; pass < 2; pass++) {
+    const next = text
+      .replace(
+        MARKDOWN_INLINE_LINK_OR_IMAGE,
+        (_, _bang: string, label: string) => label
+      )
+      .replace(/\[([^\[\]\r\n]+)\]\[[^\]\r\n]*\]/g, "$1");
+    if (next === text) break;
+    text = next;
+  }
+
+  text = text
+    .replace(/^\s*(?:>+\s+)+/, "")
+    .replace(/^\s*#{1,6}\s+/, "")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+(?:\[[ xX]\]\s+)?/, "");
+
+  if (/^\s*\|.*\|\s*$/.test(text)) {
+    text = text
+      .replace(/^\s*\|\s*|\s*\|\s*$/g, "")
+      .replace(/\s*\|\s*/g, " · ");
+  }
+
+  return stripInlineFormatting(text).replace(/\s+/g, " ").trim();
+}
+
 function formatLineExcerpt(line: string): string {
-  const lineText = line.trim();
+  const lineText = stripMarkdownForExcerpt(line);
   return lineText.length <= MAX_EXCERPT_LENGTH
     ? lineText
     : `${lineText.slice(0, MAX_EXCERPT_LENGTH - 1).trimEnd()}…`;
@@ -854,10 +915,17 @@ function hasUnescapedBracket(line: string, start: number, end: number): boolean 
 }
 
 type PendingExtractedLink =
-  | { kind: "resolved"; target: string; lineText: string; linkKind: LinkKind }
-  | { kind: "ref"; refKey: string; lineText: string };
+  | {
+      kind: "resolved";
+      target: string;
+      lineText: string;
+      matchedText: string;
+      linkKind: LinkKind;
+    }
+  | { kind: "ref"; refKey: string; lineText: string; matchedText: string };
 
 function scanLineLinks(
+  rawLine: string,
   masked: string,
   lineText: string,
   pending: PendingExtractedLink[]
@@ -875,7 +943,13 @@ function scanLineLinks(
       if (closeIndex !== -1) {
         const target = masked.slice(i + 2, closeIndex).trim();
         if (target.length > 0) {
-          pending.push({ kind: "resolved", target, lineText, linkKind: "wikilink" });
+          pending.push({
+            kind: "resolved",
+            target,
+            lineText,
+            matchedText: wikiLinkDisplayText(rawLine.slice(i + 2, closeIndex)),
+            linkKind: "wikilink",
+          });
         }
         i = closeIndex + 2;
         continue;
@@ -904,7 +978,16 @@ function scanLineLinks(
             inlineMatch[1] ?? inlineMatch[2] ?? ""
           );
           if (target !== null) {
-            pending.push({ kind: "resolved", target, lineText, linkKind: "markdown" });
+            const matchedText = stripMarkdownForExcerpt(
+              rawLine.slice(openBracket + 1, closeBracket)
+            );
+            pending.push({
+              kind: "resolved",
+              target,
+              lineText,
+              matchedText,
+              linkKind: "markdown",
+            });
           }
         }
         i = MARKDOWN_LINK_AT.lastIndex;
@@ -932,7 +1015,10 @@ function scanLineLinks(
               ) {
                 const refKey = normalizeRefLabel(rawLabel);
                 if (refKey.length > 0) {
-                  pending.push({ kind: "ref", refKey, lineText });
+                  const matchedText = stripMarkdownForExcerpt(
+                    rawLine.slice(openBracket + 1, closeBracket)
+                  );
+                  pending.push({ kind: "ref", refKey, lineText, matchedText });
                 }
               }
             }
@@ -947,7 +1033,10 @@ function scanLineLinks(
         if (!rawLabel.trimStart().startsWith("^")) {
           const refKey = normalizeRefLabel(rawLabel);
           if (refKey.length > 0) {
-            pending.push({ kind: "ref", refKey, lineText });
+            const matchedText = stripMarkdownForExcerpt(
+              rawLine.slice(openBracket + 1, closeBracket)
+            );
+            pending.push({ kind: "ref", refKey, lineText, matchedText });
           }
         }
         i = closeBracket + 1;
@@ -970,7 +1059,7 @@ function scanLineLinks(
  */
 export function extractLinksFromMarkdown(
   rawContent: string
-): Array<{ target: string; lineText: string; kind: LinkKind }> {
+): Array<{ target: string; lineText: string; matchedText: string; kind: LinkKind }> {
   const definitions = new Map<string, string>();
   const pending: PendingExtractedLink[] = [];
 
@@ -987,15 +1076,21 @@ export function extractLinksFromMarkdown(
       continue;
     }
 
-    scanLineLinks(masked, formatLineExcerpt(line), pending);
+    scanLineLinks(line, masked, formatLineExcerpt(line), pending);
   }
 
-  const results: Array<{ target: string; lineText: string; kind: LinkKind }> = [];
+  const results: Array<{
+    target: string;
+    lineText: string;
+    matchedText: string;
+    kind: LinkKind;
+  }> = [];
   for (const item of pending) {
     if (item.kind === "resolved") {
       results.push({
         target: item.target,
         lineText: item.lineText,
+        matchedText: item.matchedText,
         kind: item.linkKind,
       });
       continue;
@@ -1007,6 +1102,7 @@ export function extractLinksFromMarkdown(
       results.push({
         target,
         lineText: item.lineText,
+        matchedText: item.matchedText,
         kind: "markdown",
       });
     }

@@ -106,6 +106,7 @@ export interface BacklinkItem {
   sourceSlug: string;
   sourceTitle: string;
   excerpt: string;
+  matchedText?: string;
 }
 
 export interface OutgoingLinkItem {

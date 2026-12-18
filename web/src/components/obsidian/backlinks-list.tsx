@@ -13,6 +13,24 @@ export interface BacklinksListProps {
 }
 
 /**
+ * Highlights the first case-insensitive occurrence of `term` inside `excerpt`.
+ */
+export function highlightExcerptTerm(excerpt: string, term?: string) {
+  if (!term) return excerpt;
+  const idx = excerpt.toLowerCase().indexOf(term.toLowerCase());
+  if (idx === -1) return excerpt;
+  return (
+    <>
+      <span>{excerpt.slice(0, idx)}</span>
+      <mark className="obsidian-highlight rounded-sm bg-yellow-300/45 px-0.5 text-foreground dark:bg-yellow-500/30">
+        {excerpt.slice(idx, idx + term.length)}
+      </mark>
+      <span>{excerpt.slice(idx + term.length)}</span>
+    </>
+  );
+}
+
+/**
  * Renders incoming backlinks with source note title and context excerpt.
  */
 export function BacklinksList({
@@ -51,7 +69,7 @@ export function BacklinksList({
             </div>
             {item.excerpt && (
               <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                {item.excerpt}
+                {highlightExcerptTerm(item.excerpt, item.matchedText)}
               </p>
             )}
           </Link>

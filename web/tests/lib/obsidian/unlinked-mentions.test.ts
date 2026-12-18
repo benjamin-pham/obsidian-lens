@@ -9,7 +9,11 @@ import type {
   UnlinkedMentionItem,
   VaultIndex,
 } from "@/lib/obsidian/types";
-import { escapeRegExp, extractUnlinkedSearchLines } from "@/lib/obsidian/vault-text";
+import {
+  escapeRegExp,
+  extractUnlinkedSearchLines,
+  stripMarkdownForExcerpt,
+} from "@/lib/obsidian/vault-text";
 import { parseVaultEntry, tokenizeForMentions, type VaultEntry } from "@/lib/obsidian/vault-entry";
 import { assembleVaultIndex } from "@/lib/obsidian/vault-assemble";
 import { writeRichVault } from "./fixtures/rich-vault";
@@ -117,7 +121,7 @@ function legacyUnlinkedMentions(index: VaultIndex): Record<string, UnlinkedMenti
               sourceSlug: sourceNote.slug,
               sourceTitle: sourceNote.title,
               matchedTerm: match[2],
-              excerpt: line.trim(),
+              excerpt: stripMarkdownForExcerpt(line),
             });
             countForPair++;
             break;
