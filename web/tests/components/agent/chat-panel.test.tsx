@@ -81,6 +81,12 @@ function mockEngines(status: number, engines: EngineInfo[] = ENGINES) {
         { status, headers: { "Content-Type": "application/json" } },
       );
     }
+    if (url.endsWith("/history/status")) {
+      return new Response(
+        JSON.stringify({ isGitRepo: false, hasCommits: false }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
     throw new Error(`unexpected fetch ${url}`);
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -155,7 +161,12 @@ describe("ChatPanel / sidebar integration", () => {
   it("hides tab and ribbon icon when /api/agent/engines returns 404", async () => {
     const fetchMock = mockEngines(404);
     renderSidebarAndRibbon();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/agent/engines",
+        expect.anything(),
+      ),
+    );
     await act(async () => {});
     expect(screen.queryByRole("tab", { name: "Chat" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Chat" })).toBeNull();

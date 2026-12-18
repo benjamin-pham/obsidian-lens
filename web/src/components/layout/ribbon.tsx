@@ -3,6 +3,7 @@
 import { useTheme } from "next-themes";
 import {
   GitFork,
+  History,
   MessageSquare,
   Moon,
   Search,
@@ -15,7 +16,9 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { useAgentAvailability } from "@/components/agent/use-agent-availability";
+import { useGitHistoryStatus } from "@/components/history/use-git-history-status";
 import { VaultSwitcher } from "@/components/layout/vault-switcher";
+import { useVault } from "@/components/obsidian/vault-context";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
 import { cn } from "cn";
@@ -25,18 +28,23 @@ import { cn } from "cn";
  * and — at the bottom — the vault switcher and theme toggle.
  */
 export function Ribbon() {
+  const vault = useVault();
   const mounted = useMounted();
   const { resolvedTheme, setTheme } = useTheme();
 
   const setCommandOpen = useWorkspaceStore((s) => s.setCommandOpen);
   const globalGraphActive = useWorkspaceStore((s) => s.globalGraphActive);
   const openGlobalGraphTab = useWorkspaceStore((s) => s.openGlobalGraphTab);
+  const historyViewActive = useWorkspaceStore((s) => s.historyViewActive);
+  const openHistoryTab = useWorkspaceStore((s) => s.openHistoryTab);
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const rightPanelTab = useWorkspaceStore((s) => s.rightPanelTab);
   const toggleRightSidebar = useWorkspaceStore((s) => s.toggleRightSidebar);
   const setRightPanelTab = useWorkspaceStore((s) => s.setRightPanelTab);
   const { enabled: agentEnabled } = useAgentAvailability();
+  const { isGitRepo } = useGitHistoryStatus(vault);
   const chatActive = mounted && rightSidebarOpen && rightPanelTab === "chat";
+  const historyActive = mounted && isGitRepo && historyViewActive;
 
   const openChat = () => {
     setRightPanelTab("chat");
@@ -88,6 +96,31 @@ export function Ribbon() {
           </TooltipTrigger>
           <TooltipContent side="right">Open global graph (Ctrl/Cmd + G)</TooltipContent>
         </Tooltip>
+
+        {isGitRepo && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => openHistoryTab({ scope: "vault" })}
+                  aria-label="Git history"
+                  aria-pressed={mounted ? historyActive : undefined}
+                  className={cn(
+                    historyActive &&
+                      "bg-sidebar-accent text-sidebar-accent-foreground",
+                  )}
+                />
+              }
+            >
+              <History className="size-4" />
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              Git history (Ctrl/Cmd + Shift + H)
+            </TooltipContent>
+          </Tooltip>
+        )}
 
         {agentEnabled && (
           <Tooltip>

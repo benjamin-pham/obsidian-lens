@@ -1,8 +1,10 @@
 "use client";
 
 import { useTheme } from "next-themes";
-import { GitFork, Moon, PanelLeft, PanelRight, Search, Sun } from "lucide-react";
+import { GitFork, History, Moon, PanelLeft, PanelRight, Search, Sun } from "lucide-react";
+import { useGitHistoryStatus } from "@/components/history/use-git-history-status";
 import { VaultSwitcher } from "@/components/layout/vault-switcher";
+import { useVault } from "@/components/obsidian/vault-context";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceStore } from "@/stores/workspace-store";
 import { useMounted } from "@/lib/use-mounted";
@@ -21,10 +23,14 @@ export function MobileHeader({
   onOpenLeft,
   onOpenRight,
 }: MobileHeaderProps) {
+  const vault = useVault();
   const mounted = useMounted();
   const { resolvedTheme, setTheme } = useTheme();
   const setCommandOpen = useWorkspaceStore((s) => s.setCommandOpen);
   const openGlobalGraphTab = useWorkspaceStore((s) => s.openGlobalGraphTab);
+  const historyViewActive = useWorkspaceStore((s) => s.historyViewActive);
+  const openHistoryTab = useWorkspaceStore((s) => s.openHistoryTab);
+  const { isGitRepo } = useGitHistoryStatus(vault);
 
   const isDark = mounted && resolvedTheme === "dark";
 
@@ -55,6 +61,18 @@ export function MobileHeader({
         >
           <GitFork className="size-4" />
         </Button>
+
+        {isGitRepo && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => openHistoryTab({ scope: "vault" })}
+            aria-label="Git history"
+            aria-pressed={mounted ? historyViewActive : undefined}
+          >
+            <History className="size-4" />
+          </Button>
+        )}
 
         <Button
           variant="ghost"

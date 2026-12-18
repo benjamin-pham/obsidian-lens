@@ -7,6 +7,7 @@ import {
   ArrowUpRight,
   ChevronRight,
   GitFork,
+  History,
   Link2,
   ListTree,
   MessageSquare,
@@ -26,6 +27,8 @@ import {
 } from "@/components/ui/tooltip";
 import { ChatPanel } from "@/components/agent/chat-panel";
 import { useAgentAvailability } from "@/components/agent/use-agent-availability";
+import { FileHistorySidebar } from "@/components/history/file-history-sidebar";
+import { useGitHistoryStatus } from "@/components/history/use-git-history-status";
 import { BacklinksList } from "@/components/obsidian/backlinks-list";
 import { GraphView } from "@/components/obsidian/graph-view";
 import { OutgoingLinksList } from "@/components/obsidian/outgoing-links-list";
@@ -56,6 +59,7 @@ export interface RightSidebarProps {
   graph: GraphData;
   tree?: TreeNode[];
   currentSlug?: string;
+  currentFilePath?: string | null;
   onNavigate?: () => void;
 }
 
@@ -87,18 +91,32 @@ export function RightSidebar({
   graph,
   tree,
   currentSlug,
+  currentFilePath,
   onNavigate,
 }: RightSidebarProps) {
   const vault = useVault();
   const mounted = useMounted();
   const rightPanelTab = useWorkspaceStore((s) => s.rightPanelTab);
   const setRightPanelTab = useWorkspaceStore((s) => s.setRightPanelTab);
+  const storeFilePath = useWorkspaceStore(
+    (s) => s.activeNoteContext.currentNote?.filePath
+  );
   const { enabled: agentEnabled } = useAgentAvailability();
+  const { isGitRepo } = useGitHistoryStatus(vault);
   const [activeHeadingId, setActiveHeadingId] = useState<string>("");
 
-  // A persisted "chat" tab falls back to Outline while the agent is unavailable.
+  const effectiveFilePath =
+    currentFilePath !== undefined
+      ? currentFilePath
+      : currentSlug === undefined || currentSlug !== ""
+        ? storeFilePath
+        : undefined;
+
+  // A persisted "chat" or "history" tab falls back to Outline when unavailable.
   const activeTab: RightPanelTab =
-    !mounted || (rightPanelTab === "chat" && !agentEnabled)
+    !mounted ||
+    (rightPanelTab === "chat" && !agentEnabled) ||
+    (rightPanelTab === "history" && !isGitRepo)
       ? "outline"
       : rightPanelTab;
   const effectiveActiveId = headings.some((h) => h.id === activeHeadingId)
@@ -157,11 +175,14 @@ export function RightSidebar({
         icon: ArrowUpRight,
       },
       { value: "tags" as const, label: "Tags", icon: Tags },
+      ...(isGitRepo
+        ? [{ value: "history" as const, label: "File history", icon: History }]
+        : []),
       ...(agentEnabled
         ? [{ value: "chat" as const, label: "Chat", icon: MessageSquare }]
         : []),
     ],
-    [backlinks.length, outgoingLinks.length, agentEnabled]
+    [backlinks.length, outgoingLinks.length, isGitRepo, agentEnabled]
   );
 
   return (
@@ -321,6 +342,15 @@ export function RightSidebar({
           </div>
         </ScrollArea>
       </TabsContent>
+
+      {isGitRepo && (
+        <TabsContent value="history" className="min-h-0 flex-1">
+          <FileHistorySidebar
+            filePath={effectiveFilePath}
+            onNavigate={onNavigate}
+          />
+        </TabsContent>
+      )}
 
       {agentEnabled && (
         // Kept mounted so switching tabs does not abort an in-flight run.

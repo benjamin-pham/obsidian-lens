@@ -12,7 +12,9 @@ import { RightSidebar } from "@/components/layout/right-sidebar";
 import { StatusBar } from "@/components/layout/status-bar";
 import { TabBar } from "@/components/layout/tab-bar";
 import { GraphView } from "@/components/obsidian/graph-view";
-import { VaultProvider } from "@/components/obsidian/vault-context";
+import { HistoryView } from "@/components/history/history-view";
+import { useGitHistoryStatus } from "@/components/history/use-git-history-status";
+import { useVault, VaultProvider } from "@/components/obsidian/vault-context";
 import { PathContextMenu } from "@/components/layout/path-context-menu";
 import { QuickSwitcher } from "@/components/search/quick-switcher";
 import {
@@ -95,7 +97,9 @@ function WorkspaceShellContent({
   graph,
   children,
 }: Omit<WorkspaceShellProps, "vault" | "vaults">) {
+  const vault = useVault();
   const mounted = useMounted();
+  const { isGitRepo } = useGitHistoryStatus(vault);
   const isDesktop = useSyncExternalStore(
     subscribeDesktop,
     getDesktopSnapshot,
@@ -109,6 +113,9 @@ function WorkspaceShellContent({
   const rightSidebarOpen = useWorkspaceStore((s) => s.rightSidebarOpen);
   const globalGraphActive = useWorkspaceStore((s) => s.globalGraphActive);
   const setGlobalGraphActive = useWorkspaceStore((s) => s.setGlobalGraphActive);
+  const historyViewActive = useWorkspaceStore((s) => s.historyViewActive);
+  const setHistoryViewActive = useWorkspaceStore((s) => s.setHistoryViewActive);
+  const openHistoryTab = useWorkspaceStore((s) => s.openHistoryTab);
   const openSearchWithQuery = useWorkspaceStore((s) => s.openSearchWithQuery);
   const searchOpenNonce = useWorkspaceStore((s) => s.searchOpenNonce);
   const openTabs = useWorkspaceStore((s) => s.openTabs);
@@ -144,6 +151,12 @@ function WorkspaceShellContent({
   };
 
   useEffect(() => {
+    if (!isGitRepo && historyViewActive) {
+      setHistoryViewActive(false);
+    }
+  }, [isGitRepo, historyViewActive, setHistoryViewActive]);
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         (event.metaKey || event.ctrlKey) &&
@@ -154,6 +167,31 @@ function WorkspaceShellContent({
         openSearchWithQuery(useWorkspaceStore.getState().searchQuery);
         if (!window.matchMedia(DESKTOP_MEDIA_QUERY).matches) {
           setLeftSheetOpen(true);
+        }
+        return;
+      }
+
+      if (
+        isGitRepo &&
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "h"
+      ) {
+        const target = event.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        event.preventDefault();
+        if (useWorkspaceStore.getState().historyViewActive) {
+          setHistoryViewActive(false);
+        } else {
+          openHistoryTab({ scope: "vault" });
         }
         return;
       }
@@ -179,9 +217,27 @@ function WorkspaceShellContent({
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [openSearchWithQuery, setGlobalGraphActive]);
+  }, [
+    isGitRepo,
+    openHistoryTab,
+    openSearchWithQuery,
+    setGlobalGraphActive,
+    setHistoryViewActive,
+  ]);
 
   const showDesktopPanels = mounted && isDesktop;
+  const showHistoryView = mounted && historyViewActive && isGitRepo;
+  const mainBody = (
+    <>
+      {showHistoryView && <HistoryView notes={notes} />}
+      {!showHistoryView && isWorkspaceEmpty && <EmptyTabState />}
+      <div
+        className={isWorkspaceEmpty || showHistoryView ? "hidden" : "contents"}
+      >
+        {children}
+      </div>
+    </>
+  );
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
@@ -225,10 +281,7 @@ function WorkspaceShellContent({
                   id="workspace-main-scroll"
                   className="min-h-0 flex-1 overflow-y-auto"
                 >
-                  {isWorkspaceEmpty && <EmptyTabState />}
-                  <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
-                    {children}
-                  </div>
+                  {mainBody}
                 </main>
               </div>
             </ResizablePanel>
@@ -251,6 +304,7 @@ function WorkspaceShellContent({
                     graph={graph}
                     tree={tree}
                     currentSlug={activeSlug}
+                    currentFilePath={currentNote?.filePath ?? null}
                   />
                 </ResizablePanel>
               </>
@@ -261,10 +315,7 @@ function WorkspaceShellContent({
             id="workspace-main-scroll"
             className="min-w-0 flex-1 overflow-y-auto"
           >
-            {isWorkspaceEmpty && <EmptyTabState />}
-            <div className={isWorkspaceEmpty ? "hidden" : "contents"}>
-              {children}
-            </div>
+            {mainBody}
           </main>
         )}
       </div>
@@ -309,6 +360,7 @@ function WorkspaceShellContent({
             graph={graph}
             tree={tree}
             currentSlug={activeSlug}
+            currentFilePath={currentNote?.filePath ?? null}
             onNavigate={() => setRightSheetOpen(false)}
           />
         </SheetContent>
