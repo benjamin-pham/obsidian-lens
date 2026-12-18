@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import {
   MCP_SERVER_NAME,
   VAULT_TOOL_NAMES,
@@ -292,10 +293,15 @@ export function createGeminiAdapter(deps: GeminiAdapterDeps = {}): EngineAdapter
         };
         input.signal.addEventListener("abort", onAbort, { once: true });
 
+        const stderrDecoder = new StringDecoder("utf8");
         let stderrBuf = "";
-        child.stderr?.on("data", (chunk: Buffer | string) => {
-          stderrBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+        const appendStderr = (text: string) => {
+          if (!text) return;
+          stderrBuf += text;
           if (stderrBuf.length > MAX_STDERR_BYTES) stderrBuf = stderrBuf.slice(-MAX_STDERR_BYTES);
+        };
+        child.stderr?.on("data", (chunk: Buffer | string) => {
+          appendStderr(typeof chunk === "string" ? chunk : stderrDecoder.write(chunk));
         });
 
         child.stdin?.on("error", () => {});
@@ -305,6 +311,7 @@ export function createGeminiAdapter(deps: GeminiAdapterDeps = {}): EngineAdapter
 
         const state = createGeminiMapState();
         let tripped = false;
+        const stdoutDecoder = new StringDecoder("utf8");
         let lineBuf = "";
 
         const processLine = (rawLine: string): AdapterEvent[] => {
@@ -322,7 +329,7 @@ export function createGeminiAdapter(deps: GeminiAdapterDeps = {}): EngineAdapter
         if (child.stdout) {
           for await (const chunk of child.stdout) {
             if (tripped || input.signal.aborted) break;
-            lineBuf += typeof chunk === "string" ? chunk : (chunk as Buffer).toString("utf8");
+            lineBuf += typeof chunk === "string" ? chunk : stdoutDecoder.write(chunk as Buffer);
             const lines = lineBuf.split(/\r?\n/);
             lineBuf = lines.pop() ?? "";
             for (const line of lines) {
@@ -342,6 +349,10 @@ export function createGeminiAdapter(deps: GeminiAdapterDeps = {}): EngineAdapter
           }
         }
 
+        if (!tripped && !input.signal.aborted) {
+          lineBuf += stdoutDecoder.end();
+        }
+
         if (!tripped && !input.signal.aborted && lineBuf) {
           for (const ev of processLine(lineBuf)) {
             yield ev;
@@ -356,6 +367,7 @@ export function createGeminiAdapter(deps: GeminiAdapterDeps = {}): EngineAdapter
         }
 
         const exitCode = await closed;
+        appendStderr(stderrDecoder.end());
         if (!input.signal.aborted && !tripped && !state.errored) {
           if (spawnErr !== null) {
             yield thrownError(spawnErr);

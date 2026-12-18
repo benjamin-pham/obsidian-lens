@@ -68,6 +68,7 @@ export function defaultWhich(
   env: Record<string, string | undefined> = process.env,
   opts: { skipNodeModulesBin?: boolean; platform?: NodeJS.Platform } = {},
 ): string | null {
+  if (!bin) return null;
   const platform = opts.platform ?? process.platform;
   const isExplicit = path.isAbsolute(bin) || bin.includes("/") || bin.includes("\\");
   const baseCandidates = isExplicit

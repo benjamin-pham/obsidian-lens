@@ -590,4 +590,38 @@ describe("createGeminiAdapter", () => {
 
     expect(spawnMock).not.toHaveBeenCalled();
   });
+
+  it("decodes multi-byte UTF-8 sequences split across stdout Buffer chunks without replacement chars", async () => {
+    const child = makeFakeChild();
+    const payload = `${JSON.stringify({
+      event: "step_update",
+      step_update: { step_type: "agent_response", state: "DONE", text_delta: "Xin chào Việt Nam 😀" },
+    })}\n`;
+    const fullBuf = Buffer.from(payload, "utf8");
+    // Split right in the middle of the 3-byte UTF-8 sequence for "ệ" (0xE1 0xBB 0x87).
+    const splitIdx = fullBuf.indexOf(Buffer.from("ệ", "utf8")) + 1;
+    expect(splitIdx).toBeGreaterThan(0);
+
+    const spawnMock = vi.fn(() => {
+      void (async () => {
+        child.stdout.write(fullBuf.subarray(0, splitIdx));
+        await new Promise((r) => setTimeout(r, 5));
+        child.stdout.write(fullBuf.subarray(splitIdx));
+        child.stdout.end();
+        child.stderr.end();
+        child.exitCode = 0;
+        child.emit("exit", 0, null);
+        child.emit("close", 0, null);
+      })();
+      return child as unknown as ChildProcess;
+    }) as unknown as typeof spawn;
+
+    const adapter = createGeminiAdapter({ spawn: spawnMock, env: { PATH: "/usr/bin" } });
+    const events = await collectEvents(adapter.run(makeInput()));
+
+    expect(events).toEqual([
+      { type: "text", delta: "Xin chào Việt Nam 😀" },
+      { type: "text_end" },
+    ]);
+  });
 });

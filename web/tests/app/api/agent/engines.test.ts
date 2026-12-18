@@ -6,7 +6,11 @@ vi.mock("next/server", () => ({ connection }));
 import { createEnginesHandler } from "@/app/api/agent/engines/route";
 
 const prev = process.env.AGENT_ENABLED;
-const handler = createEnginesHandler({ which: (b) => `/usr/bin/${b}`, env: {}, version: (b) => (b.endsWith("codex") ? "0.164.0" : "2.1.319") });
+const handler = createEnginesHandler({
+  which: (b) => `/usr/bin/${b}`,
+  env: {},
+  version: (b) => (b.endsWith("codex") ? "0.164.0" : b.endsWith("agy") ? "1.6.0" : "2.1.319"),
+});
 
 beforeEach(() => {
   connection.mockClear();
@@ -34,7 +38,8 @@ describe("GET /api/agent/engines", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.json();
-    expect(body.engines.map((e: { id: string }) => e.id)).toEqual(["claude", "codex"]);
+    expect(body.engines.map((e: { id: string }) => e.id)).toEqual(["claude", "codex", "gemini"]);
+    expect(body.engines.find((e: { id: string }) => e.id === "gemini")?.supportsImages).toBe(false);
     for (const e of body.engines) expect(e).not.toHaveProperty("binary");
   });
 });
