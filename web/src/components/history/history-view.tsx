@@ -143,7 +143,7 @@ function HistoryViewContent({
     hasMore: false,
     error: null,
   });
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadingMoreForKey, setLoadingMoreForKey] = useState<string | null>(null);
 
   const [compareMode, setCompareMode] = useState<HistoryCompareMode>(() =>
     historyTarget?.compareFromSha && historyTarget?.commitSha ? "range" : "parent",
@@ -229,6 +229,8 @@ function HistoryViewContent({
   const hasMore = isCurrentCommits ? commitsState.hasMore : false;
   const commitsError = isCurrentCommits ? commitsState.error : null;
   const commitsLoading = commitsQueryKey !== "" && !isCurrentCommits;
+  const loadingMore =
+    loadingMoreForKey !== null && loadingMoreForKey === commitsQueryKey;
 
   // Fetch initial commits page when repo is ready or filters change.
   useEffect(() => {
@@ -272,7 +274,8 @@ function HistoryViewContent({
     commitsAbortRef.current?.abort();
     const controller = new AbortController();
     commitsAbortRef.current = controller;
-    setLoadingMore(true);
+    const requestKey = commitsQueryKey;
+    setLoadingMoreForKey(requestKey);
 
     const nextPageUrl = buildCommitsQueryUrl(
       vault,
@@ -289,7 +292,7 @@ function HistoryViewContent({
       .then((data) => {
         if (controller.signal.aborted) return;
         setCommitsState((prev) => {
-          if (prev.queryKey !== commitsQueryKey) return prev;
+          if (prev.queryKey !== requestKey) return prev;
           const seen = new Set(prev.commits.map((c) => c.sha));
           const additions = data.commits.filter((c) => !seen.has(c.sha));
           return {
@@ -299,13 +302,13 @@ function HistoryViewContent({
             error: null,
           };
         });
-        setLoadingMore(false);
+        setLoadingMoreForKey((prev) => (prev === requestKey ? null : prev));
       })
       .catch((err) => {
+        setLoadingMoreForKey((prev) => (prev === requestKey ? null : prev));
         if (isAbortError(err) || controller.signal.aborted) return;
-        setLoadingMore(false);
         setCommitsState((prev) =>
-          prev.queryKey === commitsQueryKey
+          prev.queryKey === requestKey
             ? {
                 ...prev,
                 error:
@@ -394,13 +397,18 @@ function HistoryViewContent({
   );
   const filePathAtCommit = selectedCommitSummary?.filePathAtCommit ?? null;
 
+  const hasManualFileSelection = useMemo(
+    () =>
+      manualFileSelection !== null &&
+      manualFileSelection.detailUrl === detailUrl &&
+      detail !== null &&
+      detail.files.some((f) => f.path === manualFileSelection.path),
+    [manualFileSelection, detailUrl, detail],
+  );
+
   const selectedFilePath = useMemo(() => {
     if (!detail || detail.files.length === 0) return null;
-    if (
-      manualFileSelection &&
-      manualFileSelection.detailUrl === detailUrl &&
-      detail.files.some((f) => f.path === manualFileSelection.path)
-    ) {
+    if (hasManualFileSelection && manualFileSelection) {
       return manualFileSelection.path;
     }
     const preferred =
@@ -416,7 +424,7 @@ function HistoryViewContent({
     return chosen?.path ?? null;
   }, [
     detail,
-    detailUrl,
+    hasManualFileSelection,
     manualFileSelection,
     scope,
     filePathAtCommit,
@@ -448,12 +456,20 @@ function HistoryViewContent({
 
     const params = new URLSearchParams();
     if (compareMode === "current") {
-      const toFile =
-        scope === "file" && fileFilter ? fileFilter : selectedFile.path;
+      const matchesTrackedFile =
+        scope === "file" &&
+        fileFilter !== null &&
+        (selectedFile.path === filePathAtCommit ||
+          selectedFile.path === fileFilter);
+      const toFile = matchesTrackedFile ? fileFilter : selectedFile.path;
       params.set("file", toFile);
       params.set("from", detail.commit.sha);
       params.set("to", "HEAD");
-      if (scope === "file" && filePathAtCommit && filePathAtCommit !== toFile) {
+      if (
+        matchesTrackedFile &&
+        filePathAtCommit &&
+        filePathAtCommit !== toFile
+      ) {
         params.set("oldFile", filePathAtCommit);
       }
     } else if (compareMode === "range" && rangeFromSha && rangeToSha) {
@@ -537,9 +553,7 @@ function HistoryViewContent({
     const targetFile =
       isDeletedInCommit && viewingPreviousVersion
         ? (selectedFile?.oldPath ?? selectedFile?.path)
-        : scope === "file"
-          ? (filePathAtCommit ?? selectedFile?.path ?? fileFilter)
-          : selectedFile?.path;
+        : selectedFile?.path ?? (scope === "file" ? (filePathAtCommit ?? fileFilter) : undefined);
 
     if (!targetSha || !targetFile) {
       return null;

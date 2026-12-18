@@ -575,4 +575,145 @@ describe("HistoryView", () => {
       ).toBe(true);
     });
   });
+
+  it("resets loadingMore when filters change mid-pagination so Load more is not stuck disabled", async () => {
+    useWorkspaceStore.setState({
+      historyTarget: { scope: "file", filePath: "notes/plan.md" },
+      historyViewActive: true,
+    });
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const rawUrl = typeof input === "string" ? input : input.toString();
+      const url = new URL(rawUrl, "http://localhost");
+      const path = url.pathname;
+
+      if (path === "/api/v/demo/history/status") {
+        return Promise.resolve(
+          jsonResponse({
+            isGitRepo: true,
+            hasCommits: true,
+            headSha: COMMIT_1.sha,
+            branch: "main",
+          }),
+        );
+      }
+
+      if (path === "/api/v/demo/history/commits") {
+        const skip = url.searchParams.get("skip");
+        const file = url.searchParams.get("file");
+        if (file === "notes/plan.md" && skip === "1") {
+          // Hang until aborted by filter change
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          });
+        }
+        return Promise.resolve(jsonResponse({ commits: [COMMIT_1], hasMore: true }));
+      }
+
+      if (path.startsWith("/api/v/demo/history/commits/")) {
+        return Promise.resolve(
+          jsonResponse(
+            makeDetail(COMMIT_1, [
+              { path: "notes/plan.md", status: "M", additions: 1, deletions: 1, isBinary: false },
+            ]),
+          ),
+        );
+      }
+
+      if (path === "/api/v/demo/history/diff") {
+        return Promise.resolve(jsonResponse(makeDiff("notes/plan.md", COMMIT_2.sha, COMMIT_1.sha)));
+      }
+
+      return Promise.reject(new Error(`Unexpected URL: ${rawUrl}`));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<HistoryView notes={NOTES} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Load more" })).toBeTruthy();
+    });
+
+    // Start Load more (hangs on skip=1)
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect((screen.getByRole("button", { name: "Loading…" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+
+    // Clear file filter mid-pagination -> aborts pending Load more and switches query key
+    fireEvent.click(screen.getByRole("button", { name: /clear file filter/i }));
+
+    await waitFor(() => {
+      const loadMoreBtn = screen.getByRole("button", { name: "Load more" }) as HTMLButtonElement;
+      expect(loadMoreBtn.disabled).toBe(false);
+    });
+  });
+
+  it("uses manually selected changed file in Snapshot and Commit → Current views even in per-file mode", async () => {
+    const olderCommit: GitCommitSummary = {
+      sha: "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222",
+      shortSha: "bbbb222",
+      parentShas: [],
+      subject: "Touch two files",
+      authorName: "Alice",
+      authorDate: "2026-04-01T10:00:00Z",
+      filePathAtCommit: "old-name.md",
+    };
+
+    useWorkspaceStore.setState({
+      historyTarget: { scope: "file", filePath: "new-name.md" },
+      historyViewActive: true,
+    });
+
+    const fetchMock = installFetchMock({
+      commitsResponse: () => ({ commits: [olderCommit], hasMore: false }),
+      commitDetailResponse: () =>
+        makeDetail(olderCommit, [
+          { path: "old-name.md", status: "M", additions: 1, deletions: 0, isBinary: false },
+          { path: "other.md", status: "M", additions: 2, deletions: 1, isBinary: false },
+        ]),
+    });
+
+    render(<HistoryView notes={NOTES} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /other\.md/i })).toBeTruthy();
+    });
+
+    // Manually select "other.md"
+    fireEvent.click(screen.getByRole("button", { name: /other\.md/i }));
+
+    // Switch to Commit → Current
+    fireEvent.click(screen.getByRole("button", { name: "Commit → Current" }));
+
+    await waitFor(() => {
+      const calledUrls = fetchMock.mock.calls.map(([input]) => String(input));
+      expect(
+        calledUrls.some(
+          (u) =>
+            u.startsWith("/api/v/demo/history/diff?") &&
+            u.includes("file=other.md") &&
+            u.includes(`from=${olderCommit.sha}`) &&
+            u.includes("to=HEAD"),
+        ),
+      ).toBe(true);
+    });
+
+    // Switch to Snapshot
+    fireEvent.click(screen.getByRole("button", { name: "Snapshot" }));
+
+    await waitFor(() => {
+      const calledUrls = fetchMock.mock.calls.map(([input]) => String(input));
+      expect(
+        calledUrls.some(
+          (u) =>
+            u.startsWith("/api/v/demo/history/snapshot?") &&
+            u.includes("file=other.md") &&
+            u.includes(`sha=${olderCommit.sha}`),
+        ),
+      ).toBe(true);
+    });
+  });
 });
