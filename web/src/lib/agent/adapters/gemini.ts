@@ -127,6 +127,18 @@ export function createGeminiMapState(): GeminiMapState {
   return { sawSession: false, sawDelta: false, inText: false, errored: false };
 }
 
+function resolveMcpCall(su: Record<string, unknown>): { allowed: boolean; label: string } {
+  const params = isRecord(su.tool_info) && isRecord(su.tool_info.parameters) ? su.tool_info.parameters : null;
+  if (!params) return { allowed: false, label: "call_mcp_tool" };
+  const server = typeof params.ServerName === "string" ? params.ServerName : "";
+  const tool = typeof params.ToolName === "string" ? params.ToolName : "";
+  if (server === MCP_SERVER_NAME && VAULT_TOOL_NAMES.includes(tool as (typeof VAULT_TOOL_NAMES)[number])) {
+    return { allowed: true, label: `${server}/${tool}` };
+  }
+  const detail = server || tool ? `${server || "?"}/${tool || "?"}` : "call_mcp_tool";
+  return { allowed: false, label: detail === "call_mcp_tool" ? detail : `call_mcp_tool:${detail}` };
+}
+
 function mapStepUpdate(su: Record<string, unknown>, state: GeminiMapState): AdapterEvent[] {
   if (su.subagent_info) {
     state.errored = true;
@@ -139,6 +151,14 @@ function mapStepUpdate(su: Record<string, unknown>, state: GeminiMapState): Adap
         : isRecord(su.tool_info) && typeof su.tool_info.name === "string"
           ? su.tool_info.name
           : "";
+    if (toolName === "call_mcp_tool") {
+      const mcp = resolveMcpCall(su);
+      if (!mcp.allowed) {
+        state.errored = true;
+        return [forbiddenToolError(mcp.label)];
+      }
+      return [];
+    }
     if (!isAllowedVaultTool(toolName)) {
       state.errored = true;
       return [forbiddenToolError(toolName || "unknown")];

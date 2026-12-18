@@ -299,6 +299,48 @@ describe("mapAgyEvent", () => {
     ]);
   });
 
+  it("allows call_mcp_tool for vault server tools and rejects other servers or tools", () => {
+    expect(
+      mapAgyEvent({
+        event: "step_update",
+        step_update: {
+          step_type: "tool",
+          tool_name: "call_mcp_tool",
+          tool_info: { name: "call_mcp_tool", parameters: { ServerName: "vault", ToolName: "vault_map", Arguments: {} } },
+        },
+      }),
+    ).toEqual([]);
+
+    expect(
+      mapAgyEvent({
+        event: "step_update",
+        step_update: {
+          step_type: "tool",
+          tool_name: "call_mcp_tool",
+          tool_info: { name: "call_mcp_tool", parameters: { ServerName: "other", ToolName: "vault_map" } },
+        },
+      }),
+    ).toEqual([{ type: "error", code: "forbidden_tool", message: "Agent used a disallowed tool (call_mcp_tool:other/vault_map); stopped." }]);
+
+    expect(
+      mapAgyEvent({
+        event: "step_update",
+        step_update: {
+          step_type: "tool",
+          tool_name: "call_mcp_tool",
+          tool_info: { name: "call_mcp_tool", parameters: { ServerName: "vault", ToolName: "delete_all" } },
+        },
+      }),
+    ).toEqual([{ type: "error", code: "forbidden_tool", message: "Agent used a disallowed tool (call_mcp_tool:vault/delete_all); stopped." }]);
+
+    expect(
+      mapAgyEvent({
+        event: "step_update",
+        step_update: { step_type: "tool", tool_name: "call_mcp_tool" },
+      }),
+    ).toEqual([{ type: "error", code: "forbidden_tool", message: "Agent used a disallowed tool (call_mcp_tool); stopped." }]);
+  });
+
   it("maps result ERROR to classified error and avoids duplicate errors", () => {
     const state = createGeminiMapState();
     expect(
