@@ -679,12 +679,18 @@ export function maskInlineCode(line: string): string {
   return result;
 }
 
-/** Yields each line outside fenced code blocks, with its inline code masked. */
+const LIST_ITEM_START = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:\s|$)/;
+const INDENTED_CODE_LINE = /^(?: {4}|\t)/;
+
+/** Yields each line outside fenced and indented code blocks, with its inline code masked. */
 function* proseLines(rawContent: string): Generator<{ line: string; masked: string }> {
   const lines = rawContent.split(/\r?\n/);
 
   let activeFenceChar: "`" | "~" | null = null;
   let activeFenceLen = 0;
+  let prevBlank = true;
+  let inIndentedCode = false;
+  let inList = false;
 
   for (const line of lines) {
     const trimmedStart = line.replace(/^ {0,3}/, "");
@@ -698,6 +704,8 @@ function* proseLines(rawContent: string): Generator<{ line: string; masked: stri
       ) {
         activeFenceChar = null;
         activeFenceLen = 0;
+        prevBlank = true;
+        inIndentedCode = false;
       }
       continue;
     }
@@ -710,13 +718,45 @@ function* proseLines(rawContent: string): Generator<{ line: string; masked: stri
       if (!(fence[0] === "`" && infoString.includes("`"))) {
         activeFenceChar = fence[0] as "`" | "~";
         activeFenceLen = fence.length;
+        inList = false;
+        inIndentedCode = false;
         continue;
       }
     }
 
+    if (line.trim().length === 0) {
+      prevBlank = true;
+      continue;
+    }
+
+    if (INDENTED_CODE_LINE.test(line)) {
+      if (inIndentedCode || (prevBlank && !inList)) {
+        inIndentedCode = true;
+        prevBlank = false;
+        continue;
+      }
+    } else {
+      inIndentedCode = false;
+      if (LIST_ITEM_START.test(line)) {
+        inList = true;
+      } else if (prevBlank) {
+        inList = false;
+      }
+    }
+
+    prevBlank = false;
     yield { line, masked: maskInlineCode(line) };
   }
 }
+
+function formatLineExcerpt(line: string): string {
+  const lineText = line.trim();
+  return lineText.length <= MAX_EXCERPT_LENGTH
+    ? lineText
+    : `${lineText.slice(0, MAX_EXCERPT_LENGTH - 1).trimEnd()}…`;
+}
+
+export type LinkKind = "wikilink" | "markdown";
 
 export function extractWikiLinksFromMarkdown(rawContent: string): Array<{
   target: string;
@@ -731,13 +771,9 @@ export function extractWikiLinksFromMarkdown(rawContent: string): Array<{
     while ((match = linkPattern.exec(maskedLine)) !== null) {
       const target = match[1].trim();
       if (target.length > 0) {
-        const lineText = line.trim();
         results.push({
           target,
-          lineText:
-            lineText.length <= MAX_EXCERPT_LENGTH
-              ? lineText
-              : `${lineText.slice(0, MAX_EXCERPT_LENGTH - 1).trimEnd()}…`,
+          lineText: formatLineExcerpt(line),
         });
       }
     }
@@ -748,11 +784,235 @@ export function extractWikiLinksFromMarkdown(rawContent: string): Array<{
 
 // Destination: `<...>` or a bare URL allowing one level of balanced parens
 // (CommonMark), then an optional title. Alternatives are disjoint (linear).
-const MARKDOWN_LINK_PATTERN =
-  /\]\(\s*(?:<([^<>\r\n]*)>|((?:[^\s()<>]|\([^\s()<>]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g;
+const MARKDOWN_LINK_SOURCE =
+  String.raw`\]\(\s*(?:<([^<>\r\n]*)>|((?:[^\s()<>]|\([^\s()<>]*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)`;
+const MARKDOWN_LINK_PATTERN = new RegExp(MARKDOWN_LINK_SOURCE, "g");
+const MARKDOWN_LINK_AT = new RegExp(MARKDOWN_LINK_SOURCE, "y");
 // Link reference definition `[label]: dest` (footnotes `[^x]:` excluded).
-const LINK_REFERENCE_DEFINITION = /^ {0,3}\[(?!\^)[^\]]+\]:\s*(?:<([^<>\r\n]*)>|(\S+))/;
+const LINK_REFERENCE_DEFINITION = /^ {0,3}\[((?!\^)[^\]]+)\]:\s*(?:<([^<>\r\n]*)>|(\S+))/;
 const URL_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+function normalizeRefLabel(label: string): string {
+  return normalizeUnicode(label).trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function normalizeInternalMarkdownTarget(rawUrl: string): string | null {
+  const url = rawUrl.trim();
+  if (!url || url.startsWith("#") || url.startsWith("//") || URL_SCHEME.test(url)) {
+    return null;
+  }
+  return url;
+}
+
+function findWikiClose(line: string, start: number): number {
+  const close = line.indexOf("]", start);
+  if (close !== -1 && line[close + 1] === "]") return close;
+  return -1;
+}
+
+function findMatchingCloseBracket(line: string, openIndex: number): number {
+  let depth = 1;
+  for (let i = openIndex + 1; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "[") {
+      depth++;
+    } else if (ch === "]") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function findSimpleCloseBracket(line: string, openIndex: number): number {
+  for (let i = openIndex + 1; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "[") return -1;
+    if (ch === "]") return i;
+  }
+  return -1;
+}
+
+function hasUnescapedBracket(line: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i++) {
+    const ch = line[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "[" || ch === "]") return true;
+  }
+  return false;
+}
+
+type PendingExtractedLink =
+  | { kind: "resolved"; target: string; lineText: string; linkKind: LinkKind }
+  | { kind: "ref"; refKey: string; lineText: string };
+
+function scanLineLinks(
+  masked: string,
+  lineText: string,
+  pending: PendingExtractedLink[]
+): void {
+  let i = 0;
+  while (i < masked.length) {
+    const ch = masked[i];
+    if (ch === "\\") {
+      i += 2;
+      continue;
+    }
+
+    if (ch === "[" && masked[i + 1] === "[") {
+      const closeIndex = findWikiClose(masked, i + 2);
+      if (closeIndex !== -1) {
+        const target = masked.slice(i + 2, closeIndex).trim();
+        if (target.length > 0) {
+          pending.push({ kind: "resolved", target, lineText, linkKind: "wikilink" });
+        }
+        i = closeIndex + 2;
+        continue;
+      }
+    }
+
+    const isImage = ch === "!" && masked[i + 1] === "[";
+    if (isImage || ch === "[") {
+      // Allow `![[...]]` embeds to reach `[[...]]` extraction like extractWikiLinksFromMarkdown.
+      if (isImage && masked[i + 2] === "[" && findWikiClose(masked, i + 3) !== -1) {
+        i++;
+        continue;
+      }
+      const openBracket = isImage ? i + 1 : i;
+      const closeBracket = findMatchingCloseBracket(masked, openBracket);
+      if (closeBracket === -1) {
+        i = openBracket + 1;
+        continue;
+      }
+
+      MARKDOWN_LINK_AT.lastIndex = closeBracket;
+      const inlineMatch = MARKDOWN_LINK_AT.exec(masked);
+      if (inlineMatch) {
+        if (!isImage) {
+          const target = normalizeInternalMarkdownTarget(
+            inlineMatch[1] ?? inlineMatch[2] ?? ""
+          );
+          if (target !== null) {
+            pending.push({ kind: "resolved", target, lineText, linkKind: "markdown" });
+          }
+        }
+        i = MARKDOWN_LINK_AT.lastIndex;
+        continue;
+      }
+
+      if (masked[closeBracket + 1] === "[") {
+        const refOpen = closeBracket + 1;
+        const refClose = findSimpleCloseBracket(masked, refOpen);
+        if (refClose !== -1) {
+          MARKDOWN_LINK_AT.lastIndex = refClose;
+          if (!MARKDOWN_LINK_AT.test(masked)) {
+            if (!isImage) {
+              const rawSecond = masked.slice(refOpen + 1, refClose);
+              const rawLabel =
+                rawSecond.length === 0
+                  ? masked.slice(openBracket + 1, closeBracket)
+                  : rawSecond;
+              if (
+                !rawLabel.trimStart().startsWith("^") &&
+                !(
+                  rawSecond.length === 0 &&
+                  hasUnescapedBracket(masked, openBracket + 1, closeBracket)
+                )
+              ) {
+                const refKey = normalizeRefLabel(rawLabel);
+                if (refKey.length > 0) {
+                  pending.push({ kind: "ref", refKey, lineText });
+                }
+              }
+            }
+            i = refClose + 1;
+            continue;
+          }
+        }
+      }
+
+      if (!isImage && !hasUnescapedBracket(masked, openBracket + 1, closeBracket)) {
+        const rawLabel = masked.slice(openBracket + 1, closeBracket);
+        if (!rawLabel.trimStart().startsWith("^")) {
+          const refKey = normalizeRefLabel(rawLabel);
+          if (refKey.length > 0) {
+            pending.push({ kind: "ref", refKey, lineText });
+          }
+        }
+        i = closeBracket + 1;
+        continue;
+      }
+
+      i = openBracket + 1;
+      continue;
+    }
+
+    i++;
+  }
+}
+
+/**
+ * Extracts `[[wikilink]]` and internal Markdown links (inline `[text](target)`
+ * and reference-style `[text][ref]` / `[ref][]` / `[ref]`) from comment-stripped
+ * Markdown, ignoring code blocks, inline code, images, external URLs, `#`-only
+ * anchors, footnotes, and unreferenced link definitions.
+ */
+export function extractLinksFromMarkdown(
+  rawContent: string
+): Array<{ target: string; lineText: string; kind: LinkKind }> {
+  const definitions = new Map<string, string>();
+  const pending: PendingExtractedLink[] = [];
+
+  for (const { line, masked } of proseLines(rawContent)) {
+    if (!masked.includes("[")) continue;
+
+    const definition = LINK_REFERENCE_DEFINITION.exec(masked);
+    if (definition) {
+      const refKey = normalizeRefLabel(definition[1]);
+      const dest = definition[2] ?? definition[3] ?? "";
+      if (refKey.length > 0 && !definitions.has(refKey)) {
+        definitions.set(refKey, dest);
+      }
+      continue;
+    }
+
+    scanLineLinks(masked, formatLineExcerpt(line), pending);
+  }
+
+  const results: Array<{ target: string; lineText: string; kind: LinkKind }> = [];
+  for (const item of pending) {
+    if (item.kind === "resolved") {
+      results.push({
+        target: item.target,
+        lineText: item.lineText,
+        kind: item.linkKind,
+      });
+      continue;
+    }
+    const rawDest = definitions.get(item.refKey);
+    if (rawDest === undefined) continue;
+    const target = normalizeInternalMarkdownTarget(rawDest);
+    if (target !== null) {
+      results.push({
+        target,
+        lineText: item.lineText,
+        kind: "markdown",
+      });
+    }
+  }
+  return results;
+}
 
 function pushRelativeUrl(refs: string[], rawUrl: string): void {
   const url = rawUrl.trim();
@@ -782,7 +1042,7 @@ export function extractAssetRefs(markdown: string): string[] {
       pushRelativeUrl(refs, match[1] ?? match[2] ?? "");
     }
     const definition = LINK_REFERENCE_DEFINITION.exec(masked);
-    if (definition) pushRelativeUrl(refs, definition[1] ?? definition[2] ?? "");
+    if (definition) pushRelativeUrl(refs, definition[2] ?? definition[3] ?? "");
   }
   return refs;
 }

@@ -4,8 +4,8 @@ import {
   buildNoteExcerpt,
   countNoteStats,
   extractInlineTags,
+  extractLinksFromMarkdown,
   extractUnlinkedSearchLines,
-  extractWikiLinksFromMarkdown,
   normalizeFrontmatterRecord,
   normalizeUnicode,
   parseFrontmatter,
@@ -13,11 +13,15 @@ import {
   parseStringList,
   stripMdExtension,
   stripObsidianComments,
+  type LinkKind,
 } from "./vault-text";
+
+export type { LinkKind };
 
 export interface ExtractedLink {
   target: string;
   lineText: string;
+  kind?: LinkKind;
 }
 
 export interface NoteEntry {
@@ -215,7 +219,7 @@ function parseNote(relPath: string, rawFile: string): NoteEntry | null {
     kind: "note",
     relPath,
     note,
-    links: extractWikiLinksFromMarkdown(stripObsidianComments(content)),
+    links: extractLinksFromMarkdown(stripObsidianComments(content)),
     mentionTokens: mention.tokens,
   };
 }

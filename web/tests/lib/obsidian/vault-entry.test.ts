@@ -12,6 +12,7 @@ import {
   tokenizeForMentions,
   type NoteEntry,
 } from "@/lib/obsidian/vault-entry";
+import { extractLinksFromMarkdown } from "@/lib/obsidian/vault-text";
 import { buildVaultIndex } from "@/lib/obsidian/vault";
 import { writeRichVault } from "./fixtures/rich-vault";
 
@@ -89,8 +90,14 @@ describe("parseVaultEntry", () => {
   });
 
   it("does not extract links from %% comments (F8)", () => {
-    const entry = parseVaultEntry("c.md", "%% [[Hidden]] %%\n[[Shown]]\n") as NoteEntry;
-    expect(entry.links.map((l) => l.target)).toEqual(["Shown"]);
+    const entry = parseVaultEntry(
+      "c.md",
+      "%% [[Hidden]] [md-hidden](secret.md) %%\n[[Shown]] and [md-shown](visible.md)\n"
+    ) as NoteEntry;
+    expect(entry.links).toEqual([
+      { target: "Shown", lineText: "[[Shown]] and [md-shown](visible.md)", kind: "wikilink" },
+      { target: "visible.md", lineText: "[[Shown]] and [md-shown](visible.md)", kind: "markdown" },
+    ]);
   });
 
   it("skips notes with malformed YAML and warns once per path", () => {
@@ -221,6 +228,146 @@ describe("parseVaultEntry", () => {
     expect(getParsedMentionInfo(plain.note)?.hasU0345).toBe(false);
     // A structurally equal but foreign note object has no parse-time info.
     expect(getParsedMentionInfo({ ...plain.note })).toBeUndefined();
+  });
+
+  it("extracts inline and reference markdown links alongside wikilinks", () => {
+    const entry = parseVaultEntry(
+      "mix.md",
+      [
+        "See [Label](sub/note.md), [Spaced](<sub/my note.md> \"title\"), and [Sec](note#sec).",
+        "Ref [Full][my ref] and [Collapsed][] and [[WikiTarget]].",
+        "",
+        "[MY   REF]: <folder/ref target.md> \"Title\"",
+        "[collapsed]: collapsed.md",
+        "[unused]: unused.md",
+        "[^fn]: footnote.md",
+      ].join("\n")
+    ) as NoteEntry;
+
+    expect(entry.links).toEqual([
+      {
+        target: "sub/note.md",
+        lineText: 'See [Label](sub/note.md), [Spaced](<sub/my note.md> "title"), and [Sec](note#sec).',
+        kind: "markdown",
+      },
+      {
+        target: "sub/my note.md",
+        lineText: 'See [Label](sub/note.md), [Spaced](<sub/my note.md> "title"), and [Sec](note#sec).',
+        kind: "markdown",
+      },
+      {
+        target: "note#sec",
+        lineText: 'See [Label](sub/note.md), [Spaced](<sub/my note.md> "title"), and [Sec](note#sec).',
+        kind: "markdown",
+      },
+      {
+        target: "folder/ref target.md",
+        lineText: "Ref [Full][my ref] and [Collapsed][] and [[WikiTarget]].",
+        kind: "markdown",
+      },
+      {
+        target: "collapsed.md",
+        lineText: "Ref [Full][my ref] and [Collapsed][] and [[WikiTarget]].",
+        kind: "markdown",
+      },
+      {
+        target: "WikiTarget",
+        lineText: "Ref [Full][my ref] and [Collapsed][] and [[WikiTarget]].",
+        kind: "wikilink",
+      },
+    ]);
+  });
+});
+
+describe("extractLinksFromMarkdown", () => {
+  it("extracts inline markdown links and wikilinks with kind tags", () => {
+    const links = extractLinksFromMarkdown(
+      [
+        "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        "Wrapped image link: [![Alt](img.png)](linked.md).",
+      ].join("\n")
+    );
+    expect(links).toEqual([
+      {
+        target: "sub/note.md",
+        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        kind: "markdown",
+      },
+      {
+        target: "sub/my note.md",
+        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        kind: "markdown",
+      },
+      {
+        target: "note#sec",
+        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        kind: "markdown",
+      },
+      {
+        target: "Wiki|Alias",
+        lineText: "Inline [A](sub/note.md), [B](<sub/my note.md> 'title'), [C](note#sec), and [[Wiki|Alias]].",
+        kind: "wikilink",
+      },
+      {
+        target: "linked.md",
+        lineText: "Wrapped image link: [![Alt](img.png)](linked.md).",
+        kind: "markdown",
+      },
+    ]);
+  });
+
+  it("extracts reference-style links only when defined and ignores footnotes/unused defs", () => {
+    const links = extractLinksFromMarkdown(
+      [
+        "Use [text][ref1], [ref2][], [Missing][undef], [Footnote][fn], and [^fn].",
+        "Image ref ![alt][ref1] and ![ref2][] must be ignored.",
+        "",
+        "[ref1]: first.md",
+        "[ref1]: second.md",
+        "[ref2]: <dir/second note.md> \"Title\"",
+        "[unused]: never-used.md",
+        "[^fn]: footnote-note.md",
+      ].join("\n")
+    );
+    expect(links).toEqual([
+      {
+        target: "first.md",
+        lineText: "Use [text][ref1], [ref2][], [Missing][undef], [Footnote][fn], and [^fn].",
+        kind: "markdown",
+      },
+      {
+        target: "dir/second note.md",
+        lineText: "Use [text][ref1], [ref2][], [Missing][undef], [Footnote][fn], and [^fn].",
+        kind: "markdown",
+      },
+    ]);
+  });
+
+  it("ignores images, external URLs, hashes, and links inside code", () => {
+    const links = extractLinksFromMarkdown(
+      [
+        "![alt](img.png) and [web](https://example.com) and [mail](mailto:a@b.com) and [proto](//cdn.example.com/a.md) and [sec](#heading).",
+        "Inline code `[in-code](a.md)` and `[[wiki-code]]`.",
+        "",
+        "    [indented](code.md)",
+        "    [[indented-wiki]]",
+        "",
+        "```md",
+        "[fenced](fence.md)",
+        "[[fenced-wiki]]",
+        "```",
+        "",
+        "- list item",
+        "    - [nested-list](nested.md)",
+      ].join("\n")
+    );
+    expect(links).toEqual([
+      {
+        target: "nested.md",
+        lineText: "- [nested-list](nested.md)",
+        kind: "markdown",
+      },
+    ]);
   });
 });
 
