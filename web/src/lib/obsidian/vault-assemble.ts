@@ -233,6 +233,7 @@ function sameAssetsMap(a: Record<string, string>, b: Record<string, string>): bo
   if (a === b) return true;
   let countA = 0;
   for (const key in a) {
+    if (!Object.hasOwn(a, key)) continue;
     countA++;
     if (!Object.hasOwn(b, key) || a[key] !== b[key]) return false;
   }
@@ -244,7 +245,7 @@ function sameAssetsMap(a: Record<string, string>, b: Record<string, string>): bo
 }
 
 function isUnresolvedNoteHint(targetHint: string): boolean {
-  if (!targetHint) return false;
+  if (!targetHint || targetHint.endsWith("/")) return false;
   if (targetHint.toLowerCase().endsWith(".md")) return true;
   const base = path.posix.basename(targetHint);
   return base.length > 0 && !base.includes(".");

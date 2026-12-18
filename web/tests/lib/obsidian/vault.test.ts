@@ -11,6 +11,7 @@ import {
   getUnlinkedMentionsForSlug,
   resolveWikiLink,
 } from "@/lib/obsidian/vault";
+import { parseNoteMarkdown } from "@/lib/obsidian/parser";
 import { assembleVaultIndex } from "@/lib/obsidian/vault-assemble";
 import { parseVaultEntry } from "@/lib/obsidian/vault-entry";
 
@@ -562,11 +563,11 @@ describe("vault indexer & wikilink engine", () => {
     expect(index.graph.links).toEqual([]);
   });
 
-  it("records unresolved .md and extensionless markdown links while skipping unresolved non-.md extensions", async () => {
+  it("records unresolved .md and extensionless markdown links while skipping unresolved non-.md extensions and trailing-slash directory links", async () => {
     writeFixtureFile(
       tmpDir,
       "notes.md",
-      "Check [Missing](missing.md), [NoExt](dir.v1/missing-note), and [MissingPdf](missing.pdf)."
+      "Check [Missing](missing.md), [NoExt](dir.v1/missing-note), [MissingPdf](missing.pdf), and [Folder](sub/)."
     );
 
     const index = await buildVaultIndex(tmpDir);
@@ -585,6 +586,44 @@ describe("vault indexer & wikilink engine", () => {
     ]);
     expect(index.backlinksBySlug).toEqual({});
     expect(index.graph.links).toEqual([]);
+  });
+
+  it("resolves subfolder index.md relative asset links against note.filePath in publishedAssets and rendered HTML", async () => {
+    writeFixtureFile(tmpDir, "other/spec.pdf", "other-pdf");
+    writeFixtureFile(tmpDir, "sub/spec.pdf", "sub-pdf");
+    writeFixtureFile(tmpDir, "other/diagram.png", "other-png");
+    writeFixtureFile(tmpDir, "sub/diagram.png", "sub-png");
+    writeFixtureFile(
+      tmpDir,
+      "sub/index.md",
+      [
+        "---",
+        "title: Sub Index",
+        "---",
+        "See [Spec](./spec.pdf), ![Diagram](./diagram.png), and ![[diagram.png]].",
+      ].join("\n")
+    );
+
+    const index = await buildVaultIndex(tmpDir, "demo");
+    expect(index.notesBySlug["sub"]?.filePath).toBe("sub/index.md");
+    expect([...index.publishedAssets.keys()].sort()).toEqual([
+      "sub/diagram.png",
+      "sub/spec.pdf",
+    ]);
+
+    const parsed = await parseNoteMarkdown(
+      index.notesBySlug["sub"].rawContent,
+      "sub",
+      index
+    );
+    expect(parsed.html).toContain(
+      '<a href="/api/v/demo/assets/sub/spec.pdf">Spec</a>'
+    );
+    expect(parsed.html).toContain(
+      'src="/api/v/demo/assets/sub/diagram.png"'
+    );
+    expect(parsed.html).not.toContain("other/spec.pdf");
+    expect(parsed.html).not.toContain("other/diagram.png");
   });
 
   it("updates markdown link resolution, backlinks, and graph edges on incremental assembleVaultIndex", () => {

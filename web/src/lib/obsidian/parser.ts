@@ -469,6 +469,15 @@ export function extractBlockById(rawContent: string, rawBlockId: string): string
   return null;
 }
 
+function resolveCurrentRelPath(
+  currentSlug: string,
+  index: Pick<VaultIndex, "notesBySlug">
+): string {
+  return Object.hasOwn(index.notesBySlug, currentSlug)
+    ? index.notesBySlug[currentSlug].filePath
+    : currentSlug;
+}
+
 export function resolveAssetPath(
   rawTarget: string,
   currentSlug: string,
@@ -510,7 +519,8 @@ async function resolveEmbedReplacement(
   if (ASSET_EXTENSIONS.has(ext)) {
     const hashIndex = rawTarget.indexOf("#");
     const fragment = hashIndex !== -1 ? rawTarget.slice(hashIndex) : "";
-    const resolvedAsset = resolveAssetPath(rawTarget, currentSlug, index);
+    const currentRelPath = resolveCurrentRelPath(currentSlug, index);
+    const resolvedAsset = resolveAssetPath(rawTarget, currentRelPath, index);
     const assetUrl = assetHref(index.vault, resolvedAsset, fragment);
     const isDimensionAlias =
       typeof rawAlias === "string" && /^\d+(x\d+)?$/i.test(rawAlias);
@@ -932,7 +942,7 @@ export function remarkEnhanceMarkdownLinks(
   currentSlug: string,
   index: VaultIndex
 ) {
-  const currentRelPath = index.notesBySlug[currentSlug]?.filePath ?? currentSlug;
+  const currentRelPath = resolveCurrentRelPath(currentSlug, index);
 
   return (tree: GenericAstNode) => {
     const definitions = new Map<string, GenericAstNode>();
@@ -990,6 +1000,7 @@ export function remarkEnhanceMarkdownLinks(
 }
 
 function rehypeRewriteRelativeImages(currentSlug: string, index: VaultIndex) {
+  const currentRelPath = resolveCurrentRelPath(currentSlug, index);
   return (tree: GenericAstNode) => {
     walkAst(tree, (node) => {
       if (
@@ -1026,7 +1037,7 @@ function rehypeRewriteRelativeImages(currentSlug: string, index: VaultIndex) {
       ) {
         return;
       }
-      const resolvedAsset = resolveAssetPath(trimmed, currentSlug, index);
+      const resolvedAsset = resolveAssetPath(trimmed, currentRelPath, index);
       node.properties.src = assetHref(index.vault, resolvedAsset);
     });
   };

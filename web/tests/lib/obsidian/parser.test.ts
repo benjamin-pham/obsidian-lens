@@ -959,6 +959,36 @@ describe("pure markdown links", () => {
     expect(result.html).not.toContain("href=");
   });
 
+  it("resolves subfolder index.md relative asset links, images, and embeds using note.filePath", async () => {
+    const subIndex = makeNote(
+      "sub",
+      "See [Spec](./spec.pdf), ![Pic](./pic.png), and ![[pic.png]].",
+      { filePath: "sub/index.md" }
+    );
+    const index = makeIndex([subIndex], {
+      "spec.pdf": "other/spec.pdf",
+      "other/spec.pdf": "other/spec.pdf",
+      "sub/spec.pdf": "sub/spec.pdf",
+      "pic.png": "other/pic.png",
+      "other/pic.png": "other/pic.png",
+      "sub/pic.png": "sub/pic.png",
+    });
+
+    const result = await parseNoteMarkdown(subIndex.rawContent, "sub", index);
+
+    expect(result.html).toContain(
+      '<a href="/api/v/demo/assets/sub/spec.pdf">Spec</a>'
+    );
+    expect(result.html).toContain(
+      '<img src="/api/v/demo/assets/sub/pic.png" alt="Pic" data-zoomable="true">'
+    );
+    expect(result.html).toContain(
+      '<img src="/api/v/demo/assets/sub/pic.png" alt="pic.png" data-zoomable="true">'
+    );
+    expect(result.html).not.toContain("other/spec.pdf");
+    expect(result.html).not.toContain("other/pic.png");
+  });
+
   it("leaves external links unchanged and preserves markdown image rendering", async () => {
     const index = makeIndex([], {
       "img.png": "img.png",

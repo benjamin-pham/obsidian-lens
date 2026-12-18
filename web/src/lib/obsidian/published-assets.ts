@@ -51,15 +51,15 @@ export function collectPublishedAssets(
 ): Map<string, string> {
   const known = new Set(Object.values(index.assetsByName));
   const published = new Map<string, string>();
-  const add = (target: string, slug: string) => {
-    const resolved = normalizeUnicode(resolveAssetPath(target, slug, index));
+  const add = (target: string, currentRelPath: string) => {
+    const resolved = normalizeUnicode(resolveAssetPath(target, currentRelPath, index));
     if (known.has(resolved) && !published.has(resolved)) {
       published.set(resolved, assetDiskPaths.get(resolved) ?? resolved);
     }
   };
 
   for (const note of Object.values(index.notesBySlug)) {
-    for (const ref of markdownRefs(note.rawContent)) add(ref, note.slug);
+    for (const ref of markdownRefs(note.rawContent)) add(ref, note.filePath);
   }
   for (const canvas of Object.values(index.canvasesBySlug)) {
     for (const ref of canvasAssetRefs(canvas.rawJson)) {
