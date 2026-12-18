@@ -11,6 +11,7 @@ import type { HeadingItem, ObsidianNote, ParsedNote, VaultIndex } from "./types"
 import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
 import { slugifyHeading } from "./heading-slug";
 import { KATEX_OPTIONS, remarkMathBudget } from "./math-budget";
+import { tryResolveAssetPath } from "./markdown-link-resolver";
 import { sanitizeRenderedHtml } from "./sanitize";
 import { assetHref, noteHref } from "./url";
 import {
@@ -467,39 +468,12 @@ export function resolveAssetPath(
   index: Pick<VaultIndex, "assetsByName">
 ): string {
   const targetWithoutHash = rawTarget.split("#")[0].trim();
-  const cleaned = safeDecodeURIComponent(targetWithoutHash)
+  const fallbackCleaned = safeDecodeURIComponent(targetWithoutHash)
     .replace(/\\/g, "/")
     .replace(/^\.?\//, "")
     .normalize("NFC");
 
-  if (Object.hasOwn(index.assetsByName, cleaned)) {
-    return index.assetsByName[cleaned];
-  }
-
-  const currentFolder = path.posix.dirname(currentSlug);
-  if (currentFolder && currentFolder !== ".") {
-    const relativeCandidate = path.posix.normalize(
-      `${currentFolder}/${cleaned}`
-    );
-    if (Object.hasOwn(index.assetsByName, relativeCandidate)) {
-      return index.assetsByName[relativeCandidate];
-    }
-  }
-
-  const baseName = path.posix.basename(cleaned);
-  if (Object.hasOwn(index.assetsByName, baseName)) {
-    return index.assetsByName[baseName];
-  }
-
-  const cleanedLower = cleaned.toLowerCase();
-  const baseLower = baseName.toLowerCase();
-  for (const key of Object.keys(index.assetsByName).sort()) {
-    if (key.toLowerCase() === cleanedLower || key.toLowerCase() === baseLower) {
-      return index.assetsByName[key];
-    }
-  }
-
-  return cleaned;
+  return tryResolveAssetPath(rawTarget, currentSlug, index) ?? fallbackCleaned;
 }
 
 function buildEmbedWrapper(
