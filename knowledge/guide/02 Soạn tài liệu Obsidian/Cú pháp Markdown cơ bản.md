@@ -67,10 +67,10 @@ Một câu có chú thích cuối trang[^1].
 ```
 
 > [!tip] Xem kết quả trực tiếp
-> Toàn bộ các cú pháp trên đều đang được trình diễn thực tế tại [[Phòng trưng bày cú pháp]].
+> Toàn bộ các cú pháp trên đều đang được trình diễn thực tế tại [Phòng trưng bày cú pháp](../04%20Mẫu%20&%20Trưng%20bày/Phòng%20trưng%20bày%20cú%20pháp.md).
 
 ## Xem tiếp
 
-- [[Liên kết, thẻ và nhúng nội dung]]
-- [[Callout, toán học, code và Mermaid]]
-- [[Phòng trưng bày cú pháp]]
+- [Liên kết, thẻ và nhúng nội dung](Liên%20kết,%20thẻ%20và%20nhúng%20nội%20dung.md)
+- [Callout, toán học, code và Mermaid](Callout,%20toán%20học,%20code%20và%20Mermaid.md)
+- [Phòng trưng bày cú pháp](../04%20Mẫu%20&%20Trưng%20bày/Phòng%20trưng%20bày%20cú%20pháp.md)

@@ -46,6 +46,6 @@ AGENT_MCP_BASE_URL=http://127.0.0.1:3100 npm run agent:smoke
 
 ## Xem tiếp
 
-- [[Sử dụng Vault Agent Chat]]
-- [[Cài đặt và chạy cục bộ]]
-- [[MOC Cài đặt và Vận hành]]
+- [Sử dụng Vault Agent Chat](../01%20Sử%20dụng%20Obsidian%20Lens/Sử%20dụng%20Vault%20Agent%20Chat.md)
+- [Cài đặt và chạy cục bộ](Cài%20đặt%20và%20chạy%20cục%20bộ.md)
+- [MOC Cài đặt và Vận hành](MOC%20Cài%20đặt%20và%20Vận%20hành.md)

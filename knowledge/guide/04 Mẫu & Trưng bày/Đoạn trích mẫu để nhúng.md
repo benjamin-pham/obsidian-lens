@@ -10,7 +10,7 @@ aliases:
 
 # Đoạn trích mẫu để nhúng
 
-Ghi chú này đóng vai trò nguồn dữ liệu tĩnh để minh họa tính năng nhúng (`![[...]]`) trong [[Phòng trưng bày cú pháp]].
+Ghi chú này đóng vai trò nguồn dữ liệu tĩnh để minh họa tính năng nhúng (`![[...]]`) trong [Phòng trưng bày cú pháp](Phòng%20trưng%20bày%20cú%20pháp.md).
 
 ## Phần nhúng theo tiêu đề
 
@@ -22,5 +22,5 @@ Ghi chú này đóng vai trò nguồn dữ liệu tĩnh để minh họa tính n
 
 ## Xem tiếp
 
-- [[Phòng trưng bày cú pháp]]
-- [[Liên kết, thẻ và nhúng nội dung]]
+- [Phòng trưng bày cú pháp](Phòng%20trưng%20bày%20cú%20pháp.md)
+- [Liên kết, thẻ và nhúng nội dung](../02%20Soạn%20tài%20liệu%20Obsidian/Liên%20kết,%20thẻ%20và%20nhúng%20nội%20dung.md)

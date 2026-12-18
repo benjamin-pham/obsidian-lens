@@ -42,6 +42,6 @@ Khi đang di chuột qua một nút ghi chú trên đồ thị, giữ phím `Ctr
 
 ## Xem tiếp
 
-- [[Bản đồ tổng quan.canvas]]
-- [[Liên kết, thẻ và nhúng nội dung]]
-- [[Phím tắt và mẹo thao tác]]
+- [Bản đồ tổng quan.canvas](../Bản%20đồ%20tổng%20quan.canvas)
+- [Liên kết, thẻ và nhúng nội dung](../02%20Soạn%20tài%20liệu%20Obsidian/Liên%20kết,%20thẻ%20và%20nhúng%20nội%20dung.md)
+- [Phím tắt và mẹo thao tác](Phím%20tắt%20và%20mẹo%20thao%20tác.md)

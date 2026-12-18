@@ -43,6 +43,6 @@ Di chuột lên một liên kết nội bộ ngay trong phần nội dung bài v
 
 ## Xem tiếp
 
-- [[Khám phá Graph View]]
-- [[Liên kết, thẻ và nhúng nội dung]]
-- [[Phím tắt và mẹo thao tác]]
+- [Khám phá Graph View](Khám%20phá%20Graph%20View.md)
+- [Liên kết, thẻ và nhúng nội dung](../02%20Soạn%20tài%20liệu%20Obsidian/Liên%20kết,%20thẻ%20và%20nhúng%20nội%20dung.md)
+- [Phím tắt và mẹo thao tác](Phím%20tắt%20và%20mẹo%20thao%20tác.md)

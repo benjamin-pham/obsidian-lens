@@ -54,10 +54,10 @@ flowchart LR
 ````
 
 > [!tip] Kiểm tra hiển thị thực tế
-> Xem tất cả các khối Callout, KaTeX, Code và Mermaid đang chạy trực tiếp tại [[Phòng trưng bày cú pháp]].
+> Xem tất cả các khối Callout, KaTeX, Code và Mermaid đang chạy trực tiếp tại [Phòng trưng bày cú pháp](../04%20Mẫu%20&%20Trưng%20bày/Phòng%20trưng%20bày%20cú%20pháp.md).
 
 ## Xem tiếp
 
-- [[Phòng trưng bày cú pháp]]
-- [[Tạo và tổ chức Canvas]]
-- [[Tổ chức vault và tương thích web]]
+- [Phòng trưng bày cú pháp](../04%20Mẫu%20&%20Trưng%20bày/Phòng%20trưng%20bày%20cú%20pháp.md)
+- [Tạo và tổ chức Canvas](Tạo%20và%20tổ%20chức%20Canvas.md)
+- [Tổ chức vault và tương thích web](Tổ%20chức%20vault%20và%20tương%20thích%20web.md)

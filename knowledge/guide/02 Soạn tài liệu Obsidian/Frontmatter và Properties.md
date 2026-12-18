@@ -44,6 +44,6 @@ status: published
 
 ## Xem tiếp
 
-- [[Cú pháp Markdown cơ bản]]
-- [[Tìm kiếm và điều hướng nhanh]]
-- [[Template Ghi chú chuẩn]]
+- [Cú pháp Markdown cơ bản](Cú%20pháp%20Markdown%20cơ%20bản.md)
+- [Tìm kiếm và điều hướng nhanh](../01%20Sử%20dụng%20Obsidian%20Lens/Tìm%20kiếm%20và%20điều%20hướng%20nhanh.md)
+- [Template Ghi chú chuẩn](../04%20Mẫu%20&%20Trưng%20bày/Templates/Template%20Ghi%20chú%20chuẩn.md)

@@ -32,6 +32,6 @@ aliases:
 
 ## Xem tiếp
 
-- [[Quản lý đa vault]]
-- [[Giao diện và không gian làm việc]]
-- [[MOC Soạn tài liệu Obsidian]]
+- [Quản lý đa vault](../03%20Cài%20đặt%20&%20Vận%20hành/Quản%20lý%20đa%20vault.md)
+- [Giao diện và không gian làm việc](../01%20Sử%20dụng%20Obsidian%20Lens/Giao%20diện%20và%20không%20gian%20làm%20việc.md)
+- [MOC Soạn tài liệu Obsidian](MOC%20Soạn%20tài%20liệu%20Obsidian.md)

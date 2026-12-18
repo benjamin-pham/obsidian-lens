@@ -38,7 +38,7 @@ Thêm dấu `!` trước cặp ngoặc vuông để hiển thị trực tiếp n
 ![[kien-truc-obsidian-lens.svg]]
 ```
 
-- **Nhúng ghi chú / tiêu đề / block:** Tái sử dụng định nghĩa hoặc đoạn trích từ ghi chú nguồn (xem [[Đoạn trích mẫu để nhúng]]).
+- **Nhúng ghi chú / tiêu đề / block:** Tái sử dụng định nghĩa hoặc đoạn trích từ ghi chú nguồn (xem [Đoạn trích mẫu để nhúng](../04%20Mẫu%20&%20Trưng%20bày/Đoạn%20trích%20mẫu%20để%20nhúng.md)).
 - **Nhúng tệp đính kèm:** Hỗ trợ ảnh (`.png`, `.jpg`, `.webp`, `.svg`), PDF (`.pdf`), âm thanh (`.mp3`, `.wav`, `.ogg`) và video (`.mp4`, `.webm`).
 
 ## 3. Thẻ (`#tag`) và thẻ phân cấp
@@ -48,7 +48,7 @@ Thêm dấu `!` trước cặp ngoặc vuông để hiển thị trực tiếp n
 
 ## Xem tiếp
 
-- [[Frontmatter và Properties]]
-- [[Phòng trưng bày cú pháp]]
-- [[Tìm kiếm và điều hướng nhanh]]
-- [[Khám phá Graph View]]
+- [Frontmatter và Properties](Frontmatter%20và%20Properties.md)
+- [Phòng trưng bày cú pháp](../04%20Mẫu%20&%20Trưng%20bày/Phòng%20trưng%20bày%20cú%20pháp.md)
+- [Tìm kiếm và điều hướng nhanh](../01%20Sử%20dụng%20Obsidian%20Lens/Tìm%20kiếm%20và%20điều%20hướng%20nhanh.md)
+- [Khám phá Graph View](../01%20Sử%20dụng%20Obsidian%20Lens/Khám%20phá%20Graph%20View.md)

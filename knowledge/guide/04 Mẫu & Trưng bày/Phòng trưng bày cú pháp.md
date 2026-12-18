@@ -22,8 +22,8 @@ Trang này trình diễn **trực tiếp** toàn bộ các định dạng Markdo
 
 ## 2. Danh sách, Task list, Bảng & Footnote
 
-- [x] Đọc [[Bắt đầu ở đây]]
-- [x] Khám phá [[Bản đồ tổng quan.canvas]]
+- [x] Đọc [Bắt đầu ở đây](../Bắt%20đầu%20ở%20đây.md)
+- [x] Khám phá [Bản đồ tổng quan.canvas](../Bản%20đồ%20tổng%20quan.canvas)
 - [ ] Thử bấm `Ctrl/Cmd + K` để mở Quick Switcher
 
 | Thành phần | Công nghệ / Thư viện | Trạng thái trên Web |
@@ -33,7 +33,7 @@ Trang này trình diễn **trực tiếp** toàn bộ các định dạng Markdo
 | Tô sáng code | `rehype-pretty-code` (Shiki) | Tự động theo theme |
 | Biểu đồ | Mermaid | Render trực tiếp trên trình duyệt |
 
-[^1]: Tham khảo chi tiết cách viết tại [[Cú pháp Markdown cơ bản]].
+[^1]: Tham khảo chi tiết cách viết tại [Cú pháp Markdown cơ bản](../02%20Soạn%20tài%20liệu%20Obsidian/Cú%20pháp%20Markdown%20cơ%20bản.md).
 
 ## 3. Hộp Callout
 
@@ -41,7 +41,7 @@ Trang này trình diễn **trực tiếp** toàn bộ các định dạng Markdo
 > Callout giúp làm nổi bật thông tin quan trọng trong tài liệu.
 
 > [!tip] Mẹo hay
-> Bạn có thể kết hợp wiki-link như [[Khám phá Graph View]] ngay bên trong Callout.
+> Bạn có thể kết hợp wiki-link như [Khám phá Graph View](../01%20Sử%20dụng%20Obsidian%20Lens/Khám%20phá%20Graph%20View.md) ngay bên trong Callout.
 
 > [!warning] Cảnh báo tương thích
 > Không dùng plugin động như Dataview vì Obsidian Lens là ứng dụng chỉ-đọc.
@@ -94,8 +94,8 @@ sequenceDiagram
 
 ## 7. Liên kết & Nhúng nội dung trực tiếp (`Embed`)
 
-- Liên kết có nhãn tùy chỉnh: [[Tìm kiếm và điều hướng nhanh|Hướng dẫn tìm kiếm nhanh]]
-- Liên kết tới tiêu đề cụ thể: [[Đoạn trích mẫu để nhúng#Phần nhúng theo tiêu đề]]
+- Liên kết có nhãn tùy chỉnh: [Hướng dẫn tìm kiếm nhanh](../01%20Sử%20dụng%20Obsidian%20Lens/Tìm%20kiếm%20và%20điều%20hướng%20nhanh.md)
+- Liên kết tới tiêu đề cụ thể: [Đoạn trích mẫu để nhúng#Phần nhúng theo tiêu đề](Đoạn%20trích%20mẫu%20để%20nhúng.md#Phần%20nhúng%20theo%20tiêu%20đề)
 
 **Nhúng theo tiêu đề (`![[Đoạn trích mẫu để nhúng#Phần nhúng theo tiêu đề]]`):**
 
@@ -109,16 +109,16 @@ sequenceDiagram
 
 Bấm trực tiếp vào sơ đồ bên dưới để mở chế độ phóng to **Lightbox** (nhấn `Esc` để đóng):
 
-![[kien-truc-obsidian-lens.svg]]
+![kien-truc-obsidian-lens](Attachments/kien-truc-obsidian-lens.svg)
 
 ## 9. Bộ mẫu (Templates) sẵn dùng
 
-- [[Template Ghi chú chuẩn]]
-- [[Template MOC]]
-- [[Template Hướng dẫn từng bước]]
+- [Template Ghi chú chuẩn](Templates/Template%20Ghi%20chú%20chuẩn.md)
+- [Template MOC](Templates/Template%20MOC.md)
+- [Template Hướng dẫn từng bước](Templates/Template%20Hướng%20dẫn%20từng%20bước.md)
 
 ## Xem tiếp
 
-- [[Bắt đầu ở đây]]
-- [[MOC Soạn tài liệu Obsidian]]
-- [[Xem Canvas và tệp đính kèm]]
+- [Bắt đầu ở đây](../Bắt%20đầu%20ở%20đây.md)
+- [MOC Soạn tài liệu Obsidian](../02%20Soạn%20tài%20liệu%20Obsidian/MOC%20Soạn%20tài%20liệu%20Obsidian.md)
+- [Xem Canvas và tệp đính kèm](../01%20Sử%20dụng%20Obsidian%20Lens/Xem%20Canvas%20và%20tệp%20đính%20kèm.md)

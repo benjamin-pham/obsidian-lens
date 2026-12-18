@@ -33,5 +33,5 @@ aliases:
 
 ## Xem tiếp
 
-- [[Cấu hình Vault Agent Chat và bảo mật]]
-- [[Giao diện và không gian làm việc]]
+- [Cấu hình Vault Agent Chat và bảo mật](../03%20Cài%20đặt%20&%20Vận%20hành/Cấu%20hình%20Vault%20Agent%20Chat%20và%20bảo%20mật.md)
+- [Giao diện và không gian làm việc](Giao%20diện%20và%20không%20gian%20làm%20việc.md)

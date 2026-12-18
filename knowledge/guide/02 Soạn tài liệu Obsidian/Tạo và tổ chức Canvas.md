@@ -30,10 +30,10 @@ Mỗi cạnh kết nối từ `fromNode` (`fromSide`: `top` | `right` | `bottom`
 - **Chừa khoảng cách hợp lý giữa các thẻ:** Đặt `width` khoảng `280–360px` cho thẻ ghi chú và cách nhau tối thiểu `40–80px` để đường nối không bị đè chữ.
 - **Giữ kích thước vừa phải:** Canvas đóng vai trò bản đồ điều hướng dẫn về các ghi chú chi tiết thay vì nhồi toàn bộ văn bản dài vào thẻ `text`.
 
-Bạn có thể mở [[Bản đồ tổng quan.canvas]] để xem một ví dụ hoàn chỉnh ngay trong vault này.
+Bạn có thể mở [Bản đồ tổng quan.canvas](../Bản%20đồ%20tổng%20quan.canvas) để xem một ví dụ hoàn chỉnh ngay trong vault này.
 
 ## Xem tiếp
 
-- [[Xem Canvas và tệp đính kèm]]
-- [[Bản đồ tổng quan.canvas]]
-- [[Tổ chức vault và tương thích web]]
+- [Xem Canvas và tệp đính kèm](../01%20Sử%20dụng%20Obsidian%20Lens/Xem%20Canvas%20và%20tệp%20đính%20kèm.md)
+- [Bản đồ tổng quan.canvas](../Bản%20đồ%20tổng%20quan.canvas)
+- [Tổ chức vault và tương thích web](Tổ%20chức%20vault%20và%20tương%20thích%20web.md)

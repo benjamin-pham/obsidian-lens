@@ -23,8 +23,8 @@ aliases:
 
 1. Sao chép nội dung mẫu này sang ghi chú mới và thay thế các phần trong `[...]`.
 2. Cập nhật lại `title`, `type: guide`, `tags` và `aliases` trong Frontmatter.
-3. Quay lại [[MOC Soạn tài liệu Obsidian]] hoặc [[Phòng trưng bày cú pháp]] để xem thêm hướng dẫn.
+3. Quay lại [MOC Soạn tài liệu Obsidian](../../02%20Soạn%20tài%20liệu%20Obsidian/MOC%20Soạn%20tài%20liệu%20Obsidian.md) hoặc [Phòng trưng bày cú pháp](../Phòng%20trưng%20bày%20cú%20pháp.md) để xem thêm hướng dẫn.
 
 ## Xem tiếp
 
-- [[MOC Soạn tài liệu Obsidian]]
+- [MOC Soạn tài liệu Obsidian](../../02%20Soạn%20tài%20liệu%20Obsidian/MOC%20Soạn%20tài%20liệu%20Obsidian.md)

@@ -53,6 +53,6 @@ npm run start
 
 ## Xem tiếp
 
-- [[Quản lý đa vault]]
-- [[Cấu hình Vault Agent Chat và bảo mật]]
-- [[MOC Cài đặt và Vận hành]]
+- [Quản lý đa vault](Quản%20lý%20đa%20vault.md)
+- [Cấu hình Vault Agent Chat và bảo mật](Cấu%20hình%20Vault%20Agent%20Chat%20và%20bảo%20mật.md)
+- [MOC Cài đặt và Vận hành](MOC%20Cài%20đặt%20và%20Vận%20hành.md)

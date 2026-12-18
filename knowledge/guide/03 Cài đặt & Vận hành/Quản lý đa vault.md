@@ -43,6 +43,6 @@ Nhờ vậy, chỉ riêng vault hướng dẫn `knowledge/guide/` được lưu 
 
 ## Xem tiếp
 
-- [[Tổ chức vault và tương thích web]]
-- [[Cài đặt và chạy cục bộ]]
-- [[Cấu hình Vault Agent Chat và bảo mật]]
+- [Tổ chức vault và tương thích web](../02%20Soạn%20tài%20liệu%20Obsidian/Tổ%20chức%20vault%20và%20tương%20thích%20web.md)
+- [Cài đặt và chạy cục bộ](Cài%20đặt%20và%20chạy%20cục%20bộ.md)
+- [Cấu hình Vault Agent Chat và bảo mật](Cấu%20hình%20Vault%20Agent%20Chat%20và%20bảo%20mật.md)

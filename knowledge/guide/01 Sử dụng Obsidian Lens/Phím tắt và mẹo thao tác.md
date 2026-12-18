@@ -32,6 +32,6 @@ Tổng hợp các phím tắt đang được hỗ trợ trực tiếp trong **Ob
 
 ## Xem tiếp
 
-- [[MOC Sử dụng Obsidian Lens]]
-- [[Tìm kiếm và điều hướng nhanh]]
-- [[Khám phá Graph View]]
+- [MOC Sử dụng Obsidian Lens](MOC%20Sử%20dụng%20Obsidian%20Lens.md)
+- [Tìm kiếm và điều hướng nhanh](Tìm%20kiếm%20và%20điều%20hướng%20nhanh.md)
+- [Khám phá Graph View](Khám%20phá%20Graph%20View.md)

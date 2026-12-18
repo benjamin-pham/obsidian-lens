@@ -41,6 +41,6 @@ Trên màn hình nhỏ, hai thanh bên trái/phải tự động thu gọn thàn
 
 ## Xem tiếp
 
-- [[Tìm kiếm và điều hướng nhanh]]
-- [[Phím tắt và mẹo thao tác]]
-- [[Tổ chức vault và tương thích web]]
+- [Tìm kiếm và điều hướng nhanh](Tìm%20kiếm%20và%20điều%20hướng%20nhanh.md)
+- [Phím tắt và mẹo thao tác](Phím%20tắt%20và%20mẹo%20thao%20tác.md)
+- [Tổ chức vault và tương thích web](../02%20Soạn%20tài%20liệu%20Obsidian/Tổ%20chức%20vault%20và%20tương%20thích%20web.md)
