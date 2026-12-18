@@ -12,6 +12,7 @@ import type {
   VaultIndex,
 } from "./types";
 import { getAssemblyLinkResolver, type AssemblyLinkResolver } from "./link-resolver";
+import { resolveMarkdownTarget } from "./markdown-link-resolver";
 import { processGlobal } from "./process-global";
 import { collectPublishedAssets } from "./published-assets";
 import { compareSegments, type ExtractedLink, type VaultEntry } from "./vault-entry";
@@ -198,7 +199,10 @@ function isFolderIndex(relPath: string): boolean {
  */
 interface SourcePlan {
   note: ObsidianNote;
+  filePath: string;
   tables: object;
+  hasMarkdownLinks: boolean;
+  assetsToken: object;
   /** Unresolved targets (key null) and resolved non-self targets, deduplicated, in link order. */
   items: { rawTarget: string; key: string | null; lineText: string }[];
   /** Note object per item at materialization (null for unresolved items). */
@@ -215,35 +219,83 @@ const sourcePlans = processGlobal(
   () => new WeakMap<object, WeakMap<ExtractedLink[], SourcePlan>>()
 );
 
+interface AssetsTokenEntry {
+  assetsByName: Record<string, string>;
+  token: object;
+}
+
+const assetsTokens = processGlobal(
+  "assemblyAssetsTokens",
+  () => new WeakMap<VaultIndex, AssetsTokenEntry>()
+);
+
+function sameAssetsMap(a: Record<string, string>, b: Record<string, string>): boolean {
+  if (a === b) return true;
+  let countA = 0;
+  for (const key in a) {
+    countA++;
+    if (!Object.hasOwn(b, key) || a[key] !== b[key]) return false;
+  }
+  let countB = 0;
+  for (const key in b) {
+    if (Object.hasOwn(b, key)) countB++;
+  }
+  return countA === countB;
+}
+
+function isUnresolvedNoteHint(targetHint: string): boolean {
+  if (!targetHint) return false;
+  if (targetHint.toLowerCase().endsWith(".md")) return true;
+  const base = path.posix.basename(targetHint);
+  return base.length > 0 && !base.includes(".");
+}
+
 function planItems(
   sourceNote: ObsidianNote,
   links: ExtractedLink[],
-  resolver: AssemblyLinkResolver
+  resolver: AssemblyLinkResolver,
+  index: VaultIndex
 ): SourcePlan["items"] {
   const outgoingTargets = new Set<string>();
   const unresolvedTargets = new Set<string>();
   const items: SourcePlan["items"] = [];
-  for (const { target, lineText } of links) {
+
+  const recordNote = (rawTarget: string, targetNote: ObsidianNote, lineText: string) => {
+    if (targetNote.slug === sourceNote.slug || outgoingTargets.has(targetNote.slug)) {
+      return;
+    }
+    outgoingTargets.add(targetNote.slug);
+    items.push({ rawTarget, key: targetNote.slug, lineText });
+  };
+
+  const recordUnresolved = (rawTarget: string, dedupeKey: string, lineText: string) => {
+    const key = dedupeKey.toLowerCase();
+    if (unresolvedTargets.has(key)) return;
+    unresolvedTargets.add(key);
+    items.push({ rawTarget, key: null, lineText });
+  };
+
+  for (const { target, lineText, kind } of links) {
+    if (kind === "markdown") {
+      const resolved = resolveMarkdownTarget(target, sourceNote.filePath, index);
+      if (resolved.kind === "note") {
+        recordNote(target, resolved.note, lineText);
+      } else if (resolved.kind === "unresolved" && isUnresolvedNoteHint(resolved.targetHint)) {
+        recordUnresolved(target, resolved.targetHint, lineText);
+      }
+      continue;
+    }
+
     const targetBeforeHash = target.split("#")[0].trim();
     if (!targetBeforeHash) {
       continue;
     }
     const targetNote = resolver.resolveNote(target);
     if (!targetNote) {
-      const key = targetBeforeHash.toLowerCase();
-      if (!unresolvedTargets.has(key)) {
-        unresolvedTargets.add(key);
-        items.push({ rawTarget: targetBeforeHash, key: null, lineText });
-      }
+      recordUnresolved(targetBeforeHash, targetBeforeHash, lineText);
       continue;
     }
-    if (targetNote.slug === sourceNote.slug) {
-      continue;
-    }
-    if (!outgoingTargets.has(targetNote.slug)) {
-      outgoingTargets.add(targetNote.slug);
-      items.push({ rawTarget: targetBeforeHash, key: targetNote.slug, lineText });
-    }
+    recordNote(targetBeforeHash, targetNote, lineText);
   }
   return items;
 }
@@ -252,19 +304,31 @@ function getSourcePlan(
   sourceNote: ObsidianNote,
   links: ExtractedLink[],
   resolver: AssemblyLinkResolver,
-  notesBySlug: Record<string, ObsidianNote>
+  index: VaultIndex,
+  assetsToken: object
 ): SourcePlan {
+  const { notesBySlug } = index;
+  const hasMarkdownLinks = links.some((link) => link.kind === "markdown");
   let plans = sourcePlans.get(resolver.tables);
   if (!plans) {
     plans = new WeakMap();
     sourcePlans.set(resolver.tables, plans);
   }
   let plan = plans.get(links);
-  if (!plan || plan.note !== sourceNote || plan.tables !== resolver.tables) {
+  if (
+    !plan ||
+    plan.note !== sourceNote ||
+    plan.filePath !== sourceNote.filePath ||
+    plan.tables !== resolver.tables ||
+    (plan.hasMarkdownLinks && plan.assetsToken !== assetsToken)
+  ) {
     plan = {
       note: sourceNote,
+      filePath: sourceNote.filePath,
       tables: resolver.tables,
-      items: planItems(sourceNote, links, resolver),
+      hasMarkdownLinks,
+      assetsToken,
+      items: planItems(sourceNote, links, resolver, index),
       targets: [],
       outgoing: [],
       graphLinks: [],
@@ -459,6 +523,13 @@ export function assembleVaultIndex(
   // Resolution is memoized per raw target (many links share one).
   const resolver = getAssemblyLinkResolver(index, previous);
 
+  const prevAssets = previous ? assetsTokens.get(previous) : undefined;
+  const assetsToken =
+    prevAssets && sameAssetsMap(prevAssets.assetsByName, assetsByName)
+      ? prevAssets.token
+      : {};
+  assetsTokens.set(index, { assetsByName, token: assetsToken });
+
   const degreeMap = new Map<string, number>();
   for (const note of indexedNotes) {
     degreeMap.set(note.slug, 0);
@@ -471,7 +542,7 @@ export function assembleVaultIndex(
   );
 
   for (const { note: sourceNote, links } of sortedSources) {
-    const plan = getSourcePlan(sourceNote, links, resolver, notesBySlug);
+    const plan = getSourcePlan(sourceNote, links, resolver, index, assetsToken);
     if (plan.outgoing.length > 0) {
       outgoingLinksBySlug[sourceNote.slug] = plan.outgoing;
     }

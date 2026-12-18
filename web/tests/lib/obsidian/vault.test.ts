@@ -11,6 +11,8 @@ import {
   getUnlinkedMentionsForSlug,
   resolveWikiLink,
 } from "@/lib/obsidian/vault";
+import { assembleVaultIndex } from "@/lib/obsidian/vault-assemble";
+import { parseVaultEntry } from "@/lib/obsidian/vault-entry";
 
 function writeFixtureFile(root: string, relPath: string, content: string) {
   const fullPath = path.join(root, relPath);
@@ -485,6 +487,159 @@ describe("vault indexer & wikilink engine", () => {
     const filePath = path.join(tmpDir, "not-a-dir.md");
     fs.writeFileSync(filePath, "# x");
     await expect(buildVaultIndex(filePath)).rejects.toThrow();
+  });
+
+  it("resolves relative markdown links into backlinksBySlug, outgoingLinksBySlug, and graph.links", async () => {
+    writeFixtureFile(tmpDir, "root.md", "---\ntitle: Root Note\n---\n# Root\n");
+    writeFixtureFile(tmpDir, "other/b.md", "---\ntitle: Other B\n---\n# Other B\n");
+    writeFixtureFile(tmpDir, "sub/b.md", "---\ntitle: Sub B\n---\n# B\n");
+    writeFixtureFile(
+      tmpDir,
+      "sub/a.md",
+      [
+        "---",
+        "title: Sub A",
+        "---",
+        "See [B](./b.md) and [Root](../root.md#Heading) and [B again](./b.md#Other) and [[root]] and [Self](./a.md).",
+      ].join("\n")
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(getOutgoingLinksForSlug(index, "sub/a")).toEqual([
+      {
+        rawTarget: "./b.md",
+        targetTitle: "Sub B",
+        targetSlug: "sub/b",
+        resolved: true,
+      },
+      {
+        rawTarget: "../root.md#Heading",
+        targetTitle: "Root Note",
+        targetSlug: "root",
+        resolved: true,
+      },
+    ]);
+    expect(getBacklinksForSlug(index, "other/b")).toEqual([]);
+    expect(getBacklinksForSlug(index, "sub/b")).toEqual([
+      {
+        sourceSlug: "sub/a",
+        sourceTitle: "Sub A",
+        excerpt:
+          "See [B](./b.md) and [Root](../root.md#Heading) and [B again](./b.md#Other) and [[root]] and [Self](./a.md).",
+      },
+    ]);
+    expect(getBacklinksForSlug(index, "root")).toEqual([
+      {
+        sourceSlug: "sub/a",
+        sourceTitle: "Sub A",
+        excerpt:
+          "See [B](./b.md) and [Root](../root.md#Heading) and [B again](./b.md#Other) and [[root]] and [Self](./a.md).",
+      },
+    ]);
+    expect(index.graph.links).toEqual([
+      { source: "sub/a", target: "sub/b" },
+      { source: "sub/a", target: "root" },
+    ]);
+  });
+
+  it("skips markdown links to assets, canvases, external URLs, and #hash anchors", async () => {
+    writeFixtureFile(tmpDir, "docs/spec.pdf", "pdf-bytes");
+    writeFixtureFile(tmpDir, "board.canvas", JSON.stringify({ nodes: [], edges: [] }));
+    writeFixtureFile(
+      tmpDir,
+      "index.md",
+      [
+        "See [Spec](docs/spec.pdf), [Board](board.canvas),",
+        "[Web](https://example.com), and [Top](#top).",
+      ].join("\n")
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(getOutgoingLinksForSlug(index, "index")).toEqual([]);
+    expect(index.backlinksBySlug).toEqual({});
+    expect(index.graph.links).toEqual([]);
+  });
+
+  it("records unresolved .md and extensionless markdown links while skipping unresolved non-.md extensions", async () => {
+    writeFixtureFile(
+      tmpDir,
+      "notes.md",
+      "Check [Missing](missing.md), [NoExt](dir.v1/missing-note), and [MissingPdf](missing.pdf)."
+    );
+
+    const index = await buildVaultIndex(tmpDir);
+
+    expect(getOutgoingLinksForSlug(index, "notes")).toEqual([
+      {
+        rawTarget: "missing.md",
+        targetTitle: "missing.md",
+        resolved: false,
+      },
+      {
+        rawTarget: "dir.v1/missing-note",
+        targetTitle: "dir.v1/missing-note",
+        resolved: false,
+      },
+    ]);
+    expect(index.backlinksBySlug).toEqual({});
+    expect(index.graph.links).toEqual([]);
+  });
+
+  it("updates markdown link resolution, backlinks, and graph edges on incremental assembleVaultIndex", () => {
+    const aEntry = parseVaultEntry("sub/a.md", "See [B](./b.md) and [Att](attachment).")!;
+    const bEntry = parseVaultEntry("sub/b.md", "---\ntitle: B Note\n---\n# B")!;
+    const attEntry = parseVaultEntry("sub/attachment", null)!;
+
+    // 1. Target note missing -> unresolved
+    const step1 = assembleVaultIndex([aEntry]);
+    expect(getOutgoingLinksForSlug(step1, "sub/a")).toEqual([
+      { rawTarget: "./b.md", targetTitle: "./b.md", resolved: false },
+      { rawTarget: "attachment", targetTitle: "attachment", resolved: false },
+    ]);
+    expect(getBacklinksForSlug(step1, "sub/b")).toEqual([]);
+    expect(step1.graph.links).toEqual([]);
+
+    // 2. Add target note b.md -> resolved, backlinks & graph edge added
+    const step2 = assembleVaultIndex([aEntry, bEntry], step1);
+    expect(getOutgoingLinksForSlug(step2, "sub/a")).toEqual([
+      {
+        rawTarget: "./b.md",
+        targetTitle: "B Note",
+        targetSlug: "sub/b",
+        resolved: true,
+      },
+      { rawTarget: "attachment", targetTitle: "attachment", resolved: false },
+    ]);
+    expect(getBacklinksForSlug(step2, "sub/b")).toEqual([
+      {
+        sourceSlug: "sub/a",
+        sourceTitle: "a",
+        excerpt: "See [B](./b.md) and [Att](attachment).",
+      },
+    ]);
+    expect(step2.graph.links).toEqual([{ source: "sub/a", target: "sub/b" }]);
+
+    // 3. Add extensionless asset (resolver tables unchanged, assetsByName changed) -> asset link skipped
+    const step3 = assembleVaultIndex([aEntry, bEntry, attEntry], step2);
+    expect(getOutgoingLinksForSlug(step3, "sub/a")).toEqual([
+      {
+        rawTarget: "./b.md",
+        targetTitle: "B Note",
+        targetSlug: "sub/b",
+        resolved: true,
+      },
+    ]);
+
+    // 4. Remove target note b.md and asset -> back to unresolved, backlinks & graph edge removed
+    const step4 = assembleVaultIndex([aEntry], step3);
+    expect(getOutgoingLinksForSlug(step4, "sub/a")).toEqual([
+      { rawTarget: "./b.md", targetTitle: "./b.md", resolved: false },
+      { rawTarget: "attachment", targetTitle: "attachment", resolved: false },
+    ]);
+    expect(getBacklinksForSlug(step4, "sub/b")).toEqual([]);
+    expect(step4.graph.links).toEqual([]);
   });
 });
 
