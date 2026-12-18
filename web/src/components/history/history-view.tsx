@@ -157,7 +157,10 @@ function HistoryViewContent({
   const [rangeToSha, setRangeToSha] = useState<string | null>(() =>
     historyTarget?.compareFromSha ? (historyTarget?.commitSha ?? null) : null,
   );
-  const [pendingRangeSha, setPendingRangeSha] = useState<string | null>(null);
+  const [pendingRange, setPendingRange] = useState<{
+    key: string;
+    sha: string;
+  } | null>(null);
 
   const [detailState, setDetailState] = useState<{
     url: string;
@@ -211,6 +214,7 @@ function HistoryViewContent({
     if (searchInput === debouncedQuery) return;
     const timer = window.setTimeout(() => {
       setDebouncedQuery(searchInput);
+      setPendingRange(null);
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
   }, [searchInput, debouncedQuery]);
@@ -219,6 +223,8 @@ function HistoryViewContent({
     status.isGitRepo && status.hasCommits
       ? buildCommitsQueryUrl(vault, scope, fileFilter, debouncedQuery, 0)
       : "";
+  const pendingRangeSha =
+    pendingRange?.key === commitsQueryKey ? pendingRange.sha : null;
 
   const isCurrentCommits =
     commitsQueryKey !== "" && commitsState.queryKey === commitsQueryKey;
@@ -613,7 +619,7 @@ function HistoryViewContent({
     setViewingPreviousVersion(false);
     setRangeFromSha(null);
     setRangeToSha(null);
-    setPendingRangeSha(null);
+    setPendingRange(null);
     setCompareMode(enabled ? "range" : "parent");
   }, []);
 
@@ -624,7 +630,7 @@ function HistoryViewContent({
         if (compareMode !== "range") {
           setRangeFromSha(null);
           setRangeToSha(null);
-          setPendingRangeSha(null);
+          setPendingRange(null);
           setCompareMode("range");
         }
         return;
@@ -632,7 +638,7 @@ function HistoryViewContent({
       setCompareMode(mode);
       setRangeFromSha(null);
       setRangeToSha(null);
-      setPendingRangeSha(null);
+      setPendingRange(null);
       setSelectedSha((prev) => prev ?? rangeToSha ?? commits[0]?.sha ?? null);
     },
     [compareMode, rangeToSha, commits],
@@ -648,7 +654,7 @@ function HistoryViewContent({
       }
 
       if (!pendingRangeSha) {
-        setPendingRangeSha(commit.sha);
+        setPendingRange({ key: commitsQueryKey, sha: commit.sha });
         setRangeFromSha(null);
         setRangeToSha(null);
         return;
@@ -665,11 +671,11 @@ function HistoryViewContent({
       );
       setRangeFromSha(olderSha);
       setRangeToSha(newerSha);
-      setPendingRangeSha(null);
+      setPendingRange(null);
       setSelectedSha(newerSha);
       setMobilePane("detail");
     },
-    [compareMode, pendingRangeSha, commits],
+    [compareMode, pendingRangeSha, commits, commitsQueryKey],
   );
 
   const handleSelectFile = useCallback(
@@ -685,6 +691,7 @@ function HistoryViewContent({
   const handleClearFileFilter = useCallback(() => {
     setScope("vault");
     setFileFilter(null);
+    setPendingRange(null);
     setViewingPreviousVersion(false);
   }, []);
 
@@ -693,6 +700,7 @@ function HistoryViewContent({
     if (!targetFilePath) return;
     setScope("file");
     setFileFilter(targetFilePath);
+    setPendingRange(null);
     setViewingPreviousVersion(false);
   }, [targetFilePath]);
 

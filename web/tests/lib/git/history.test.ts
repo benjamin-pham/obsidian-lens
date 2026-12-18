@@ -447,9 +447,12 @@ describe("git history service", () => {
       });
     });
 
-    it("throws GitNotFoundError for missing file or missing commit", async () => {
+    it("throws GitNotFoundError for missing file, directory/tree path, or missing commit", async () => {
       await expect(
         getFileAtCommit(repo.dir, repo.commit1, "does-not-exist.md"),
+      ).rejects.toBeInstanceOf(GitNotFoundError);
+      await expect(
+        getFileAtCommit(repo.dir, repo.commit4, "docs"),
       ).rejects.toBeInstanceOf(GitNotFoundError);
       await expect(
         getFileAtCommit(

@@ -716,4 +716,76 @@ describe("HistoryView", () => {
       ).toBe(true);
     });
   });
+
+  it("clears pending 1st commit in A ↔ B mode when search query or file scope changes", async () => {
+    useWorkspaceStore.setState({
+      historyTarget: { scope: "file", filePath: "notes/plan.md" },
+      historyViewActive: true,
+    });
+
+    const fetchMock = installFetchMock({
+      commitsResponse: (url) => {
+        const file = url.searchParams.get("file");
+        const q = url.searchParams.get("q");
+        if (q === "initial") {
+          return { commits: [COMMIT_3], hasMore: false };
+        }
+        if (file === "notes/plan.md") {
+          return { commits: [COMMIT_1, COMMIT_2], hasMore: false };
+        }
+        return { commits: [COMMIT_1, COMMIT_2, COMMIT_3], hasMore: false };
+      },
+    });
+
+    render(<HistoryView notes={NOTES} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Update plan milestones")).toBeTruthy();
+    });
+
+    // Enable A ↔ B mode and select 1st commit (COMMIT_1)
+    fireEvent.click(screen.getByRole("button", { name: /compare 2 commits/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Update plan milestones/i }));
+    expect(screen.getByText("1st")).toBeTruthy();
+    expect(screen.getByText("Select a second commit to complete the range")).toBeTruthy();
+
+    // Clearing file scope resets pending 1st commit
+    fireEvent.click(screen.getByRole("button", { name: /clear file filter/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Initial vault commit")).toBeTruthy();
+    });
+    expect(screen.queryByText("1st")).toBeNull();
+    expect(screen.getByText("Select two commits to compare")).toBeTruthy();
+
+    // Pick COMMIT_2 as 1st commit, then change debounced search query
+    fireEvent.click(screen.getByRole("button", { name: /Add roadmap notes/i }));
+    expect(screen.getByText("1st")).toBeTruthy();
+
+    const searchInput = screen.getByPlaceholderText(/search commits/i);
+    fireEvent.change(searchInput, { target: { value: "initial" } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Add roadmap notes")).toBeNull();
+      expect(screen.getByText("Initial vault commit")).toBeTruthy();
+    });
+    expect(screen.queryByText("1st")).toBeNull();
+    expect(screen.getByText("Select two commits to compare")).toBeTruthy();
+
+    // Clicking COMMIT_3 now starts a fresh 1st selection instead of pairing with stale COMMIT_2
+    fireEvent.click(screen.getByRole("button", { name: /Initial vault commit/i }));
+    expect(screen.getByText("1st")).toBeTruthy();
+    expect(screen.queryByText("From")).toBeNull();
+    expect(screen.queryByText("To")).toBeNull();
+
+    const calledUrls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(
+      calledUrls.some((u) => u.includes(`/commits/${COMMIT_2.sha}?from=${COMMIT_3.sha}`)),
+    ).toBe(false);
+    expect(
+      calledUrls.some((u) => u.includes(`/commits/${COMMIT_3.sha}?from=${COMMIT_2.sha}`)),
+    ).toBe(false);
+  });
 });

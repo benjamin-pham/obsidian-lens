@@ -497,11 +497,19 @@ export async function getFileAtCommit(
   const validPath = normalizeGitPath(filePath);
   const spec = `${validSha}:${validPath}`;
 
+  let objectType: string;
   let rawSize: string;
   try {
-    rawSize = await runGit(vaultDir, ["cat-file", "-s", spec]);
+    [objectType, rawSize] = await Promise.all([
+      runGit(vaultDir, ["cat-file", "-t", spec]),
+      runGit(vaultDir, ["cat-file", "-s", spec]),
+    ]);
   } catch (err) {
     rethrowNotFound(err, `File not found at ${validSha}: ${validPath}`);
+  }
+
+  if (objectType.trim() !== "blob") {
+    throw new GitNotFoundError(`File not found at ${validSha}: ${validPath}`);
   }
 
   const sizeBytes = Number.parseInt(rawSize.trim(), 10);
