@@ -5,7 +5,11 @@ import {
   parseAtxHeading,
   parseNoteMarkdown,
 } from "@/lib/obsidian/parser";
-import type { ObsidianNote, VaultIndex } from "@/lib/obsidian/types";
+import type {
+  ObsidianCanvas,
+  ObsidianNote,
+  VaultIndex,
+} from "@/lib/obsidian/types";
 
 function makeNote(
   slug: string,
@@ -29,18 +33,34 @@ function makeNote(
   };
 }
 
+function makeCanvas(slug: string): ObsidianCanvas {
+  const parts = slug.split("/");
+  const fileName = parts[parts.length - 1];
+  return {
+    slug,
+    filePath: slug,
+    title: fileName.replace(/\.canvas$/i, ""),
+    rawJson: '{"nodes":[],"edges":[]}',
+  };
+}
+
 function makeIndex(
   notes: ObsidianNote[],
   assetsByName: Record<string, string> = {},
-  vault = "demo"
+  vault = "demo",
+  canvases: ObsidianCanvas[] = []
 ): VaultIndex {
   const notesBySlug: Record<string, ObsidianNote> = {};
   for (const note of notes) {
     notesBySlug[note.slug] = note;
   }
+  const canvasesBySlug: Record<string, ObsidianCanvas> = {};
+  for (const canvas of canvases) {
+    canvasesBySlug[canvas.slug] = canvas;
+  }
   return {
     notesBySlug,
-    canvasesBySlug: {},
+    canvasesBySlug,
     tree: [],
     backlinksBySlug: {},
     outgoingLinksBySlug: {},
@@ -808,5 +828,149 @@ describe("parseNoteMarkdown maxEmbeds option", () => {
     // Mid(1) + 3 Leaf(4) + Mid(5) + first Leaf of 2nd Mid is over the cap.
     expect(count(result.html)).toBe(3);
     expect(result.html).toContain('href="/v/demo/notes/Leaf"');
+  });
+});
+
+describe("pure markdown links", () => {
+  it("resolves inline note links including relative paths, fragments, and formatted labels", async () => {
+    const home = makeNote("home", "# Home");
+    const noteB = makeNote("b", "# My Section\n\nBody ^blk-1");
+    const myNote = makeNote("my note", "# My Note");
+    const subIndex = makeNote("sub", "# Sub", { filePath: "sub/index.md" });
+    const subChild = makeNote("sub/child", "# Sub Child");
+    const rootChild = makeNote("child", "# Root Child");
+    const index = makeIndex([home, noteB, myNote, subIndex, subChild, rootChild]);
+
+    const result = await parseNoteMarkdown(
+      "[Go B](./b.md) and [**Bold** B](b.md#My%20Section) and [Block](b.md#^blk-1)",
+      "home",
+      index
+    );
+
+    expect(result.html).toContain('<a href="/v/demo/notes/b">Go B</a>');
+    expect(result.html).toContain(
+      '<a href="/v/demo/notes/b#my-section"><strong>Bold</strong> B</a>'
+    );
+    expect(result.html).toContain(
+      '<a href="/v/demo/notes/b#block-blk-1">Block</a>'
+    );
+
+    const subResult = await parseNoteMarkdown(
+      "[Sub Child](./child.md) and [Parent](../b.md)",
+      "sub",
+      index
+    );
+    expect(subResult.html).toContain(
+      '<a href="/v/demo/notes/sub/child">Sub Child</a>'
+    );
+    expect(subResult.html).toContain('<a href="/v/demo/notes/b">Parent</a>');
+  });
+
+  it("resolves reference-style links including angle-bracket paths with spaces and titles", async () => {
+    const myNote = makeNote("my note", "# My Note");
+    const index = makeIndex([myNote]);
+
+    const result = await parseNoteMarkdown(
+      [
+        "[Ref B][ref]",
+        "",
+        "[Unresolved Ref][missing]",
+        "",
+        '[ref]: <./my note.md> "Title"',
+        "[missing]: ./nope.md",
+      ].join("\n"),
+      "home",
+      index
+    );
+
+    expect(result.html).toContain(
+      '<a href="/v/demo/notes/my%20note" title="Title">Ref B</a>'
+    );
+    expect(result.html).toMatch(
+      /<a[^>]*data-unresolved="true"[^>]*>Unresolved Ref<\/a>/
+    );
+    expect(result.html).toContain('aria-disabled="true"');
+    expect(result.html).not.toContain("nope.md");
+  });
+
+  it("resolves same-note heading and block hashes", async () => {
+    const index = makeIndex([makeNote("home", "# My Heading")]);
+
+    const result = await parseNoteMarkdown(
+      "[Jump](<#My Heading>) and [Encoded](#My%20Heading) and [Block](#^blk-1)",
+      "home",
+      index
+    );
+
+    expect(result.html).toContain('<a href="#my-heading">Jump</a>');
+    expect(result.html).toContain('<a href="#my-heading">Encoded</a>');
+    expect(result.html).toContain('<a href="#block-blk-1">Block</a>');
+  });
+
+  it("resolves canvas links", async () => {
+    const index = makeIndex([], {}, "demo", [makeCanvas("arch.canvas")]);
+
+    const result = await parseNoteMarkdown(
+      "[Board](arch.canvas)",
+      "home",
+      index
+    );
+
+    expect(result.html).toContain(
+      '<a href="/v/demo/notes/arch.canvas">Board</a>'
+    );
+  });
+
+  it("resolves asset links with fragments", async () => {
+    const index = makeIndex([], {
+      "docs/spec.pdf": "docs/spec.pdf",
+    });
+
+    const result = await parseNoteMarkdown(
+      "[Spec](docs/spec.pdf#page=2)",
+      "home",
+      index
+    );
+
+    expect(result.html).toContain(
+      '<a href="/api/v/demo/assets/docs/spec.pdf#page=2">Spec</a>'
+    );
+  });
+
+  it("renders unresolved notes, missing assets, and root-escaping paths without href", async () => {
+    const index = makeIndex([makeNote("existing", "# Existing")]);
+
+    const result = await parseNoteMarkdown(
+      "[Missing](missing.md) and [**Bold** Asset](missing.pdf) and [Escape](../../outside.md)",
+      "sub/home",
+      index
+    );
+
+    expect(result.html).toMatch(
+      /<a[^>]*data-unresolved="true"[^>]*>Missing<\/a>/
+    );
+    expect(result.html).toMatch(
+      /<a[^>]*data-unresolved="true"[^>]*><strong>Bold<\/strong> Asset<\/a>/
+    );
+    expect(result.html).toMatch(
+      /<a[^>]*data-unresolved="true"[^>]*>Escape<\/a>/
+    );
+    expect(result.html).toContain('aria-disabled="true"');
+    expect(result.html).not.toContain("href=");
+  });
+
+  it("leaves external links unchanged and preserves markdown image rendering", async () => {
+    const index = makeIndex([], {
+      "img.png": "img.png",
+    });
+
+    const result = await parseNoteMarkdown(
+      "[Web](https://example.com) and ![Alt](img.png)",
+      "home",
+      index
+    );
+
+    expect(result.html).toContain('<a href="https://example.com">Web</a>');
+    expect(result.html).toContain('<img src="/api/v/demo/assets/img.png" alt="Alt" data-zoomable="true">');
   });
 });

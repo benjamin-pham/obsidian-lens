@@ -11,7 +11,11 @@ import type { HeadingItem, ObsidianNote, ParsedNote, VaultIndex } from "./types"
 import { resolveCanvasLink, resolveWikiLink, stripObsidianComments } from "./vault";
 import { slugifyHeading } from "./heading-slug";
 import { KATEX_OPTIONS, remarkMathBudget } from "./math-budget";
-import { tryResolveAssetPath } from "./markdown-link-resolver";
+import {
+  type ResolvedMarkdownTarget,
+  resolveMarkdownTarget,
+  tryResolveAssetPath,
+} from "./markdown-link-resolver";
 import { sanitizeRenderedHtml } from "./sanitize";
 import { assetHref, noteHref } from "./url";
 import {
@@ -268,6 +272,9 @@ const ASSET_EXTENSIONS = new Set([
 interface GenericAstNode {
   type: string;
   value?: string;
+  url?: string;
+  title?: string | null;
+  identifier?: string;
   tagName?: string;
   properties?: Record<string, unknown>;
   data?: Record<string, unknown>;
@@ -867,6 +874,121 @@ function remarkEnhanceWikiLinks(index: VaultIndex) {
   };
 }
 
+function formatHeadingAnchor(heading: string): string {
+  return heading.startsWith("^")
+    ? `block-${heading.slice(1).trim()}`
+    : slugifyHeading(heading);
+}
+
+function applyResolvedTargetToLinkNode(
+  node: GenericAstNode,
+  resolved: Exclude<ResolvedMarkdownTarget, { kind: "external" }>,
+  index: VaultIndex
+): void {
+  if (resolved.kind === "unresolved") {
+    // Use a non-link node type so mdast-util-to-hast does not emit an href attribute.
+    node.type = "unresolvedMarkdownLink";
+    delete node.url;
+    const data = (node.data ??= {});
+    data.hName = "a";
+    data.hProperties = {
+      ...(typeof data.hProperties === "object" && data.hProperties !== null
+        ? (data.hProperties as Record<string, unknown>)
+        : {}),
+      "data-unresolved": "true",
+      "aria-disabled": "true",
+    };
+    return;
+  }
+
+  switch (resolved.kind) {
+    case "hash": {
+      node.url = `#${formatHeadingAnchor(resolved.heading)}`;
+      break;
+    }
+    case "note": {
+      const hashId = resolved.heading
+        ? formatHeadingAnchor(resolved.heading)
+        : undefined;
+      node.url = noteHref(index.vault, resolved.note.slug, hashId);
+      break;
+    }
+    case "canvas": {
+      node.url = noteHref(index.vault, resolved.canvas.slug);
+      break;
+    }
+    case "asset": {
+      node.url = assetHref(index.vault, resolved.assetPath, resolved.fragment);
+      break;
+    }
+  }
+}
+
+/**
+ * Remark plugin that resolves pure Markdown links (`link` and `linkReference`)
+ * against the vault index into note, canvas, asset, hash, or unresolved anchors.
+ */
+export function remarkEnhanceMarkdownLinks(
+  currentSlug: string,
+  index: VaultIndex
+) {
+  const currentRelPath = index.notesBySlug[currentSlug]?.filePath ?? currentSlug;
+
+  return (tree: GenericAstNode) => {
+    const definitions = new Map<string, GenericAstNode>();
+    walkAst(tree, (node) => {
+      if (node.type === "definition" && typeof node.identifier === "string") {
+        const id = node.identifier.toUpperCase();
+        if (!definitions.has(id)) {
+          definitions.set(id, node);
+        }
+      }
+    });
+
+    walkAst(tree, (node) => {
+      if (node.type === "link") {
+        const resolved = resolveMarkdownTarget(
+          typeof node.url === "string" ? node.url : "",
+          currentRelPath,
+          index
+        );
+        if (resolved.kind === "external") {
+          return;
+        }
+        applyResolvedTargetToLinkNode(node, resolved, index);
+        return;
+      }
+
+      if (node.type === "linkReference") {
+        const def =
+          typeof node.identifier === "string"
+            ? definitions.get(node.identifier.toUpperCase())
+            : undefined;
+        if (!def) {
+          return;
+        }
+        const resolved = resolveMarkdownTarget(
+          typeof def.url === "string" ? def.url : "",
+          currentRelPath,
+          index
+        );
+        if (resolved.kind === "external") {
+          return;
+        }
+        if (resolved.kind !== "unresolved") {
+          // Convert resolved reference links to inline links so shared definitions
+          // used by imageReference nodes remain untouched.
+          node.type = "link";
+          if (def.title !== null && def.title !== undefined) {
+            node.title = def.title;
+          }
+        }
+        applyResolvedTargetToLinkNode(node, resolved, index);
+      }
+    });
+  };
+}
+
 function rehypeRewriteRelativeImages(currentSlug: string, index: VaultIndex) {
   return (tree: GenericAstNode) => {
     walkAst(tree, (node) => {
@@ -1272,6 +1394,7 @@ export async function parseNoteMarkdown(
       hrefTemplate: (permalink: string) => noteHref(index.vault, permalink),
     })
     .use(() => remarkEnhanceWikiLinks(index))
+    .use(() => remarkEnhanceMarkdownLinks(currentSlug, index))
     .use(remarkObsidianCallout)
     .use(remarkRehype, { allowDangerousHtml: true })
     .use(rehypeCollapsibleCallouts)
