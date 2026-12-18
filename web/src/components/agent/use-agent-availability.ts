@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { isEngineId, type EngineInfo } from "@/lib/agent/engines";
+import { isEngineId, type EngineInfo } from "@/lib/agent/engine-types";
 
 export interface AgentAvailability {
   /** False until `/api/agent/engines` answered 200 (404 or a failure keeps it false). */

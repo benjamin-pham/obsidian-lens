@@ -1,27 +1,9 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+import type { EngineInfo, ModelOption, PublicEngineInfo } from "@/lib/agent/engine-types";
 
-export type EngineId = "claude" | "codex" | "gemini";
-export const ENGINE_IDS: readonly EngineId[] = ["claude", "codex", "gemini"];
-
-export function isEngineId(value: unknown): value is EngineId {
-  return typeof value === "string" && (ENGINE_IDS as readonly string[]).includes(value);
-}
-
-export interface ModelOption {
-  id: string;
-  label: string;
-}
-export interface EngineInfo {
-  id: EngineId;
-  label: string;
-  available: boolean;
-  reason?: string;
-  binary?: string;
-  models: ModelOption[];
-  supportsImages?: boolean;
-}
+export { ENGINE_IDS, isEngineId, type EngineId, type EngineInfo, type ModelOption, type PublicEngineInfo } from "@/lib/agent/engine-types";
 
 export interface EngineDeps {
   which?: (bin: string) => string | null;
@@ -29,9 +11,6 @@ export interface EngineDeps {
   /** Returns the CLI's version string (e.g. "2.1.319"), or null if unknown. */
   version?: (bin: string) => string | null;
 }
-
-/** Engine info as sent to the browser: no server filesystem path. */
-export type PublicEngineInfo = Omit<EngineInfo, "binary">;
 
 export function toPublicEngine(e: EngineInfo): PublicEngineInfo {
   const { binary: _binary, ...rest } = e;

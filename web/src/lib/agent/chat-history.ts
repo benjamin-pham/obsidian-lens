@@ -1,6 +1,6 @@
 import type { TrailStep } from "@/lib/agent/ag-ui";
 import type { AttachmentMeta } from "@/lib/agent/attachment-client";
-import { isEngineId, type EngineId } from "@/lib/agent/engines";
+import { isEngineId, type EngineId } from "@/lib/agent/engine-types";
 import type { ChatItem } from "@/stores/agent-store";
 
 /**
