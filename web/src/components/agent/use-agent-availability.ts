@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import type { EngineInfo } from "@/lib/agent/engines";
+import { isEngineId, type EngineInfo } from "@/lib/agent/engines";
 
 export interface AgentAvailability {
   /** False until `/api/agent/engines` answered 200 (404 or a failure keeps it false). */
@@ -24,9 +24,10 @@ function isEngineInfo(v: unknown): v is EngineInfo {
   if (typeof v !== "object" || v === null) return false;
   const e = v as Record<string, unknown>;
   return (
-    (e.id === "claude" || e.id === "codex") &&
+    isEngineId(e.id) &&
     typeof e.label === "string" &&
     typeof e.available === "boolean" &&
+    (e.supportsImages === undefined || typeof e.supportsImages === "boolean") &&
     Array.isArray(e.models)
   );
 }

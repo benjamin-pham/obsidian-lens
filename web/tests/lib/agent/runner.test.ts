@@ -79,7 +79,7 @@ describe("runAgent", () => {
     }, registry);
 
     const evs = await collect(
-      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal })
+      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, signal: new AbortController().signal })
     );
 
     expect(evs[0]).toMatchObject({ type: EventType.RUN_STARTED, threadId: "t1", runId: "r1" });
@@ -125,7 +125,7 @@ describe("runAgent", () => {
       yield { type: "text", delta: "never" };
     }, registry);
     const evs = await collect(
-      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal })
+      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, signal: new AbortController().signal })
     );
     expect(types(evs)).toEqual([
       EventType.RUN_STARTED,
@@ -145,7 +145,7 @@ describe("runAgent", () => {
       throw new Error("boom");
     }, registry);
     const evs = await collect(
-      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal })
+      runAgent(request(), { registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, signal: new AbortController().signal })
     );
     expect(evs.at(-1)).toMatchObject({ type: EventType.RUN_ERROR, message: "boom" });
     expect(() => registry.create("t")).not.toThrow();
@@ -160,7 +160,7 @@ describe("runAgent", () => {
     const evs = await collect(
       runAgent(request(), {
         registry,
-        adapters: { claude: adapter, codex: adapter },
+        adapters: { claude: adapter, codex: adapter, gemini: adapter },
         engines: ENGINES,
         timeoutMs: 30,
         signal: new AbortController().signal,
@@ -180,7 +180,7 @@ describe("runAgent", () => {
     const evs = await collect(
       runAgent(request(), {
         registry,
-        adapters: { claude: adapter, codex: adapter },
+        adapters: { claude: adapter, codex: adapter, gemini: adapter },
         engines: ENGINES,
         timeoutMs: 20,
         signal: new AbortController().signal,
@@ -199,7 +199,7 @@ describe("runAgent", () => {
     }, registry);
     const run = runAgent(request(), {
       registry,
-      adapters: { claude: adapter, codex: adapter },
+      adapters: { claude: adapter, codex: adapter, gemini: adapter },
       engines: ENGINES,
       signal: client.signal,
     });
@@ -224,7 +224,7 @@ describe("runAgent", () => {
     const { adapter } = fake(async function* () {}, registry);
     const it = runAgent(request(), {
       registry,
-      adapters: { claude: adapter, codex: adapter },
+      adapters: { claude: adapter, codex: adapter, gemini: adapter },
       engines: ENGINES,
       signal: new AbortController().signal,
     })[Symbol.asyncIterator]();
@@ -236,7 +236,7 @@ describe("runAgent", () => {
   it("throws BusyError synchronously when the registry is full", () => {
     const registry = new RunRegistry({ maxConcurrent: 1 });
     const { adapter } = fake(async function* () {}, registry);
-    const deps = { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal };
+    const deps = { registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, signal: new AbortController().signal };
     const first = runAgent(request(), deps);
     expect(() => runAgent(request(), deps)).toThrow(BusyError);
     void first[Symbol.asyncIterator]().return?.();
@@ -257,7 +257,7 @@ describe("runAgent", () => {
       }
       yield { type: "text", delta: "ok" };
     }, registry);
-    const deps = { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal };
+    const deps = { registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, signal: new AbortController().signal };
 
     await collect(runAgent(request(), deps)); // turn 1: fresh read-set
     await collect(runAgent(request({ sessionId: sid }), deps)); // turn 2: same conversation
@@ -275,7 +275,7 @@ describe("runAgent", () => {
     const { adapter } = fake(async function* () {
       yield { type: "session", sessionId: ids[i++] };
     }, registry);
-    const deps = { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal };
+    const deps = { registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, signal: new AbortController().signal };
     await collect(runAgent(request({ vault: "lru" }), deps));
     for (let k = 1; k <= CONVERSATION_CAP; k++) {
       if (k === CONVERSATION_CAP) expect(getConversationReadSet("lru", ids[0])).toBeDefined(); // touch: now most recent
@@ -297,7 +297,7 @@ it("composes context and passes only images to the adapter", async () => {
       { kind: "text", name: "a.txt", text: "hello", size: 5 },
       { kind: "image", name: "a.jpg", mime: "image/jpeg", data, size: 3 },
     ],
-  }), { registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, signal: new AbortController().signal }));
+  }), { registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, signal: new AbortController().signal }));
   expect(inputs[0].prompt).toBe('References\n\n<attachment name="a.txt">\nhello\n</attachment>\n\nhi');
   expect(inputs[0].images).toEqual([{ mime: "image/jpeg", data }]);
 });
@@ -340,6 +340,35 @@ describe("parseRunRequest", () => {
     expect(err({ ...base, threadId: "t".repeat(129) })).toBe("invalid_thread_id");
     expect(err({ ...base, engine: "codex", model: "gpt-6.1-sol" })).toBe("chưa cài codex");
   });
+  it("rejects image attachments when engine.supportsImages is false and allows text attachments", () => {
+    const geminiEngines: EngineInfo[] = [
+      {
+        id: "gemini",
+        label: "Gemini",
+        available: true,
+        supportsImages: false,
+        binary: "/bin/gemini",
+        models: [{ id: "gemini-2.5-pro", label: "gemini-2.5-pro" }],
+      },
+    ];
+    const pngBase64 = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64");
+    const pngAttachment = { name: "img.png", mime: "image/png", data: pngBase64 };
+    const mdAttachment = { name: "note.md", mime: "text/markdown", data: Buffer.from("# hi").toString("base64") };
+
+    expect(
+      parseRunRequest({ ...base, engine: "gemini", model: "gemini-2.5-pro", attachments: [pngAttachment] }, geminiEngines)
+    ).toEqual({
+      ok: false,
+      error: "images_not_supported",
+      detail: "Gemini does not support image attachments.",
+    });
+
+    const okResult = parseRunRequest(
+      { ...base, engine: "gemini", model: "gemini-2.5-pro", attachments: [mdAttachment] },
+      geminiEngines
+    );
+    expect(okResult.ok).toBe(true);
+  });
 });
 
 describe("runAgent MCP ownership", () => {
@@ -351,7 +380,7 @@ describe("runAgent MCP ownership", () => {
     const evs = await collect(
       runAgent(request(), {
         registry,
-        adapters: { claude: adapter, codex: adapter },
+        adapters: { claude: adapter, codex: adapter, gemini: adapter },
         engines: ENGINES,
         signal: new AbortController().signal,
         ensureMcp: async () => ({ ok: false, reason: "MCP callback không trỏ về chính server" }),
@@ -409,7 +438,7 @@ describe("runAgent run-slot lifecycle follows the CLI child processes", () => {
       expect(() => {
         it = runAgent(request({ runId: `r${i}` }), {
           registry,
-          adapters: { claude: adapter, codex: adapter },
+          adapters: { claude: adapter, codex: adapter, gemini: adapter },
           engines: ENGINES,
           signal: client.signal,
         });
@@ -433,7 +462,7 @@ describe("runAgent run-slot lifecycle follows the CLI child processes", () => {
     }, registry);
     const run = runAgent(request(), {
       registry,
-      adapters: { claude: adapter, codex: adapter },
+      adapters: { claude: adapter, codex: adapter, gemini: adapter },
       engines: ENGINES,
       timeoutMs: 100,
       signal: new AbortController().signal,
@@ -460,7 +489,7 @@ describe("runAgent run-slot lifecycle follows the CLI child processes", () => {
     client.abort();
     const run = runAgent(request(), {
       registry,
-      adapters: { claude: adapter, codex: adapter },
+      adapters: { claude: adapter, codex: adapter, gemini: adapter },
       engines: ENGINES,
       signal: client.signal,
     });
@@ -489,7 +518,7 @@ describe("runAgent run-slot lifecycle follows the CLI child processes", () => {
       client.abort();
       const run = runAgent(request(), {
         registry,
-        adapters: { claude: adapter, codex: adapter },
+        adapters: { claude: adapter, codex: adapter, gemini: adapter },
         engines: ENGINES,
         signal: client.signal,
       });

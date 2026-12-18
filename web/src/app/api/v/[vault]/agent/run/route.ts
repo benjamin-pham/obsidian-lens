@@ -1,6 +1,7 @@
 import { unstable_rethrow } from "next/navigation";
 import { codexAdapter } from "@/lib/agent/adapters/codex";
 import { claudeAdapter } from "@/lib/agent/adapters/claude";
+import { geminiAdapter } from "@/lib/agent/adapters/gemini";
 import type { EngineAdapter } from "@/lib/agent/adapters/types";
 import { encodeSse, type AgUiEvent } from "@/lib/agent/ag-ui";
 import { agentEnabled } from "@/lib/agent/config";
@@ -99,7 +100,7 @@ export function createRunPostHandler(
   deps: Partial<RunRouteDeps> = {}
 ): (req: Request, ctx: RunContext) => Promise<Response> {
   const registry = deps.registry ?? runRegistry;
-  const adapters = deps.adapters ?? { claude: claudeAdapter, codex: codexAdapter };
+  const adapters = deps.adapters ?? { claude: claudeAdapter, codex: codexAdapter, gemini: geminiAdapter };
   const load = deps.load ?? getVaultIndex;
   const engines = (): EngineInfo[] =>
     typeof deps.engines === "function" ? deps.engines() : (deps.engines ?? listEngines());

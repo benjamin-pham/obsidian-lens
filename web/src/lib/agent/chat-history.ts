@@ -1,6 +1,6 @@
 import type { TrailStep } from "@/lib/agent/ag-ui";
 import type { AttachmentMeta } from "@/lib/agent/attachment-client";
-import type { EngineId } from "@/lib/agent/engines";
+import { isEngineId, type EngineId } from "@/lib/agent/engines";
 import type { ChatItem } from "@/stores/agent-store";
 
 /**
@@ -77,7 +77,7 @@ function parseSession(v: unknown): SavedSession | null {
     vault,
     createdAt,
     updatedAt,
-    engine: v.engine === "claude" || v.engine === "codex" ? v.engine : null,
+    engine: isEngineId(v.engine) ? v.engine : null,
     model: typeof v.model === "string" ? v.model : null,
     items: items.filter(isItem).map(sanitizeItem),
     trail: Array.isArray(trail) ? trail.filter(isTrailStep) : [],

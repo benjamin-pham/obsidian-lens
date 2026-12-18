@@ -100,6 +100,13 @@ export function parseRunRequest(body: unknown, engines: EngineInfo[]): ParsedRun
   }
   const validated = validateAttachments(b.attachments);
   if (!validated.ok) return { ok: false, error: "invalid_attachment", detail: validated.detail };
+  if (engine.supportsImages === false && validated.attachments.some((a) => a.kind === "image")) {
+    return {
+      ok: false,
+      error: "images_not_supported",
+      detail: `${engine.label} does not support image attachments.`,
+    };
+  }
   if (typeof b.message !== "string" || (!b.message.trim() && !validated.attachments.length)) {
     return { ok: false, error: "empty_message" };
   }

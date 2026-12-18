@@ -211,4 +211,10 @@ describe("chat history", () => {
     expect(items[0].kind === "user" && items[0].attachments).toEqual([{ name: "ok.md", kind: "text", size: 5 }]);
     expect("attachments" in items[1]).toBe(false);
   });
+
+  it("preserves engine: 'gemini' when saving and reading back a session", () => {
+    saveSession(store, session({ engine: "gemini", model: "gemini-2.5-pro" }));
+    const got = getSession(store, "s1");
+    expect(got).toMatchObject({ id: "s1", engine: "gemini", model: "gemini-2.5-pro" });
+  });
 });

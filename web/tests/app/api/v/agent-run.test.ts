@@ -107,7 +107,7 @@ describe("POST /api/v/[vault]/agent/run", () => {
 
   function handler(run: (input: EngineRunInput) => AsyncIterable<AdapterEvent>, extra: { timeoutMs?: number } = {}) {
     const adapter: EngineAdapter = { run };
-    return createRunPostHandler({ registry, adapters: { claude: adapter, codex: adapter }, engines: ENGINES, load, ...extra });
+    return createRunPostHandler({ registry, adapters: { claude: adapter, codex: adapter, gemini: adapter }, engines: ENGINES, load, ...extra });
   }
 
   it("rejects a body above 17 MB", async () => {
