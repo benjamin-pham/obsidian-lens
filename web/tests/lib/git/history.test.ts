@@ -238,6 +238,28 @@ describe("git history service", () => {
 
       expect(await listCommits(emptyRepoDir)).toEqual({ commits: [], hasMore: false });
     });
+
+    it("omits commits whose followed filePathAtCommit is inside a hidden dot-directory", async () => {
+      const trashDir = await makeTempDir("git-history-trash-");
+      await initGitRepo(trashDir);
+
+      await writeRepoFile(trashDir, ".trash/note.md", "# Restored Note\n");
+      await git(trashDir, ["add", "-A"]);
+      await git(trashDir, ["commit", "-m", "Create note in trash"]);
+      const trashCommit = await git(trashDir, ["rev-parse", "HEAD"]);
+
+      await writeRepoFile(trashDir, "note.md", "# Restored Note\n\nRestored.\n");
+      await fs.rm(path.join(trashDir, ".trash/note.md"));
+      await git(trashDir, ["add", "-A"]);
+      await git(trashDir, ["commit", "-m", "Restore note from trash"]);
+      const restoreCommit = await git(trashDir, ["rev-parse", "HEAD"]);
+
+      const res = await listCommits(trashDir, { filePath: "note.md" });
+      expect(res.hasMore).toBe(false);
+      expect(res.commits.map((c) => c.sha)).toEqual([restoreCommit]);
+      expect(res.commits.map((c) => c.sha)).not.toContain(trashCommit);
+      expect(res.commits[0]?.filePathAtCommit).toBe("note.md");
+    });
   });
 
   describe("getCommitDetail", () => {
@@ -295,9 +317,16 @@ describe("git history service", () => {
       });
     });
 
-    it("throws GitNotFoundError for unknown commit sha", async () => {
+    it("throws GitNotFoundError for unknown commit sha or unborn HEAD", async () => {
       await expect(
         getCommitDetail(repo.dir, "0000000000000000000000000000000000000000"),
+      ).rejects.toBeInstanceOf(GitNotFoundError);
+      await expect(getCommitDetail(emptyRepoDir, "HEAD")).rejects.toBeInstanceOf(GitNotFoundError);
+      await expect(
+        getFileDiff(emptyRepoDir, { filePath: "note.md", toSha: "HEAD" }),
+      ).rejects.toBeInstanceOf(GitNotFoundError);
+      await expect(
+        getFileAtCommit(emptyRepoDir, "HEAD", "note.md"),
       ).rejects.toBeInstanceOf(GitNotFoundError);
     });
   });

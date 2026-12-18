@@ -22,7 +22,7 @@ const MAX_COMMIT_LIMIT = 100;
 const BINARY_SNIFF_BYTES = 8192;
 
 const NOT_FOUND_STDERR_RE =
-  /bad object|unknown revision|not a valid object|invalid object name|does not exist in|exists on disk, but not in|bad file|path .* not in/i;
+  /bad object|bad default revision|does not have any commits yet|unknown revision|not a valid object|invalid object name|does not exist in|exists on disk, but not in|bad file|path .* not in/i;
 const UNBORN_HEAD_STDERR_RE = /does not have any commits yet/i;
 
 /** Thrown when a requested vault directory is not a standalone Git repository. */
@@ -149,10 +149,9 @@ export async function listCommits(
   }
 
   const records = rawOutput.split("\x1e").filter((chunk) => chunk.length > 0);
-  const hasMore = records.length > limit;
-  const pageRecords = hasMore ? records.slice(0, limit) : records;
+  const parsedCommits: GitCommitSummary[] = [];
 
-  const commits: GitCommitSummary[] = pageRecords.map((record) => {
+  for (const record of records) {
     const lines = record.split(/\r?\n/);
     const [sha, shortSha, rawParents, subject, authorName, authorDate] = lines[0].split("\x1f");
     const summary: GitCommitSummary = {
@@ -170,12 +169,18 @@ export async function listCommits(
         .map((line) => line.trim())
         .find((line) => line.length > 0);
       if (filePathAtCommit) {
+        if (isHiddenGitPath(filePathAtCommit)) {
+          continue;
+        }
         summary.filePathAtCommit = filePathAtCommit;
       }
     }
 
-    return summary;
-  });
+    parsedCommits.push(summary);
+  }
+
+  const hasMore = parsedCommits.length > limit;
+  const commits = hasMore ? parsedCommits.slice(0, limit) : parsedCommits;
 
   return { commits, hasMore };
 }
