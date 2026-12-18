@@ -1,16 +1,30 @@
-import { describe, expect, it } from "vitest";
+import { EventEmitter } from "node:events";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import type { ChildProcess, spawn } from "node:child_process";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GEMINI_DENIED_PERMISSIONS,
   buildGeminiArgs,
   buildGeminiMcpConfig,
   buildGeminiPrompt,
   buildGeminiSettings,
+  createGeminiAdapter,
   createGeminiMapState,
   geminiEnv,
   isAllowedVaultTool,
   mapAgyEvent,
 } from "@/lib/agent/adapters/gemini";
-import { MCP_SERVER_NAME, VAULT_TOOL_NAMES, forbiddenToolError } from "@/lib/agent/adapters/types";
+import {
+  MCP_SERVER_NAME,
+  VAULT_TOOL_NAMES,
+  forbiddenToolError,
+  type AdapterEvent,
+  type EngineRunInput,
+} from "@/lib/agent/adapters/types";
+import { createProcessTracker } from "@/lib/agent/process-tracker";
 
 describe("buildGeminiMcpConfig", () => {
   it("builds vault HTTP MCP server config with bearer auth header", () => {
@@ -319,5 +333,261 @@ describe("mapAgyEvent", () => {
     expect(mapAgyEvent(null)).toEqual([]);
     expect(mapAgyEvent("bad")).toEqual([]);
     expect(mapAgyEvent({ event: "heartbeat" })).toEqual([]);
+  });
+});
+
+interface FakeChild extends EventEmitter {
+  stdin: PassThrough;
+  stdout: PassThrough;
+  stderr: PassThrough;
+  pid: number;
+  exitCode: number | null;
+  signalCode: NodeJS.Signals | null;
+  killed: boolean;
+  kill: ReturnType<typeof vi.fn>;
+}
+
+function makeFakeChild(): FakeChild {
+  const child = new EventEmitter() as FakeChild;
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  child.pid = 4242;
+  child.exitCode = null;
+  child.signalCode = null;
+  child.killed = false;
+  child.kill = vi.fn((sig?: NodeJS.Signals) => {
+    child.killed = true;
+    if (child.exitCode === null && child.signalCode === null) {
+      child.signalCode = sig ?? "SIGTERM";
+      queueMicrotask(() => {
+        child.stdout.end();
+        child.stderr.end();
+        child.emit("exit", null, child.signalCode);
+        child.emit("close", null, child.signalCode);
+      });
+    }
+    return true;
+  });
+  return child;
+}
+
+async function collectEvents(iter: AsyncIterable<AdapterEvent>): Promise<AdapterEvent[]> {
+  const events: AdapterEvent[] = [];
+  for await (const ev of iter) events.push(ev);
+  return events;
+}
+
+describe("createGeminiAdapter", () => {
+  const uuid = "123e4567-e89b-12d3-a456-426614174000";
+  let cwd: string;
+
+  beforeEach(async () => {
+    cwd = await fs.mkdtemp(path.join(os.tmpdir(), "gemini-adapter-test-"));
+  });
+
+  afterEach(async () => {
+    await fs.rm(cwd, { recursive: true, force: true });
+  });
+
+  function makeInput(overrides: Partial<EngineRunInput> = {}): EngineRunInput {
+    return {
+      model: "gemini-4-hydrogen-medium",
+      prompt: "Summarize note A",
+      images: [],
+      systemPrompt: "Vault only.",
+      mcp: { url: "http://127.0.0.1:3000/api/agent/mcp", token: "secret-tok" },
+      binary: "/usr/local/bin/agy",
+      signal: new AbortController().signal,
+      cwd,
+      ...overrides,
+    };
+  }
+
+  it("streams chunked CRLF NDJSON, ignores non-JSON noise, writes/cleans config files, and tracks child", async () => {
+    const child = makeFakeChild();
+    const processes = createProcessTracker();
+    const trackSpy = vi.spyOn(processes, "track");
+
+    let mcpConfigAtSpawn: string | null = null;
+    let settingsAtSpawn: string | null = null;
+    let stdinData = "";
+    child.stdin.on("data", (chunk: Buffer) => {
+      stdinData += chunk.toString("utf8");
+    });
+
+    const spawnMock = vi.fn(() => {
+      void (async () => {
+        mcpConfigAtSpawn = await fs.readFile(path.join(cwd, ".agents", "mcp_config.json"), "utf8");
+        settingsAtSpawn = await fs.readFile(path.join(cwd, "agy-settings.json"), "utf8");
+
+        child.stdout.write(`${JSON.stringify({ event: "init", conversation_id: uuid })}\n`);
+        child.stdout.write("warning: something\n");
+        const stepLine = JSON.stringify({
+          event: "step_update",
+          step_update: { step_type: "agent_response", state: "DONE", text_delta: "Hello vault" },
+        });
+        const splitAt = Math.floor(stepLine.length / 2);
+        child.stdout.write(stepLine.slice(0, splitAt));
+        await new Promise((r) => setTimeout(r, 5));
+        child.stdout.write(`${stepLine.slice(splitAt)}\n`);
+        child.stdout.write(
+          `${JSON.stringify({
+            event: "result",
+            result: {
+              status: "SUCCESS",
+              conversation_id: uuid,
+              response: "Hello vault",
+              usage: { input_tokens: 100, output_tokens: 20 },
+            },
+          })}\r\n`,
+        );
+        child.stdout.end();
+        child.stderr.end();
+        child.exitCode = 0;
+        child.emit("exit", 0, null);
+        child.emit("close", 0, null);
+      })();
+      return child as unknown as ChildProcess;
+    }) as unknown as typeof spawn;
+
+    const adapter = createGeminiAdapter({ spawn: spawnMock, env: { PATH: "/usr/bin" } });
+    const events = await collectEvents(adapter.run(makeInput({ processes })));
+
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(trackSpy).toHaveBeenCalledWith(child);
+    expect(JSON.parse(mcpConfigAtSpawn!)).toEqual(
+      buildGeminiMcpConfig({ url: "http://127.0.0.1:3000/api/agent/mcp", token: "secret-tok" }),
+    );
+    expect(JSON.parse(settingsAtSpawn!)).toEqual(buildGeminiSettings(cwd));
+    expect(stdinData).toBe(
+      `${JSON.stringify({ event: "user", message: { content: "Vault only.\n\n---\n\nSummarize note A" } })}\n`,
+    );
+    expect(child.stdin.writableEnded).toBe(true);
+
+    expect(events).toEqual([
+      { type: "session", sessionId: uuid },
+      { type: "text", delta: "Hello vault" },
+      { type: "text_end" },
+      { type: "usage", inputTokens: 100, outputTokens: 20 },
+    ]);
+
+    await expect(fs.stat(path.join(cwd, ".agents", "mcp_config.json"))).rejects.toThrow();
+    await expect(fs.stat(path.join(cwd, "agy-settings.json"))).rejects.toThrow();
+  });
+
+  it("trips on forbidden tool, kills child, stops reading further events, and cleans up", async () => {
+    const child = makeFakeChild();
+    const spawnMock = vi.fn(() => {
+      queueMicrotask(() => {
+        child.stdout.write(
+          `${JSON.stringify({
+            event: "step_update",
+            step_update: { step_type: "tool", tool_name: "run_command" },
+          })}\n`,
+        );
+        child.stdout.write(
+          `${JSON.stringify({
+            event: "step_update",
+            step_update: { step_type: "agent_response", state: "DONE", text_delta: "should not appear" },
+          })}\n`,
+        );
+      });
+      return child as unknown as ChildProcess;
+    }) as unknown as typeof spawn;
+
+    const adapter = createGeminiAdapter({ spawn: spawnMock, env: { PATH: "/usr/bin" } });
+    const events = await collectEvents(adapter.run(makeInput()));
+
+    expect(events).toEqual([forbiddenToolError("run_command")]);
+    expect(child.kill).toHaveBeenCalled();
+    await expect(fs.stat(path.join(cwd, ".agents", "mcp_config.json"))).rejects.toThrow();
+    await expect(fs.stat(path.join(cwd, "agy-settings.json"))).rejects.toThrow();
+  });
+
+  it("kills child and exits cleanly on AbortSignal without emitting error, and cleans up", async () => {
+    const child = makeFakeChild();
+    const ac = new AbortController();
+    const spawnMock = vi.fn(() => {
+      queueMicrotask(() => {
+        child.stdout.write(
+          `${JSON.stringify({
+            event: "step_update",
+            step_update: { step_type: "agent_response", state: "ACTIVE", text_delta: "Partial" },
+          })}\n`,
+        );
+        setTimeout(() => ac.abort(), 5);
+      });
+      return child as unknown as ChildProcess;
+    }) as unknown as typeof spawn;
+
+    const adapter = createGeminiAdapter({ spawn: spawnMock, env: { PATH: "/usr/bin" } });
+    const events = await collectEvents(adapter.run(makeInput({ signal: ac.signal })));
+
+    expect(child.kill).toHaveBeenCalled();
+    expect(events).toEqual([{ type: "text", delta: "Partial" }]);
+    await expect(fs.stat(path.join(cwd, ".agents", "mcp_config.json"))).rejects.toThrow();
+    await expect(fs.stat(path.join(cwd, "agy-settings.json"))).rejects.toThrow();
+  });
+
+  it("yields classified auth error on non-zero exit with stderr and cleans up", async () => {
+    const child = makeFakeChild();
+    const spawnMock = vi.fn(() => {
+      queueMicrotask(() => {
+        child.stderr.write("authentication required");
+        child.stdout.end();
+        child.stderr.end();
+        child.exitCode = 1;
+        child.emit("exit", 1, null);
+        child.emit("close", 1, null);
+      });
+      return child as unknown as ChildProcess;
+    }) as unknown as typeof spawn;
+
+    const adapter = createGeminiAdapter({ spawn: spawnMock, env: { PATH: "/usr/bin" } });
+    const events = await collectEvents(adapter.run(makeInput()));
+
+    expect(events).toEqual([{ type: "error", code: "auth", message: "authentication required" }]);
+    await expect(fs.stat(path.join(cwd, ".agents", "mcp_config.json"))).rejects.toThrow();
+    await expect(fs.stat(path.join(cwd, "agy-settings.json"))).rejects.toThrow();
+  });
+
+  it("yields exit error on spawn ENOENT without unhandled rejection and cleans up", async () => {
+    const child = makeFakeChild();
+    const spawnMock = vi.fn(() => {
+      queueMicrotask(() => {
+        const err = Object.assign(new Error("spawn /usr/local/bin/agy ENOENT"), { code: "ENOENT" });
+        child.stdout.end();
+        child.stderr.end();
+        child.emit("error", err);
+      });
+      return child as unknown as ChildProcess;
+    }) as unknown as typeof spawn;
+
+    const adapter = createGeminiAdapter({ spawn: spawnMock, env: { PATH: "/usr/bin" } });
+    const events = await collectEvents(adapter.run(makeInput()));
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "error", code: "exit" });
+    expect((events[0] as { message: string }).message).toContain("ENOENT");
+    await expect(fs.stat(path.join(cwd, ".agents", "mcp_config.json"))).rejects.toThrow();
+    await expect(fs.stat(path.join(cwd, "agy-settings.json"))).rejects.toThrow();
+  });
+
+  it("rejects invalid sessionId and non-empty images before spawning", async () => {
+    const spawnMock = vi.fn() as unknown as typeof spawn;
+    const adapter = createGeminiAdapter({ spawn: spawnMock, env: { PATH: "/usr/bin" } });
+
+    const badSessionEvents = await collectEvents(adapter.run(makeInput({ sessionId: "--bad" })));
+    expect(badSessionEvents).toEqual([{ type: "error", message: "Invalid sessionId", code: "unknown" }]);
+
+    const badImageEvents = await collectEvents(
+      adapter.run(makeInput({ images: [{ mime: "image/png", data: Buffer.from("png") }] })),
+    );
+    expect(badImageEvents).toEqual([
+      { type: "error", message: "Gemini does not support image attachments.", code: "unknown" },
+    ]);
+
+    expect(spawnMock).not.toHaveBeenCalled();
   });
 });

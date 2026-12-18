@@ -1,3 +1,6 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs/promises";
+import path from "node:path";
 import {
   MCP_SERVER_NAME,
   VAULT_TOOL_NAMES,
@@ -6,8 +9,11 @@ import {
   isRecord,
   isValidSessionId,
   num,
+  sessionIdError,
+  thrownError,
   trimErrorMessage,
   type AdapterEvent,
+  type EngineAdapter,
   type EngineRunInput,
 } from "@/lib/agent/adapters/types";
 
@@ -209,3 +215,171 @@ export function mapAgyEvent(evt: unknown, state: GeminiMapState = createGeminiMa
   }
   return [];
 }
+
+/** Injectable runtime dependencies for `createGeminiAdapter` (primarily for unit tests). */
+export interface GeminiAdapterDeps {
+  spawn?: typeof spawn;
+  env?: Record<string, string | undefined>;
+}
+
+const MAX_STDERR_BYTES = 4096;
+
+/** Creates the `agy` CLI adapter using `stream-json` over stdin/stdout and per-run MCP/settings files. */
+export function createGeminiAdapter(deps: GeminiAdapterDeps = {}): EngineAdapter {
+  const spawnFn = deps.spawn ?? spawn;
+
+  return {
+    async *run(input: EngineRunInput): AsyncIterable<AdapterEvent> {
+      if (input.signal.aborted) return;
+      const sessErr = sessionIdError(input.sessionId);
+      if (sessErr) {
+        yield sessErr;
+        return;
+      }
+      if (input.images.length > 0) {
+        yield { type: "error", message: "Gemini does not support image attachments.", code: "unknown" };
+        return;
+      }
+
+      const agentsDir = path.join(input.cwd, ".agents");
+      const mcpConfigPath = path.join(agentsDir, "mcp_config.json");
+      const settingsPath = path.join(input.cwd, "agy-settings.json");
+
+      let child: ChildProcess | undefined;
+      let onAbort: (() => void) | undefined;
+
+      try {
+        await fs.mkdir(agentsDir, { recursive: true, mode: 0o700 });
+        await Promise.all([
+          fs.writeFile(mcpConfigPath, JSON.stringify(buildGeminiMcpConfig(input.mcp)), { mode: 0o600 }),
+          fs.writeFile(settingsPath, JSON.stringify(buildGeminiSettings(input.cwd)), { mode: 0o600 }),
+        ]);
+
+        if (input.signal.aborted) return;
+
+        const args = buildGeminiArgs(input, settingsPath);
+        const env = geminiEnv(deps.env ?? process.env) as NodeJS.ProcessEnv;
+
+        try {
+          child = spawnFn(input.binary, args, {
+            cwd: input.cwd,
+            env,
+            stdio: ["pipe", "pipe", "pipe"],
+            windowsHide: true,
+          });
+        } catch (err) {
+          yield thrownError(err);
+          return;
+        }
+
+        input.processes?.track(child);
+
+        let spawnErr: unknown = null;
+        const closed = new Promise<number | null>((resolve) => {
+          child!.once("error", (err) => {
+            spawnErr = err;
+            resolve(null);
+          });
+          child!.once("close", (code) => {
+            resolve(code);
+          });
+        });
+
+        onAbort = () => {
+          try {
+            child?.kill();
+          } catch {}
+        };
+        input.signal.addEventListener("abort", onAbort, { once: true });
+
+        let stderrBuf = "";
+        child.stderr?.on("data", (chunk: Buffer | string) => {
+          stderrBuf += typeof chunk === "string" ? chunk : chunk.toString("utf8");
+          if (stderrBuf.length > MAX_STDERR_BYTES) stderrBuf = stderrBuf.slice(-MAX_STDERR_BYTES);
+        });
+
+        child.stdin?.on("error", () => {});
+        const userMessage = JSON.stringify({ event: "user", message: { content: buildGeminiPrompt(input) } });
+        child.stdin?.write(`${userMessage}\n`);
+        child.stdin?.end();
+
+        const state = createGeminiMapState();
+        let tripped = false;
+        let lineBuf = "";
+
+        const processLine = (rawLine: string): AdapterEvent[] => {
+          const trimmed = rawLine.trim();
+          if (!trimmed) return [];
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(trimmed);
+          } catch {
+            return [];
+          }
+          return mapAgyEvent(parsed, state);
+        };
+
+        if (child.stdout) {
+          for await (const chunk of child.stdout) {
+            if (tripped || input.signal.aborted) break;
+            lineBuf += typeof chunk === "string" ? chunk : (chunk as Buffer).toString("utf8");
+            const lines = lineBuf.split(/\r?\n/);
+            lineBuf = lines.pop() ?? "";
+            for (const line of lines) {
+              for (const ev of processLine(line)) {
+                yield ev;
+                if (ev.type === "error" && ev.code === "forbidden_tool") {
+                  tripped = true;
+                  try {
+                    child.kill();
+                  } catch {}
+                  break;
+                }
+              }
+              if (tripped || input.signal.aborted) break;
+            }
+            if (tripped || input.signal.aborted) break;
+          }
+        }
+
+        if (!tripped && !input.signal.aborted && lineBuf) {
+          for (const ev of processLine(lineBuf)) {
+            yield ev;
+            if (ev.type === "error" && ev.code === "forbidden_tool") {
+              tripped = true;
+              try {
+                child.kill();
+              } catch {}
+              break;
+            }
+          }
+        }
+
+        const exitCode = await closed;
+        if (!input.signal.aborted && !tripped && !state.errored) {
+          if (spawnErr !== null) {
+            yield thrownError(spawnErr);
+          } else if (exitCode !== 0) {
+            const msg = trimErrorMessage(stderrBuf) || `Gemini exited with code ${exitCode ?? "unknown"}`;
+            const code = classifyError(msg);
+            yield { type: "error", message: msg, code: code === "unknown" ? "exit" : code };
+          }
+        }
+      } finally {
+        if (onAbort) input.signal.removeEventListener("abort", onAbort);
+        if (child && child.exitCode === null && child.signalCode === null) {
+          try {
+            child.kill();
+          } catch {}
+        }
+        await Promise.all([
+          fs.rm(mcpConfigPath, { force: true }).catch(() => {}),
+          fs.rm(settingsPath, { force: true }).catch(() => {}),
+        ]);
+      }
+    },
+  };
+}
+
+/** Default Gemini (`agy`) adapter instance. */
+export const geminiAdapter: EngineAdapter = createGeminiAdapter();
