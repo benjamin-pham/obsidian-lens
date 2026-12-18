@@ -22,6 +22,14 @@ import type {
 } from "@/lib/obsidian/types";
 
 export const GLOBAL_GRAPH_TAB_SLUG = "__graph__";
+export const HISTORY_TAB_SLUG = "__history__";
+
+export interface HistoryTarget {
+  scope: "vault" | "file";
+  filePath?: string;
+  commitSha?: string;
+  compareFromSha?: string;
+}
 
 export interface ActiveNoteContext {
   currentNote: ObsidianNote | null;
@@ -43,7 +51,7 @@ export interface WorkspaceTab {
   slug: string;
   title: string;
   pinned?: boolean;
-  kind?: "note" | "graph";
+  kind?: "note" | "graph" | "history";
 }
 
 const MAX_OPEN_TABS = 20;
@@ -56,7 +64,8 @@ export type RightPanelTab =
   | "backlinks"
   | "outgoing"
   | "tags"
-  | "chat";
+  | "chat"
+  | "history";
 
 export interface WorkspaceState {
   leftSidebarOpen: boolean;
@@ -75,6 +84,8 @@ export interface WorkspaceState {
   searchQuery: string;
   searchOpenNonce: number;
   globalGraphActive: boolean;
+  historyViewActive: boolean;
+  historyTarget: HistoryTarget | null;
   isEmptyWorkspace: boolean;
   globalGraphSettings: GraphSettings;
   localGraphSettings: GraphSettings;
@@ -113,6 +124,9 @@ export interface WorkspaceState {
   goForward: () => string | null;
   openGlobalGraphTab: () => void;
   setGlobalGraphActive: (active: boolean) => void;
+  openHistoryTab: (target?: HistoryTarget) => void;
+  setHistoryViewActive: (active: boolean) => void;
+  closeHistoryTab: () => void;
   updateGraphSettings: (
     mode: GraphMode,
     updater: (prev: GraphSettings) => GraphSettings
@@ -145,6 +159,7 @@ const RIGHT_PANEL_TABS: readonly RightPanelTab[] = [
   "outgoing",
   "tags",
   "chat",
+  "history",
 ];
 
 type PersistedWorkspace = Pick<
@@ -185,17 +200,34 @@ function pickStringArray(value: unknown): string[] {
     : [];
 }
 
+function appendTabWithEviction(tabs: WorkspaceTab[], tab: WorkspaceTab): WorkspaceTab[] {
+  const nextTabs = [...tabs, tab];
+  while (nextTabs.length > MAX_OPEN_TABS) {
+    const firstUnpinned = nextTabs.findIndex((t) => !t.pinned);
+    if (firstUnpinned === -1) {
+      nextTabs.shift();
+    } else {
+      nextTabs.splice(firstUnpinned, 1);
+    }
+  }
+  return nextTabs;
+}
+
 function normalizeTab(value: unknown): WorkspaceTab | null {
   if (!isRecord(value) || typeof value.slug !== "string" || value.slug.length === 0) {
     return null;
   }
-  if (value.slug === GLOBAL_GRAPH_TAB_SLUG) return null;
+  if (value.slug === GLOBAL_GRAPH_TAB_SLUG || value.slug === HISTORY_TAB_SLUG) {
+    return null;
+  }
   const tab: WorkspaceTab = {
     slug: value.slug,
     title: typeof value.title === "string" && value.title ? value.title : value.slug,
   };
   if (value.pinned === true) tab.pinned = true;
-  if (value.kind === "note" || value.kind === "graph") tab.kind = value.kind;
+  if (value.kind === "note" || value.kind === "graph" || value.kind === "history") {
+    tab.kind = value.kind;
+  }
   return tab;
 }
 
@@ -299,7 +331,7 @@ function normalizeVaultSnapshots(value: unknown): Record<string, VaultWorkspace>
 
 function pickVaultWorkspace(state: WorkspaceState): VaultWorkspace {
   return {
-    openTabs: state.openTabs,
+    openTabs: state.openTabs.filter((t) => t.slug !== HISTORY_TAB_SLUG),
     historyStack: state.historyStack,
     historyIndex: state.historyIndex,
     expandedFolders: state.expandedFolders,
@@ -348,6 +380,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       searchQuery: "",
       searchOpenNonce: 0,
       globalGraphActive: false,
+      historyViewActive: false,
+      historyTarget: null,
       isEmptyWorkspace: false,
       globalGraphSettings: createDefaultGraphSettings("global"),
       localGraphSettings: createDefaultGraphSettings("local"),
@@ -373,6 +407,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             commandInitialQuery: "",
             searchQuery: "",
             globalGraphActive: false,
+            historyViewActive: false,
+            historyTarget: null,
           };
         }),
       pruneVaultSnapshots: (names) =>
@@ -454,15 +490,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
               idx === existingIdx ? { ...t, title } : t
             );
           } else {
-            nextTabs = [...state.openTabs, { slug, title }];
-            while (nextTabs.length > MAX_OPEN_TABS) {
-              const firstUnpinned = nextTabs.findIndex((t) => !t.pinned);
-              if (firstUnpinned === -1) {
-                nextTabs.shift();
-              } else {
-                nextTabs.splice(firstUnpinned, 1);
-              }
-            }
+            nextTabs = appendTabWithEviction(state.openTabs, { slug, title });
           }
 
           let nextHistory = state.historyStack;
@@ -483,6 +511,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             historyStack: nextHistory,
             historyIndex: nextIndex,
             globalGraphActive: false,
+            historyViewActive: false,
             isEmptyWorkspace: false,
           };
         });
@@ -494,15 +523,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return null;
         }
         const nextTabs = state.openTabs.filter((t) => t.slug !== slug);
+        const closedHistory = slug === HISTORY_TAB_SLUG;
         if (nextTabs.length === 0) {
           set({
             openTabs: nextTabs,
             globalGraphActive: false,
+            historyViewActive: false,
+            ...(closedHistory ? { historyTarget: null } : {}),
             isEmptyWorkspace: true,
           });
           return null;
         }
-        set({ openTabs: nextTabs });
+        set({
+          openTabs: nextTabs,
+          ...(closedHistory ? { historyViewActive: false, historyTarget: null } : {}),
+        });
 
         if (slug !== currentSlug) {
           return null;
@@ -527,21 +562,32 @@ export const useWorkspaceStore = create<WorkspaceState>()(
           return { openTabs: [...pinned, ...unpinned] };
         }),
       closeOtherTabs: (slug) =>
-        set((state) => ({
-          openTabs: state.openTabs.filter((t) => t.slug === slug || t.pinned),
-        })),
+        set((state) => {
+          const nextTabs = state.openTabs.filter((t) => t.slug === slug || t.pinned);
+          const hasHistory = nextTabs.some((t) => t.slug === HISTORY_TAB_SLUG);
+          return {
+            openTabs: nextTabs,
+            ...(hasHistory ? {} : { historyViewActive: false, historyTarget: null }),
+          };
+        }),
       closeAllTabs: (currentSlug, validSlugs) => {
         const state = get();
         const remaining = state.openTabs.filter((t) => t.pinned);
+        const hasHistory = remaining.some((t) => t.slug === HISTORY_TAB_SLUG);
         if (remaining.length === 0) {
           set({
             openTabs: [],
             globalGraphActive: false,
+            historyViewActive: false,
+            historyTarget: null,
             isEmptyWorkspace: true,
           });
           return null;
         }
-        set({ openTabs: remaining });
+        set({
+          openTabs: remaining,
+          ...(hasHistory ? {} : { historyViewActive: false, historyTarget: null }),
+        });
         if (currentSlug && !remaining.some((t) => t.slug === currentSlug)) {
           const firstValid = remaining.find(
             (t) => !validSlugs || validSlugs.has(t.slug)
@@ -554,18 +600,73 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         const state = get();
         if (state.historyIndex <= 0) return null;
         const nextIndex = state.historyIndex - 1;
-        set({ historyIndex: nextIndex, globalGraphActive: false });
+        set({
+          historyIndex: nextIndex,
+          globalGraphActive: false,
+          historyViewActive: false,
+        });
         return state.historyStack[nextIndex] ?? null;
       },
       goForward: () => {
         const state = get();
         if (state.historyIndex >= state.historyStack.length - 1) return null;
         const nextIndex = state.historyIndex + 1;
-        set({ historyIndex: nextIndex, globalGraphActive: false });
+        set({
+          historyIndex: nextIndex,
+          globalGraphActive: false,
+          historyViewActive: false,
+        });
         return state.historyStack[nextIndex] ?? null;
       },
-      openGlobalGraphTab: () => set({ globalGraphActive: true }),
-      setGlobalGraphActive: (active) => set({ globalGraphActive: active }),
+      openGlobalGraphTab: () =>
+        set({ globalGraphActive: true, historyViewActive: false }),
+      setGlobalGraphActive: (active) =>
+        set({
+          globalGraphActive: active,
+          ...(active ? { historyViewActive: false } : {}),
+        }),
+      openHistoryTab: (target) =>
+        set((state) => {
+          const existingIdx = state.openTabs.findIndex(
+            (t) => t.slug === HISTORY_TAB_SLUG
+          );
+          const nextTabs =
+            existingIdx !== -1
+              ? state.openTabs.map((t, idx) =>
+                  idx === existingIdx
+                    ? { ...t, title: "History", kind: "history" as const }
+                    : t
+                )
+              : appendTabWithEviction(state.openTabs, {
+                  slug: HISTORY_TAB_SLUG,
+                  title: "History",
+                  kind: "history",
+                });
+          return {
+            openTabs: nextTabs,
+            historyViewActive: true,
+            globalGraphActive: false,
+            isEmptyWorkspace: false,
+            historyTarget: target ?? state.historyTarget ?? { scope: "vault" },
+          };
+        }),
+      setHistoryViewActive: (active) =>
+        set({
+          historyViewActive: active,
+          ...(active ? { globalGraphActive: false } : {}),
+        }),
+      closeHistoryTab: () =>
+        set((state) => {
+          const nextTabs = state.openTabs.filter(
+            (t) => t.slug !== HISTORY_TAB_SLUG
+          );
+          return {
+            openTabs: nextTabs,
+            historyViewActive: false,
+            historyTarget: null,
+            isEmptyWorkspace: nextTabs.length === 0 ? true : state.isEmptyWorkspace,
+          };
+        }),
       updateGraphSettings: (mode, updater) =>
         set((state) => {
           const key =
@@ -596,7 +697,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         rightPanelTab: state.rightPanelTab,
         expandedFolders: state.expandedFolders,
         bookmarkedSlugs: state.bookmarkedSlugs,
-        openTabs: state.openTabs,
+        openTabs: state.openTabs.filter((t) => t.slug !== HISTORY_TAB_SLUG),
         isEmptyWorkspace: state.isEmptyWorkspace,
         readableLineLength: state.readableLineLength,
         propertiesCollapsed: state.propertiesCollapsed,
