@@ -41,6 +41,7 @@ let seq = 0;
 export function checkFiles(
   current: PendingAttachment[],
   incoming: File[],
+  opts: { allowImages?: boolean } = {},
 ): { accepted: PendingAttachment[]; errors: string[] } {
   const accepted: PendingAttachment[] = [];
   const errors: string[] = [];
@@ -50,6 +51,10 @@ export function checkFiles(
     const kind = kindOf(file);
     if (!kind) {
       errors.push(`${file.name}: use .md, .txt, .csv, .json, PNG, JPEG or WebP.`);
+      continue;
+    }
+    if (opts.allowImages === false && kind === "image") {
+      errors.push(`${file.name}: this engine does not support image attachments.`);
       continue;
     }
     if (count >= ATTACHMENT_LIMITS.maxFiles) {

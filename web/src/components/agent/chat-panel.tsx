@@ -164,6 +164,7 @@ export function ChatPanel({ vault, graph, tree = [] }: ChatPanelProps) {
   }, [items, status]);
 
   const currentEngine = engines.find((e) => e.id === engine);
+  const supportsImages = currentEngine?.supportsImages ?? true;
   const canSend =
     enabled &&
     !!currentEngine?.available &&
@@ -328,6 +329,7 @@ export function ChatPanel({ vault, graph, tree = [] }: ChatPanelProps) {
         tree={tree}
         running={running}
         canSend={canSend}
+        supportsImages={supportsImages}
         onSend={send}
         onStop={abortRun}
         toolbar={

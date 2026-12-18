@@ -73,6 +73,16 @@ describe("checkFiles", () => {
     expect(errors).toEqual([]);
     expect(accepted.map((a) => a.kind)).toEqual(["image", "text"]);
   });
+
+  it("rejects images when allowImages is false while still accepting text files", () => {
+    const imgRes = checkFiles([], [file("photo.png", 10, "image/png")], { allowImages: false });
+    expect(imgRes.accepted).toEqual([]);
+    expect(imgRes.errors).toEqual(["photo.png: this engine does not support image attachments."]);
+
+    const mdRes = checkFiles([], [file("notes.md")], { allowImages: false });
+    expect(mdRes.errors).toEqual([]);
+    expect(mdRes.accepted.map((a) => [a.file.name, a.kind])).toEqual([["notes.md", "text"]]);
+  });
 });
 
 describe("toRawAttachments", () => {

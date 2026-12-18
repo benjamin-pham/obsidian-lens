@@ -52,11 +52,15 @@ const BASE_URL = (
 ).replace(/\/+$/, "");
 const VAULT = env.AGENT_SMOKE_VAULT || "demo";
 
-/** Cheapest model: Claude's "haiku", otherwise the engine's first model. */
+/** Cheapest model: Claude's "haiku", Gemini's "hydrogen", otherwise the engine's first model. */
 function pickModel(engine: EngineInfo): ModelOption | undefined {
   if (engine.id === "claude") {
     const haiku = engine.models.find((m) => m.label === "haiku" || m.id.includes("haiku"));
     if (haiku) return haiku;
+  }
+  if (engine.id === "gemini") {
+    const hydrogen = engine.models.find((m) => m.label === "hydrogen" || m.id.includes("hydrogen"));
+    if (hydrogen) return hydrogen;
   }
   return engine.models[0];
 }

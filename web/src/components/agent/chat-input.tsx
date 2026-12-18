@@ -17,7 +17,8 @@ import {
 import type { TreeNode } from "@/lib/obsidian/types";
 import { useAgentStore } from "@/stores/agent-store";
 
-const ACCEPT = ".md,.txt,.csv,.json,image/png,image/jpeg,image/webp";
+const ACCEPT_TEXT = ".md,.txt,.csv,.json";
+const ACCEPT_ALL = ".md,.txt,.csv,.json,image/png,image/jpeg,image/webp";
 const ERROR_MS = 4000;
 
 function revoke(list: PendingAttachment[]) {
@@ -38,6 +39,8 @@ export interface ChatInputProps {
   toolbar?: ReactNode;
   /** Vault tree used for `@file:` / `@directory:` suggestions. */
   tree?: TreeNode[];
+  /** Whether the active engine accepts image attachments (default `true`). */
+  supportsImages?: boolean;
 }
 
 /**
@@ -47,7 +50,15 @@ export interface ChatInputProps {
  * button, drag-and-drop or image paste; a send that fails before any output (or
  * an error's Retry) comes back as the store `draft` and is restored here.
  */
-export function ChatInput({ running, canSend, onSend, onStop, toolbar, tree = [] }: ChatInputProps) {
+export function ChatInput({
+  running,
+  canSend,
+  onSend,
+  onStop,
+  toolbar,
+  tree = [],
+  supportsImages = true,
+}: ChatInputProps) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -92,7 +103,7 @@ export function ChatInput({ running, canSend, onSend, onStop, toolbar, tree = []
 
   const addFiles = (files: File[]) => {
     if (files.length === 0) return;
-    const { accepted, errors } = checkFiles(attachments, files);
+    const { accepted, errors } = checkFiles(attachments, files, { allowImages: supportsImages });
     if (accepted.length) setAttachments((prev) => [...prev, ...accepted]);
     setError(errors.length ? errors.join(" ") : null);
   };
@@ -137,6 +148,10 @@ export function ChatInput({ running, canSend, onSend, onStop, toolbar, tree = []
 
   const send = () => {
     if (sendDisabled) return;
+    if (!supportsImages && attachments.some((a) => a.kind === "image")) {
+      setError("Remove image attachments or switch engine to send.");
+      return;
+    }
     onSend(trimmed, attachments);
     revoke(attachments);
     setAttachments([]);
@@ -245,7 +260,7 @@ export function ChatInput({ running, canSend, onSend, onStop, toolbar, tree = []
               ref={fileRef}
               type="file"
               multiple
-              accept={ACCEPT}
+              accept={supportsImages ? ACCEPT_ALL : ACCEPT_TEXT}
               hidden
               tabIndex={-1}
               onChange={(e) => {

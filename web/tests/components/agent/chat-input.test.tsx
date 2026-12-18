@@ -209,4 +209,37 @@ describe("ChatInput attachments", () => {
     expect(screen.getByRole("img", { name: "kept.png" })).toBeTruthy();
     expect(useAgentStore.getState().draft).toBeNull();
   });
+
+  it("restricts file input accept to text extensions when supportsImages is false", () => {
+    render(<ChatInput running={false} canSend supportsImages={false} onSend={vi.fn()} onStop={() => {}} />);
+    expect(fileInput().accept).toBe(".md,.txt,.csv,.json");
+  });
+
+  it("rejects dropped or selected images with inline error when supportsImages is false", () => {
+    render(<ChatInput running={false} canSend supportsImages={false} onSend={vi.fn()} onStop={() => {}} />);
+    pick(png("blocked.png"));
+    expect(screen.queryByText("blocked.png")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("blocked.png: this engine does not support image attachments.");
+
+    fireEvent.drop(screen.getByRole("textbox"), { dataTransfer: { files: [png("dropped.png")] } });
+    expect(screen.queryByText("dropped.png")).toBeNull();
+    expect(screen.getByRole("alert").textContent).toBe("dropped.png: this engine does not support image attachments.");
+  });
+
+  it("keeps queued image chip when supportsImages switches to false and blocks submit with error", () => {
+    const onSend = vi.fn();
+    const { rerender } = render(
+      <ChatInput running={false} canSend supportsImages onSend={onSend} onStop={() => {}} />,
+    );
+    pick(png("queued.png"));
+    expect(screen.getByText("queued.png")).toBeTruthy();
+
+    rerender(<ChatInput running={false} canSend supportsImages={false} onSend={onSend} onStop={() => {}} />);
+    expect(screen.getByText("queued.png")).toBeTruthy();
+
+    fireEvent.click(send());
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Remove image attachments or switch engine to send.");
+    expect(screen.getByText("queued.png")).toBeTruthy();
+  });
 });
