@@ -2,7 +2,13 @@ import { accessSync, constants, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-export type EngineId = "claude" | "codex";
+export type EngineId = "claude" | "codex" | "gemini";
+export const ENGINE_IDS: readonly EngineId[] = ["claude", "codex", "gemini"];
+
+export function isEngineId(value: unknown): value is EngineId {
+  return typeof value === "string" && (ENGINE_IDS as readonly string[]).includes(value);
+}
+
 export interface ModelOption {
   id: string;
   label: string;
@@ -14,6 +20,7 @@ export interface EngineInfo {
   reason?: string;
   binary?: string;
   models: ModelOption[];
+  supportsImages?: boolean;
 }
 
 export interface EngineDeps {
@@ -45,12 +52,20 @@ export const CLAUDE_CLI_VERSION = "2.1.319";
  */
 export const CODEX_CLI_VERSIONS: readonly string[] = ["0.164.0", "0.175.0"];
 
+/** Verified Antigravity CLI (`agy`) versions whose output & tool behavior match the Gemini adapter. */
+export const AGY_CLI_VERSIONS: readonly string[] = ["1.6.0"];
+
 const DEFAULT_CLAUDE_MODELS: ModelOption[] = [
   { id: "claude-opus-5-5", label: "opus" },
   { id: "claude-sonnet-5-5", label: "sonnet" },
   { id: "claude-haiku-5-5", label: "haiku" },
 ];
 const DEFAULT_CODEX_MODELS: ModelOption[] = [{ id: "gpt-6.1-sol", label: "gpt-6.1-sol" }];
+const DEFAULT_GEMINI_MODELS: ModelOption[] = [
+  { id: "gemini-4-neon-medium", label: "neon" },
+  { id: "gemini-4-carbon-medium", label: "carbon" },
+  { id: "gemini-4-hydrogen-medium", label: "hydrogen" },
+];
 
 function parseModels(raw: string | undefined, fallback: ModelOption[]): ModelOption[] {
   const ids = (raw ?? "").split(",").map((s) => s.trim()).filter(Boolean);
@@ -67,22 +82,41 @@ export function isNodeModulesBin(dir: string): boolean {
  * PATH lookup (no shell). Absolute/relative paths with a separator are checked
  * directly. `skipNodeModulesBin` ignores `node_modules/.bin` entries so the
  * resolved binary does not depend on whether the app was started via `npm run`.
+ * On win32, expands extensionless names with `PATHEXT` and checks `isFile()`.
  */
 export function defaultWhich(
   bin: string,
   env: Record<string, string | undefined> = process.env,
-  opts: { skipNodeModulesBin?: boolean } = {},
+  opts: { skipNodeModulesBin?: boolean; platform?: NodeJS.Platform } = {},
 ): string | null {
-  const candidates = bin.includes("/")
+  const platform = opts.platform ?? process.platform;
+  const isExplicit = path.isAbsolute(bin) || bin.includes("/") || bin.includes("\\");
+  const baseCandidates = isExplicit
     ? [bin]
     : (env.PATH ?? "")
         .split(path.delimiter)
         .filter(Boolean)
         .filter((d) => !(opts.skipNodeModulesBin && isNodeModulesBin(d)))
         .map((d) => path.join(d, bin));
+
+  const expandWin32 = platform === "win32" && path.extname(bin) === "";
+  const exts = expandWin32
+    ? [
+        ...new Set(
+          (env.PATHEXT || ".EXE;.CMD;.BAT;.COM")
+            .split(";")
+            .filter(Boolean)
+            .flatMap((ext) => [ext.toLowerCase(), ext]),
+        ),
+      ]
+    : [];
+  const candidates = expandWin32
+    ? baseCandidates.flatMap((c) => [...exts.map((ext) => c + ext), c])
+    : baseCandidates;
+
   for (const c of candidates) {
     try {
-      accessSync(c, constants.X_OK);
+      if (platform !== "win32") accessSync(c, constants.X_OK);
       if (statSync(c).isFile()) return c;
     } catch {
       /* try next */
@@ -132,6 +166,26 @@ export function clearVersionCache(): void {
 
 const defaultVersion = (bin: string) => cachedVersion(bin);
 
+function applyAllowListedVersion(
+  info: EngineInfo,
+  bin: string,
+  binPath: string | null,
+  allowedVersions: readonly string[],
+  version: (bin: string) => string | null,
+): void {
+  if (!binPath) {
+    info.reason = `${bin} is not installed`;
+    return;
+  }
+  const v = version(binPath);
+  if (!v || !allowedVersions.includes(v)) {
+    info.available = false;
+    info.reason = v
+      ? `${bin} ${v} has not been verified (requires ${allowedVersions.join(" or ")})`
+      : `could not determine the ${bin} version (requires ${allowedVersions.join(" or ")})`;
+  }
+}
+
 export function listEngines(deps: EngineDeps = {}): EngineInfo[] {
   const env = deps.env ?? process.env;
   const which = deps.which ?? ((b: string) => defaultWhich(b, env));
@@ -141,6 +195,7 @@ export function listEngines(deps: EngineDeps = {}): EngineInfo[] {
 
   const claudeBin = env.AGENT_CLAUDE_BIN || "claude";
   const codexBin = env.AGENT_CODEX_BIN || "codex";
+  const geminiBin = env.AGENT_GEMINI_BIN || "agy";
 
   const claudePath = which(claudeBin);
   const claude: EngineInfo = {
@@ -149,6 +204,7 @@ export function listEngines(deps: EngineDeps = {}): EngineInfo[] {
     available: !!claudePath,
     binary: claudePath ?? claudeBin,
     models: parseModels(env.AGENT_CLAUDE_MODELS, DEFAULT_CLAUDE_MODELS),
+    supportsImages: true,
   };
   if (!claudePath) claude.reason = `${claudeBin} is not installed`;
   else {
@@ -167,19 +223,23 @@ export function listEngines(deps: EngineDeps = {}): EngineInfo[] {
     available: !!codexPath,
     binary: codexPath ?? codexBin,
     models: parseModels(env.AGENT_CODEX_MODELS, DEFAULT_CODEX_MODELS),
+    supportsImages: true,
   };
-  if (!codexPath) codex.reason = `${codexBin} is not installed`;
-  else {
-    const v = version(codexPath);
-    // Unlike Claude, an unknown Codex version is refused: the tool inventory
-    // (shell, file edit, web search) depends on the exact CLI version.
-    if (!v || !CODEX_CLI_VERSIONS.includes(v)) {
-      codex.available = false;
-      codex.reason = v
-        ? `${codexBin} ${v} has not been verified (requires ${CODEX_CLI_VERSIONS.join(" or ")})`
-        : `could not determine the ${codexBin} version (requires ${CODEX_CLI_VERSIONS.join(" or ")})`;
-    }
-  }
+  // Unlike Claude, an unknown Codex version is refused: the tool inventory
+  // (shell, file edit, web search) depends on the exact CLI version.
+  applyAllowListedVersion(codex, codexBin, codexPath, CODEX_CLI_VERSIONS, version);
 
-  return [claude, codex];
+  const geminiPath = which(geminiBin);
+  const gemini: EngineInfo = {
+    id: "gemini",
+    label: "Gemini",
+    available: !!geminiPath,
+    binary: geminiPath ?? geminiBin,
+    models: parseModels(env.AGENT_GEMINI_MODELS, DEFAULT_GEMINI_MODELS),
+    supportsImages: false,
+  };
+  // Strict version allow-list for agy, matching Codex's policy.
+  applyAllowListedVersion(gemini, geminiBin, geminiPath, AGY_CLI_VERSIONS, version);
+
+  return [claude, codex, gemini];
 }
