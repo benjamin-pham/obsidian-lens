@@ -1,14 +1,26 @@
 import { unstable_rethrow } from "next/navigation";
 import { NextResponse } from "next/server";
-import { GitNotFoundError, GitNotRepoError } from "@/lib/git/history";
+import {
+  GitNotFoundError,
+  GitNotRepoError,
+  getCommitDetail,
+  getFileAtCommit,
+  getFileDiff,
+  getRepoStatus,
+  listCommits,
+} from "@/lib/git/history";
+import type { GitSnapshotApiResponse } from "@/lib/git/types";
 import { GitValidationError } from "@/lib/git/validate";
+import { parseNoteMarkdown } from "@/lib/obsidian/parser";
 import {
   isVaultNotFound,
   vaultFromRouteParam,
   vaultNotFoundResponse,
   type VaultDirResolver,
+  type VaultIndexLoader,
 } from "@/lib/obsidian/vault-api";
-import { resolveVaultDir } from "@/lib/obsidian/vault-registry";
+import { getVaultIndex, resolveVaultDir } from "@/lib/obsidian/vault-registry";
+import { normalizeFrontmatterRecord, parseFrontmatter } from "@/lib/obsidian/vault-text";
 
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" } as const;
 
@@ -78,4 +90,176 @@ export async function handleGitVaultRequest<TParams extends { vault: string }>(
   } catch (error) {
     return gitErrorResponse(error);
   }
+}
+
+function parseOptionalIntParam(raw: string | null, name: string): number | undefined {
+  if (raw === null) {
+    return undefined;
+  }
+  if (!/^\d+$/.test(raw)) {
+    throw new GitValidationError(`Invalid '${name}' query parameter`);
+  }
+  const parsed = Number(raw);
+  if (!Number.isSafeInteger(parsed)) {
+    throw new GitValidationError(`Invalid '${name}' query parameter`);
+  }
+  return parsed;
+}
+
+/** Factory for `GET /api/v/[vault]/history/status`. */
+export function createStatusGetHandler(deps?: { resolveVaultDir?: VaultDirResolver }) {
+  return async function GET(
+    _request: Request,
+    context: { params: Promise<{ vault: string }> }
+  ): Promise<Response> {
+    return handleGitVaultRequest(
+      context,
+      async ({ vaultDir }) => {
+        const status = await getRepoStatus(vaultDir);
+        return noStoreJson(status, 200);
+      },
+      deps?.resolveVaultDir
+    );
+  };
+}
+
+/** Factory for `GET /api/v/[vault]/history/commits`. */
+export function createCommitsGetHandler(deps?: { resolveVaultDir?: VaultDirResolver }) {
+  return async function GET(
+    request: Request,
+    context: { params: Promise<{ vault: string }> }
+  ): Promise<Response> {
+    return handleGitVaultRequest(
+      context,
+      async ({ vaultDir }) => {
+        const url = new URL(request.url);
+        const rawFile = url.searchParams.get("file");
+        const filePath = rawFile !== null && rawFile !== "" ? rawFile : undefined;
+        const limit = parseOptionalIntParam(url.searchParams.get("limit"), "limit");
+        const skip = parseOptionalIntParam(url.searchParams.get("skip"), "skip");
+        const query = url.searchParams.get("q") ?? undefined;
+
+        const result = await listCommits(vaultDir, {
+          filePath,
+          limit,
+          skip,
+          query,
+        });
+        return noStoreJson(result, 200);
+      },
+      deps?.resolveVaultDir
+    );
+  };
+}
+
+/** Factory for `GET /api/v/[vault]/history/commits/[sha]`. */
+export function createCommitDetailGetHandler(deps?: { resolveVaultDir?: VaultDirResolver }) {
+  return async function GET(
+    request: Request,
+    context: { params: Promise<{ vault: string; sha: string }> }
+  ): Promise<Response> {
+    return handleGitVaultRequest(
+      context,
+      async ({ vaultDir }, params) => {
+        const sha = params?.sha;
+        if (typeof sha !== "string" || sha.length === 0) {
+          throw new GitValidationError("Invalid Git ref");
+        }
+        const url = new URL(request.url);
+        const rawFrom = url.searchParams.get("from");
+        const fromSha = rawFrom !== null && rawFrom !== "" ? rawFrom : undefined;
+
+        const detail = await getCommitDetail(vaultDir, sha, fromSha);
+        return noStoreJson(detail, 200);
+      },
+      deps?.resolveVaultDir
+    );
+  };
+}
+
+/** Factory for `GET /api/v/[vault]/history/diff`. */
+export function createDiffGetHandler(deps?: { resolveVaultDir?: VaultDirResolver }) {
+  return async function GET(
+    request: Request,
+    context: { params: Promise<{ vault: string }> }
+  ): Promise<Response> {
+    return handleGitVaultRequest(
+      context,
+      async ({ vaultDir }) => {
+        const url = new URL(request.url);
+        const filePath = url.searchParams.get("file");
+        const toSha = url.searchParams.get("to");
+        if (!filePath) {
+          throw new GitValidationError("Missing required 'file' query parameter");
+        }
+        if (!toSha) {
+          throw new GitValidationError("Missing required 'to' query parameter");
+        }
+
+        const rawFrom = url.searchParams.get("from");
+        const rawOldFile = url.searchParams.get("oldFile");
+        const fromSha = rawFrom !== null && rawFrom !== "" ? rawFrom : undefined;
+        const oldFilePath = rawOldFile !== null && rawOldFile !== "" ? rawOldFile : undefined;
+
+        const diff = await getFileDiff(vaultDir, {
+          filePath,
+          toSha,
+          fromSha,
+          oldFilePath,
+        });
+        return noStoreJson(diff, 200);
+      },
+      deps?.resolveVaultDir
+    );
+  };
+}
+
+/** Factory for `GET /api/v/[vault]/history/snapshot`. */
+export function createSnapshotGetHandler(deps?: {
+  resolveVaultDir?: VaultDirResolver;
+  loadVaultIndex?: VaultIndexLoader;
+}) {
+  const loadVaultIndex = deps?.loadVaultIndex ?? getVaultIndex;
+
+  return async function GET(
+    request: Request,
+    context: { params: Promise<{ vault: string }> }
+  ): Promise<Response> {
+    return handleGitVaultRequest(
+      context,
+      async ({ vaultName, vaultDir }) => {
+        const url = new URL(request.url);
+        const filePath = url.searchParams.get("file");
+        const sha = url.searchParams.get("sha");
+        if (!filePath) {
+          throw new GitValidationError("Missing required 'file' query parameter");
+        }
+        if (!sha) {
+          throw new GitValidationError("Missing required 'sha' query parameter");
+        }
+
+        const snapshot = await getFileAtCommit(vaultDir, sha, filePath);
+        if (snapshot.kind !== "text" || !/\.md$/i.test(snapshot.filePath)) {
+          return noStoreJson(snapshot, 200);
+        }
+
+        const parsed = parseFrontmatter(snapshot.content);
+        const frontmatter = normalizeFrontmatterRecord(parsed.data);
+        const vaultIndex = await loadVaultIndex(vaultName);
+        const currentSlug = snapshot.filePath.replace(/\.md$/i, "");
+        const rendered = await parseNoteMarkdown(parsed.content, currentSlug, vaultIndex);
+
+        const payload: GitSnapshotApiResponse = {
+          kind: "markdown",
+          sha: snapshot.sha,
+          filePath: snapshot.filePath,
+          frontmatter,
+          html: rendered.html,
+          sizeBytes: snapshot.sizeBytes,
+        };
+        return noStoreJson(payload, 200);
+      },
+      deps?.resolveVaultDir
+    );
+  };
 }

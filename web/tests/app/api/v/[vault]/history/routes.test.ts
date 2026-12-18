@@ -24,6 +24,7 @@ import * as commitsRoute from "@/app/api/v/[vault]/history/commits/route";
 import * as commitDetailRoute from "@/app/api/v/[vault]/history/commits/[sha]/route";
 import * as diffRoute from "@/app/api/v/[vault]/history/diff/route";
 import * as snapshotRoute from "@/app/api/v/[vault]/history/snapshot/route";
+import { createStatusGetHandler } from "@/lib/git/api-helpers";
 import { closeAllVaultServices } from "@/lib/obsidian/vault-registry";
 
 const execFileAsync = promisify(execFile);
@@ -158,7 +159,7 @@ describe("Vault Git History API routes", () => {
     vi.restoreAllMocks();
   });
 
-  it("does not export Next.js segment config (runtime or dynamic)", () => {
+  it("only exports GET and does not export Next.js segment config (runtime or dynamic)", () => {
     for (const mod of [
       statusRoute,
       commitsRoute,
@@ -166,6 +167,7 @@ describe("Vault Git History API routes", () => {
       diffRoute,
       snapshotRoute,
     ]) {
+      expect(Object.keys(mod)).toEqual(["GET"]);
       expect("runtime" in mod).toBe(false);
       expect("dynamic" in mod).toBe(false);
     }
@@ -228,7 +230,7 @@ describe("Vault Git History API routes", () => {
       expect(jsonPaged.hasMore).toBe(true);
     });
 
-    it("returns 404 for plain-vault and 400 for dotfile path", async () => {
+    it("returns 404 for plain-vault and 400 for dotfile path or invalid limit/skip", async () => {
       const resPlain = await commitsRoute.GET(
         new Request("http://localhost/api/v/plain-vault/history/commits"),
         { params: Promise.resolve({ vault: "plain-vault" }) }
@@ -242,6 +244,15 @@ describe("Vault Git History API routes", () => {
       );
       expect(resDotfile.status).toBe(400);
       expect(resDotfile.headers.get("cache-control")).toBe("no-store");
+
+      for (const query of ["limit=abc", "limit=-1", "skip=1.5"]) {
+        const resBadNum = await commitsRoute.GET(
+          new Request(`http://localhost/api/v/git-vault/history/commits?${query}`),
+          { params: Promise.resolve({ vault: "git-vault" }) }
+        );
+        expect(resBadNum.status).toBe(400);
+        expect(resBadNum.headers.get("cache-control")).toBe("no-store");
+      }
     });
   });
 
@@ -438,7 +449,7 @@ describe("Vault Git History API routes", () => {
 
     it("maps unknown errors to 500 without leaking paths and rethrows Next.js control-flow errors", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
-      const errHandler = statusRoute.createStatusGetHandler({
+      const errHandler = createStatusGetHandler({
         resolveVaultDir: async () => {
           throw new Error("ENOENT: /secret/disk/path");
         },
@@ -457,7 +468,7 @@ describe("Vault Git History API routes", () => {
       } catch (e) {
         controlFlowErr = e;
       }
-      const rethrowHandler = statusRoute.createStatusGetHandler({
+      const rethrowHandler = createStatusGetHandler({
         resolveVaultDir: async () => {
           throw controlFlowErr;
         },
